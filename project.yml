@@ -14,7 +14,7 @@ settings:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     ENABLE_HARDENED_RUNTIME: YES
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.1.1"
     CURRENT_PROJECT_VERSION: "1"
     # The embedded core is a darwin/arm64 c-archive only (scripts/build-core.sh); Release would otherwise also build x86_64 and fail to link.
     ARCHS: arm64
