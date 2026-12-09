@@ -55,10 +55,6 @@ func Start(o Options) (BuildInfo, error) {
 	return StartOwned(ReserveGeneration(), o)
 }
 
-func startLocked(o Options) (info BuildInfo, err error) {
-	return startLockedCtx(context.Background(), o)
-}
-
 func startLockedCtx(startCtx context.Context, o Options) (info BuildInfo, err error) {
 	defer dropParsedRuleSets()
 	stopLocked()

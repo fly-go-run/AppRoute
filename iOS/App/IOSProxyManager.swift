@@ -316,14 +316,6 @@ final class IOSProxyManager {
         }
     }
 
-    func toggleVPN() async {
-        if isRunning || vpnStatus == .connecting || vpnStatus == .reasserting {
-            await stopVPN()
-        } else {
-            await startVPN()
-        }
-    }
-
     func startVPN() async {
         guard !isBusy, vpnStatus != .disconnecting else { return }
         if !hasNodes && !tailscaleOnly {

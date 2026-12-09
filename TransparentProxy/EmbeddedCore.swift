@@ -11,10 +11,6 @@ enum EmbeddedCore {
         var isPortInUse: Bool { message == "source port in use" }
     }
 
-    static var version: String {
-        takeString(AppRouteCoreVersion()) ?? "unknown"
-    }
-
     /// Blocks until the core is up (first start may download geodata), so call it off the provider's queue.
     /// `snapshotDirectory` is the extension's `Contents/Resources` (the bundled rule-set snapshot, flat with `manifest.txt`);
     /// every start, the proxy's own and a retry, goes through here, so every start gets the profile and the snapshot.

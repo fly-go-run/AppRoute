@@ -302,13 +302,9 @@ func prefetchRuleSets(profileJSON string, secrets map[string]string) error {
 	return downloadRuleSets(need, downloadProxy())
 }
 
-// prefetchStartSets does the same for a start: a set an import brought whose cache is missing (the first import on a core
+// prefetchStartSetsCtx does the same for a start: a set an import brought whose cache is missing (the first import on a core
 // that was not running, or a cache file that is gone) is fetched before the start refuses it. There is no core yet, so the
 // download is direct. Failures are not reported here: prepareRuleSets then refuses the start naming the set, as before.
-func prefetchStartSets(defs []ruleSetDef, o Options) {
-	prefetchStartSetsCtx(context.Background(), defs, o)
-}
-
 func prefetchStartSetsCtx(parent context.Context, defs []ruleSetDef, o Options) {
 	manifest := loadManifest(o.SnapshotDir)
 	var need []ruleSetDef

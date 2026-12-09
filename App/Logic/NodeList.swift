@@ -457,22 +457,6 @@ struct NodeList: Equatable, Sendable {
 
     // MARK: Replacing
 
-    /// Why a link cannot replace a node's.
-    enum ReplaceProblem: Equatable, Sendable {
-        case unsupported(String)
-        case unparsable
-        /// Another node already has this link.
-        case duplicate
-
-        var text: String {
-            switch self {
-            case .unsupported(let scheme): return "不支持 \(scheme)"
-            case .unparsable: return "无法解析"
-            case .duplicate: return "已有节点使用这个链接"
-            }
-        }
-    }
-
     /// The preview row for 替换链接…: the first line of `text`, named as the node it replaces. `.duplicate` when another node
     /// has the link (the node's own link does not count).
     func previewReplacing(_ name: String, with text: String) -> AddRow? {

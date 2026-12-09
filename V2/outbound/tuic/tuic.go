@@ -14,7 +14,7 @@ import (
 	quic "github.com/apernet/quic-go"
 
 	"github.com/fly-go-run/AppRoute/V2/outbound"
-	"github.com/fly-go-run/AppRoute/V2/outbound/tuic/internal/bbr"
+	"github.com/xtls/xray-core/transport/internet/hysteria/congestion/bbr"
 )
 
 // Config is one TUIC v5 node. Zero values mean the defaults noted.
@@ -38,7 +38,7 @@ type Config struct {
 	ReduceRTT bool
 	// UDPMode is "native" (QUIC datagrams, the default) or "quic" (one unidirectional stream per packet).
 	UDPMode string
-	// Congestion is "" or "cubic" (the library's controller) or "bbr" (Hysteria 2's BBR, internal/bbr). BBRProfile is
+	// Congestion is "" or "cubic" (the library's controller) or "bbr" (Hysteria 2's BBR). BBRProfile is
 	// "", "conservative", "standard" or "aggressive" and only matters for "bbr".
 	Congestion string
 	BBRProfile string

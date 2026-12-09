@@ -27,8 +27,8 @@ Third-Party & File-Level License Notice
 Unless otherwise stated in a file header or THIRD_PARTY.md, all original source
 code in this repository is licensed under the MIT License above.
 
-Specific files adapted from upstream MPL-2.0 projects (XTLS/Xray-core and
-XTLS/REALITY, including V2/third_party/reality/ and adapted protocol glue files
-explicitly marked with an MPL-2.0 notice) remain subject to the Mozilla Public
-License 2.0 (MPL-2.0). See THIRD_PARTY.md for the complete list of third-party
-components, source attributions, and license terms.
+Specific files adapted from upstream MPL-2.0 projects (XTLS/Xray-core,
+specifically adapted protocol glue files explicitly marked with an MPL-2.0
+notice) remain subject to the Mozilla Public License 2.0 (MPL-2.0). See
+THIRD_PARTY.md for the complete list of third-party components, source
+attributions, and license terms.
