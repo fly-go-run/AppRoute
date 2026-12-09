@@ -7,7 +7,7 @@ import (
 	V2N "github.com/fly-go-run/AppRoute/V2/node"
 )
 
-// C1, chain proxy: a landing node dials its server through an entry (mihomo `dialer-proxy`), so the website sees the
+// C1, chain proxy: a landing node dials its server through an entry (`dialer-proxy`), so the website sees the
 // landing node's IP while the connection reaches it over the entry's route. Two hops at most.
 //
 //   - The entry is a node N: the landing proxy gets `dialer-proxy: N`.
@@ -23,7 +23,7 @@ import (
 // listed or computed by a filter (a region group left empty by that is the usual hollow group), and stays in 节点选择 and
 // the select groups, and a valid rule and policy target.
 //
-// mihomo resolves `dialer-proxy` by name at dial time, so a rebuilt entry group does not replace the landing proxy
+// `dialer-proxy` is resolved by name at dial time, so a rebuilt entry group does not replace the landing proxy
 // object: the landing keeps its object (and connections) while its definition is unchanged.
 
 // EntrySuffix marks the hidden entry group of a landing node (Shared/RoutingProfile.swift, RoutingProfile.entrySuffix:

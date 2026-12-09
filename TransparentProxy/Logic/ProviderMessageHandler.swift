@@ -1,8 +1,8 @@
 import Foundation
 
 /// Turns a core error message into text that is safe to log and show. The core already reports rule errors by line
-/// number only ("rule on line N is invalid"), because mihomo's own errors quote the rule line, which could hold a
-/// pasted credential. This is the second guard: only fixed templates are ever produced, never the original text.
+/// number only ("rule on line N is invalid"), so a rule line that could hold a pasted credential is never quoted.
+/// This is the second guard: only fixed templates are ever produced, never the original text.
 enum CoreErrorRedactor {
     static func userMessage(for coreMessage: String) -> String {
         if let line = ruleLine(in: coreMessage) { return "第 \(line) 行规则无效" }

@@ -14,7 +14,7 @@ struct RawRuleSummary: Equatable, Sendable {
 
     init?(line: String) {
         let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The target is read the way mihomo reads it (the last field for regex and logic rules), never by position.
+        // The target is read the way the core reads it (the last field for regex and logic rules), never by position.
         guard let target = ImportedRules.target(of: text), !target.isEmpty else { return nil }
         let items = text.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let kind = items[0].uppercased()

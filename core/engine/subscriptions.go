@@ -22,11 +22,9 @@ import (
 	V2N "github.com/fly-go-run/AppRoute/V2/node"
 )
 
-// SUB1: subscriptions are node sources the engine owns. A subscription is not a live mihomo proxy-provider (its nodes
-// could not be addressed by name, its filter is not regex-safe on the health-check path, and its parse paths log whole
-// links): the engine downloads the body with its native fetcher, parses it into plain node definitions, and
-// merges them with the local share-link nodes into one candidate that goes through the same one-step Apply as any other
-// change.
+// SUB1: subscriptions are node sources the engine owns. The engine downloads the body with its native fetcher, parses
+// it into plain node definitions, and merges them with the local share-link nodes into one candidate that goes through
+// the same one-step Apply as any other change.
 //
 //   - A source's nodes are named `<original name> · <id>`; local nodes keep their names. Duplicate names inside one source
 //     are dropped (later ones) and reported, never numbered, so a name does not depend on the order of the list.
@@ -120,7 +118,7 @@ func checkSubscriptionURL(id, raw string) error {
 type subContent struct {
 	raw        []byte // the body as downloaded: what the cache file holds once the candidate is accepted
 	nodes      []V2N.Def
-	skipped    int // entries that are no usable node: not a mapping, no name or type, direct / reject, a dialer-proxy, rejected by mihomo
+	skipped    int // entries that are no usable node: not a mapping, no name or type, direct / reject, a dialer-proxy, unsupported
 	duplicates int // later entries with a name an earlier one has
 }
 
@@ -144,9 +142,9 @@ func (e *subApplyError) Error() string   { return "the new nodes could not be ap
 func (e *subApplyError) Unwrap() error   { return e.err }
 func (e *subApplyError) SafeToLog() bool { return true }
 
-// parseSubscription parses a downloaded body: a Clash configuration with `proxies:`, or share links (plain or base64,
-// mihomo's converter). A configuration that has only `proxy-providers` is refused with a note (IMP1 imports those).
-// Every error is a *subParseError: the text of yaml.v3 and of mihomo's parsers can quote the content.
+// parseSubscription parses a downloaded body: a Clash configuration with `proxies:`, or share links (plain or base64).
+// A configuration that has only `proxy-providers` is refused with a note (IMP1 imports those).
+// Every error is a *subParseError: underlying parser errors can quote the raw content.
 func parseSubscription(id string, buf []byte) (*subContent, error) {
 	r, err := V2N.ParseSubscription(buf)
 	if err != nil {
@@ -415,7 +413,7 @@ func (s *subSource) effectiveInterval() time.Duration {
 }
 
 // downloadProxy is where a download goes: the hidden 规则更新 · 内置 group when the running core has it (it does once a
-// profile has a rule set or a subscription), else DIRECT. A special proxy name mihomo does not know does not fall back, it
+// profile has a rule set or a subscription), else DIRECT. An unknown proxy name does not fall back, it
 // ends the connection; the only time the group is missing is the first subscription of a core that had neither, and
 // that one has no node of its own to go through yet.
 func downloadProxy() string {

@@ -40,7 +40,7 @@ struct FlowUpdate: Codable, Hashable {
     var kind: String = "update"
     var flowID: UUID
     var timestamp: Date
-    /// mihomo rule type and payload that matched (e.g. "IN-USER" / "com.todesktop…", "GeoSite" / "cn", "Match" / "").
+    /// Rule type and payload that matched (e.g. "IN-USER" / "com.todesktop…", "GeoSite" / "cn", "Match" / "").
     /// nil when the core did not report it (e.g. a connection too short to observe).
     var rule: String?
     var rulePayload: String?

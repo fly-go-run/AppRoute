@@ -110,8 +110,8 @@ func countRuleSetBytes(buf []byte, d ruleSetDef) (int, error) {
 	return set.Count(), nil
 }
 
-// ErrNoRuleSetData: a rule set has neither a usable cache file nor a bundled snapshot. Downloading it is not this
-// package's job at apply time: mihomo would block the apply for up to 20 s per set and then run with an empty set.
+// ErrNoRuleSetData: a rule set has neither a usable cache file nor a bundled snapshot. Downloading it is not done
+// inline at apply time so apply stays fast and never blocks on the network.
 var ErrNoRuleSetData = errors.New("a rule set has no usable local data")
 
 // loadManifest reads the snapshot manifest (`<file> <url>` lines, # comments) into a map from the exact source URL to

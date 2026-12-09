@@ -30,7 +30,7 @@ enum ConnectionMenu {
         let ruleHost = single?.ruleHost
         let canAddRule = canEditPolicies && (ruleHost.map { !UserRules.scopes(for: $0).isEmpty } ?? false)
         let canFilter = single.map { !(filterIncludes?($0.app) ?? false) } ?? false
-        let bundlePath = single.flatMap { bundlePath(of: $0.app) }
+        let bundlePath = single.flatMap { Self.bundlePath(of: $0.app) }
 
         var items: [ConnectionMenuItem] = []
         if let hosts { items.append(.action(title: "拷贝域名", .copy(hosts))) }

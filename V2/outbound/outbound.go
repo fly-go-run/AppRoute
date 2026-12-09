@@ -1,6 +1,5 @@
 // Package outbound holds AppRoute's own outbound protocols: the interface every protocol implements and the
-// protocols themselves. It imports nothing from the proxy engine the core still links (V2/PLAN.md §0): connections are
-// standard library types, the way a socket is made comes from the caller.
+// protocols themselves. Connections use standard library types and socket creation is injected by the caller.
 package outbound
 
 import (

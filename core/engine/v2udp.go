@@ -10,10 +10,9 @@ import (
 )
 
 // UDP through V2's dispatcher (docs/specs/V2-R4b-udp-dispatcher.md). The flow itself (the datagram socket pair, its address
-// header, the idle timer, the events and the final event) stays in udp.go; what V2 takes over is the part that decides
-// and carries: the rules per destination, one association per exit, the timeouts, the reply mapping. This file gives
-// V2/dispatch the exits (mihomo's proxies as UDPExit) and takes its results back into the flow's events and the
-// connection registry. Transitional code, like v2dispatch.go.
+// header, the idle timer, the events and the final event) stays in udp.go; what V2 handles is the part that decides
+// and carries: the rules per destination, one association per exit, the timeouts, the reply mapping. This file wires
+// the engine's exits into V2/dispatch and feeds its results back into the flow's events and the connection registry.
 
 // v2UDPConfig is what the dispatcher needs for UDP besides what TCP needs. The timings are read when used because tests
 // change them.

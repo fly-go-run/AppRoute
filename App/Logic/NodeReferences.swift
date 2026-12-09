@@ -211,8 +211,8 @@ enum NodeEdit {
     }
 }
 
-/// Reads the outbound field even in rules the visual editor leaves as raw text. Mirrors mihomo's
-/// rules/common/base.go ParseRulePayload: logic/regex rules use the last field, MATCH the second,
+/// Reads the outbound field even in rules the visual editor leaves as raw text:
+/// logic/regex rules use the last field, MATCH the second,
 /// and ordinary rules the third (before options). SUB-RULE names another rule collection, not a node.
 private struct NodeRuleTarget {
     private var fields: [String]

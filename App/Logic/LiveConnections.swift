@@ -39,7 +39,7 @@ struct LiveConnectionEntry: Decodable, Equatable, Sendable {
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            // mihomo sends ports as strings; accept numbers too so a format change does not hide every connection.
+            // The controller API sends ports as strings; accept numbers too so a format change does not hide every connection.
             func text(_ key: CodingKeys) -> String {
                 if let string = try? container.decodeIfPresent(String.self, forKey: key) { return string }
                 if let number = try? container.decodeIfPresent(Int.self, forKey: key) { return String(number) }
@@ -58,7 +58,7 @@ struct LiveConnectionEntry: Decodable, Equatable, Sendable {
     var metadata: Metadata
     var upload: Int64
     var download: Int64
-    /// RFC 3339 as mihomo writes it (nanosecond fraction, local offset); see `startDate`.
+    /// RFC 3339 as the core writes it (nanosecond fraction, local offset); see `startDate`.
     let start: String?
     /// `start` parsed once, when the entry is made: a poll joins hundreds of connections every 1.5 s.
     let startDate: Date?

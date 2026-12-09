@@ -124,7 +124,7 @@ enum AppPolicyCoding {
 
 /// The outbound mode (docs/specs/UX8-outbound-mode-and-home.md): the default for every app without a policy. It replaces only
 /// the user rules area, so the Tailscale, local-network, app-policy, captive and system blocks and the extension's own
-/// decisions stay above it in every mode, and mihomo's own `mode` stays `rule`.
+/// decisions stay above it in every mode, and the core's own `mode` stays `rule`.
 enum OutboundMode: String, Codable, Sendable, CaseIterable {
     case rule, global, direct
 
@@ -151,7 +151,7 @@ extension CoreConfigurationKey {
     static let outboundMode = "outboundMode"
 }
 
-/// Turns app policies into mihomo rule lines placed before the user's rules.
+/// Turns app policies into rule lines placed before the user's rules.
 enum RoutingRules {
     /// Rule targets the core understands for the non-proxy actions.
     static let direct = "DIRECT"
@@ -164,7 +164,7 @@ enum RoutingRules {
     static let fallbackSuffix = " · 可回退"
 
     /// One rule line per policy, or nil when the policy cannot be expressed safely
-    /// (a comma or newline in a value would break mihomo's rule syntax).
+    /// (a comma or newline in a value would break the rule syntax).
     static func rule(for policy: AppPolicy) -> String? {
         let target: String
         switch policy.action {

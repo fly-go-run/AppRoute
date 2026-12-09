@@ -17,8 +17,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// IMP1: reading a Clash configuration. The file is read raw (never through mihomo's config.Parse, which would run the
-// file's DNS, listeners and TUN) and only the subset AppRoute can honour is extracted into a candidate the app shows as a
+// IMP1: reading a Clash configuration. The file is read raw (so DNS, listeners and TUN sections are never executed) and
+// only the subset AppRoute can honour is extracted into a candidate the app shows as a
 // preview and, once confirmed, saves and applies through the same validated Apply as any other change. Whatever the
 // subset does not cover is listed in `Unsupported`, never approximated: a group that cannot be mapped becomes a hollow
 // placeholder (it blocks, like any group without members), so a rule that points at it fails closed instead of falling
@@ -105,7 +105,7 @@ var (
 	ruleSetKnown  = map[string]bool{"type": true, "url": true, "behavior": true, "format": true, "interval": true, "path": true, "size-limit": true, "proxy": true}
 )
 
-// plainRuleTypes are the rule types the core takes as they are (everything mihomo parses without geodata, providers or
+// plainRuleTypes are the rule types the core takes as they are (standard Clash rules without geodata, providers or
 // a sub-rule section).
 var plainRuleTypes = map[string]bool{
 	"DOMAIN": true, "DOMAIN-SUFFIX": true, "DOMAIN-KEYWORD": true, "DOMAIN-REGEX": true, "DOMAIN-WILDCARD": true,
@@ -206,7 +206,7 @@ func (a *ClashAnalysis) issue(i ClashIssue) { a.Unsupported = append(a.Unsupport
 
 // --- proxies ---
 
-// importNodes maps `proxies:` to the local source: the nodes mihomo accepts, under their original names. It returns the set
+// importNodes maps `proxies:` to the local source: the supported nodes, under their original names. It returns the set
 // of those names (a group member or a rule target may name one).
 func (a *ClashAnalysis) importNodes(doc map[string]any, id string, raw []byte) map[string]bool {
 	names := map[string]bool{}
@@ -325,7 +325,7 @@ func (a *ClashAnalysis) importRuleSets(doc map[string]any, localID string) map[s
 		format, _ := def["format"].(string)
 		format = strings.ToLower(format)
 		if format == "" {
-			format = formatYAML // mihomo's default
+			format = formatYAML // Clash default
 		}
 		if format != formatYAML && format != formatText && format != formatMRS || (format == formatMRS && behavior == behaviorClassical) {
 			a.issue(ClashIssue{Kind: "ruleSet", Item: name, Reason: "format", Detail: shortText(format)})
@@ -474,7 +474,7 @@ func (a *ClashAnalysis) importGroups(doc map[string]any, localID string, nodes m
 				addSource(p.ID)
 			}
 		}
-		// mihomo applies `filter` to the nodes a group draws from providers (and include-all), never to its listed proxies; a
+		// Clash applies `filter` to the nodes a group draws from providers (and include-all), never to its listed proxies; a
 		// filter without such a source selects nothing there, so it is dropped as it is ignored.
 		if len(pg.Sources) > 0 {
 			var bad string
@@ -506,7 +506,7 @@ func (a *ClashAnalysis) importGroups(doc map[string]any, localID string, nodes m
 	return imported
 }
 
-// breakCycles turns every group that is part of a member cycle into a placeholder (mihomo refuses such a file too).
+// breakCycles turns every group that is part of a member cycle into a placeholder.
 func (a *ClashAnalysis) breakCycles(groups []ProfileGroup) []ProfileGroup {
 	for range len(groups) + 1 {
 		index := map[string]int{}
@@ -572,7 +572,7 @@ func firstBlockingGroupKey(def map[string]any) string {
 	return ""
 }
 
-// joinFilters turns mihomo's backquote-separated filters into the one regex that matches whenever any of them does.
+// joinFilters turns Clash/mihomo's backquote-separated filters into the one regex that matches whenever any of them does.
 func joinFilters(f string) string {
 	parts := strings.Split(f, "`")
 	if len(parts) == 1 {
