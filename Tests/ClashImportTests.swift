@@ -83,10 +83,19 @@ final class ClashImportTests: XCTestCase {
         let draft = draft()
         let profileText = RoutingProfileCoding.encode(try XCTUnwrap(draft.candidate.profile))
         let lines = (draft.preview.replaced + draft.preview.blockingGroups + draft.preview.notImported).flatMap { [$0.subject, $0.note ?? ""] }
-        let preview = (draft.preview.counts.flatMap(\.items) + lines + draft.preview.blockers
-                       + draft.preview.blockedApps.map(\.displayName)
-                       + draft.preview.groups.flatMap { [$0.name] + $0.members + $0.sources + [$0.filter ?? "", $0.excludeFilter ?? ""] })
-            .joined(separator: "\n")
+        var previewParts: [String] = []
+        previewParts.append(contentsOf: draft.preview.counts.flatMap(\.items))
+        previewParts.append(contentsOf: lines)
+        previewParts.append(contentsOf: draft.preview.blockers)
+        previewParts.append(contentsOf: draft.preview.blockedApps.map(\.displayName))
+        for group in draft.preview.groups {
+            previewParts.append(group.name)
+            previewParts.append(contentsOf: group.members)
+            previewParts.append(contentsOf: group.sources)
+            previewParts.append(group.filter ?? "")
+            previewParts.append(group.excludeFilter ?? "")
+        }
+        let preview = previewParts.joined(separator: "\n")
         for secret in [password, token, ruleKey, "sub.example.com", "ads.yaml", "?key", "?token"] {
             XCTAssertFalse(profileText.contains(secret), "profile: \(secret)")
             XCTAssertFalse(draft.candidate.rules.contains(secret), "rules: \(secret)")
