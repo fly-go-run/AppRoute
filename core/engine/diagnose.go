@@ -21,8 +21,8 @@ import (
 )
 
 // Diagnosis (DG1, docs/specs/DG1-diagnose.md): goes to a destination once, along the route the rules pick for an app, and says
-// which step failed. This is AppRoute's API, not a mihomo one: the steps below only need "decide the route" (previewMatch,
-// V2's Dispatcher.Decide) and "dial through the decided exit" (V2X.Exit.DialTCP).
+// which step failed. The steps below only need "decide the route" (previewMatch, V2's Dispatcher.Decide) and "dial
+// through the decided exit" (V2X.Exit.DialTCP).
 //
 // It never falls back: a failed node is the answer, the probe never tries DIRECT to see whether the site works. The dial carries
 // the flow's strict flag, so the exit constraint, strict mode and chained entries are enforced exactly as for a real flow. It registers no connection and emits no event: nothing is counted in today's traffic and nothing reaches the flow log.

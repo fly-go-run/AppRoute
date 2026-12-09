@@ -9,7 +9,6 @@ import (
 // ClientHello without an X25519MLKEM768 share, older ones do not cope with it. An auto node starts without the share
 // and, when a handshake ends with a certificate that is not Reality-signed, dials once more with the other form; the
 // form that worked is remembered per node for the life of the process (a node removed and added again keeps it).
-// The same behaviour as the mihomo adapter this replaces, so a node does not change with the implementation.
 
 var (
 	// formSwitchInterval is the shortest time between two switches of a node, so an erratic server cannot make the

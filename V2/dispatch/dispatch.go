@@ -1,7 +1,7 @@
 // Package dispatch is AppRoute's own TCP dispatcher: the life of one app connection from the moment the core receives
 // it to the moment it ends. It restores names (fake IPs, hosts), sniffs the destination name when the app gave none,
 // matches the rules, asks the chosen exit to dial (retrying what is worth retrying, within one deadline), and relays the
-// bytes both ways. It imports nothing outside the standard library and V2/rule (V2/PLAN.md §0); everything that belongs
+// bytes both ways. It imports nothing outside the standard library and V2/rule; everything that belongs
 // to a proxy engine (the exits, the name tables, the statistics, the events) comes in through the interfaces below.
 //
 // The order of a connection is fixed (docs/specs/V2-R4-dispatcher.md): names restored from fake IPs and the hosts

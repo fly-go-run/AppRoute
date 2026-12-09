@@ -65,7 +65,7 @@ var beforeUDPDial func(exit string)
 var (
 	// udpQUICPort: UDP to this port is QUIC. A variable so tests can use a port they may bind.
 	udpQUICPort uint16 = 443
-	// udpAssocTimeout: an association with no datagram in either direction for this long is closed (mihomo's NAT timeout).
+	// udpAssocTimeout: an association with no datagram in either direction for this long is closed (NAT timeout).
 	udpAssocTimeout = 60 * time.Second
 	// udpFlowIdle: the flow ends when nothing moved in either direction for this long.
 	udpFlowIdle = 300 * time.Second

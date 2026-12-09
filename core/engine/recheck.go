@@ -10,7 +10,7 @@ import (
 
 // A group whose last check found every member dead is measured again soon, whatever the lazy setting says (UX2c).
 //
-// Why: mihomo checks a url-test / fallback group only while it is "in use" (touched within one interval), and a
+// Why: a lazy url-test / fallback group only checks while it is "in use" (touched within one interval), and a
 // check that ran while the connection to the nodes was not really usable (the first seconds after a network change,
 // a DNS outage the path monitor never reported, a stalled machine) records a timeout for every member. Nothing else
 // replaces those records until the group is touched and its next interval comes, so the nodes page kept showing 超时

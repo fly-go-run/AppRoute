@@ -619,7 +619,7 @@ struct ImportStartClaim: Equatable, Sendable {
     }
 }
 
-/// Reading the target of a rule line the way mihomo does (`ParseRulePayload`), for the imported area.
+/// Reading the target of a rule line the way the core does, for the imported area.
 enum ImportedRules {
     /// The types whose payload may hold commas, so the target is the last field, not the third.
     static let lastFieldTypes: Set<String> = ["NOT", "OR", "AND", "SUB-RULE", "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX"]

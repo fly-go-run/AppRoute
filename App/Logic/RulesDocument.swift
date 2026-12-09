@@ -146,7 +146,7 @@ struct RulesDocument: Equatable, Sendable {
             return nil
         }
 
-        /// The mihomo type and the cleaned value for what the owner typed; nil when it would not make a valid rule.
+        /// The rule type and the cleaned value for what the owner typed; nil when it would not make a valid rule.
         static func normalised(kind: Kind, value raw: String) -> (type: String, value: String)? {
             var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             switch kind {

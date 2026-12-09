@@ -145,8 +145,8 @@ func hasDomainSuffix(name, suffix string) bool {
 	return len(name) > len(suffix) && strings.HasSuffix(name, suffix) && name[len(name)-len(suffix)-1] == '.'
 }
 
-// ruleHost is the host name as rules see it: lower case and without a trailing dot (names are case-insensitive, but mihomo's
-// domain rules compare bytes).
+// ruleHost is the host name as rules see it: lower case and without a trailing dot (names are case-insensitive, while
+// domain rules compare canonical lower-case bytes).
 func ruleHost(host string) string { return cleanName(host) }
 
 func cleanName(name string) string {

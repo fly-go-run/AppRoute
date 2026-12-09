@@ -1,6 +1,6 @@
 import Foundation
 
-/// The app identity attached to a flow handed to the core: what mihomo's PROCESS-NAME, PROCESS-PATH(-WILDCARD)
+/// The app identity attached to a flow handed to the core: what the core's PROCESS-NAME, PROCESS-PATH(-WILDCARD)
 /// and IN-USER rules match against.
 struct CoreIdentity: Hashable {
     /// Executable basename (PROCESS-NAME). Falls back to the signing identifier when the path is unknown.

@@ -5,7 +5,7 @@ import "strings"
 // IMP1: a local YAML source is a node source like a subscription whose content is not downloaded: the file's `proxies:`
 // block as the app stored it (provider configuration `localSources`, carried to the core in the secrets map under the
 // source's id, because the nodes hold passwords). Its nodes are named `<original name> · <id>` and parsed by the same
-// code as a subscription body, so duplicates, entries mihomo refuses and `dialer-proxy` nodes are left out and counted
+// code as a subscription body, so duplicates, unsupported entries and `dialer-proxy` nodes are left out and counted
 // the same way. A source without content, or with none usable, is empty (its groups are hollow and block): it never
 // fails a start or an apply, which would take the whole proxy down for one stale file. A source whose content is the empty
 // string has no nodes by design and reports no error; one whose key is missing (its content was lost) reports a parse error.

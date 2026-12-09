@@ -41,7 +41,7 @@ enum SubscriptionNodeNames {
         return "\(NodeFlag.display(parts.original))（\(source)）"
     }
 
-    /// The display protocol of a mihomo config `type`.
+    /// The display protocol of a node config `type`.
     static func protocolLabel(_ type: String) -> String {
         switch type.lowercased() {
         case "ss": return "Shadowsocks"

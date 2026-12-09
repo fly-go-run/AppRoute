@@ -81,7 +81,7 @@ func publishWithChoices(publish func()) {
 }
 
 // kickChoices is the groups' hook: look at the choices soon. manual says whether someone switched the group (Set) or a
-// check of the group moved its choice (V2's groups tell this; mihomo's tell only the first).
+// check of the group moved its choice.
 func kickChoices(manual bool) {
 	choice.mu.Lock()
 	defer choice.mu.Unlock()

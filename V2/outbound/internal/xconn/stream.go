@@ -136,8 +136,8 @@ func (s *Stream) start(first []byte) error {
 // Done is closed when the stream closes.
 func (s *Stream) Done() <-chan struct{} { return s.closed }
 
-// NeedHandshake says the request has not gone out and whoever dials the stream should give it its first write: the
-// proxy engine's groups and tunnel look for this (mihomo's EarlyConn) to write the application's first bytes at once,
+// NeedHandshake says the request has not gone out and whoever dials the stream should give it its first write: groups
+// and the dispatcher look for this (early-data handshake) to write the application's first bytes at once,
 // which reports a dead server on the dial and lets racing candidates be told apart.
 func (s *Stream) NeedHandshake() bool {
 	s.wmu.Lock()

@@ -15,8 +15,7 @@ import (
 // for links that are not in any configuration. The adapter is built for the test, outside the running configuration (not a
 // member of any group or provider, not in the proxy table), measured with the same URL test as the 节点 page, and closed.
 //
-// V2 boundary: this is AppRoute's API, not mihomo's. NodeProber is the whole contract (build an outbound from a node and
-// dial through it); mihomo is today's implementation, and a V2 core provides its own behind AppRouteCoreTestNodes.
+// NodeProber is the probing contract behind AppRouteCoreTestNodes (build an outbound from a node and dial through it).
 
 // NodeTestMaxLinks and NodeTestMaxLinkBytes bound one request; the app sends far less.
 const (
@@ -154,7 +153,7 @@ func RunNodeTests(links []string) ([]NodeTestResult, error) {
 				results[i].Failure = failure
 				return
 			}
-			results[i].Ms = max(1, int(d/time.Millisecond)) // 0 is how mihomo records "failed"
+			results[i].Ms = max(1, int(d/time.Millisecond)) // 0 records "failed"
 		}()
 	}
 	for range links {

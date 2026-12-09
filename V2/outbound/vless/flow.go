@@ -165,11 +165,11 @@ func (f *flow) start(first []byte) error {
 	return nil
 }
 
-// NeedHandshake says the request has not gone out and whoever dials the flow should give it its first write: the proxy
-// engine's groups and tunnel look for this (mihomo's EarlyConn) to write the application's first bytes at once. That
+// NeedHandshake says the request has not gone out and whoever dials the flow should give it its first write: groups
+// and the dispatcher look for this (early-data handshake) to write the application's first bytes at once. That
 // reports a dead server on the dial instead of in the relay, lets racing candidates be told apart (a connection that
 // is reset, or a TFO connect that only happens at the first write, must lose the race), and starts a server-speaks-first
-// stream. True for every flow until the request is out, as in mihomo's VLESS connection.
+// stream. True for every flow until the request is out.
 func (f *flow) NeedHandshake() bool {
 	f.wmu.Lock()
 	defer f.wmu.Unlock()

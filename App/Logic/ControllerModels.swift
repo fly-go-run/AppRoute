@@ -104,7 +104,7 @@ enum DelayResult: Equatable, Sendable {
 struct NodeRow: Identifiable, Equatable, Sendable {
     var id: String { name }
     var name: String
-    /// Protocol as mihomo reports it, already made readable (`ProxyTypeLabel`).
+    /// Protocol as the core reports it, already made readable (`ProxyTypeLabel`).
     var type: String
     var delay: DelayState
     var isCurrent: Bool
@@ -306,7 +306,7 @@ extension DelayState {
 
 extension ProxiesResponse {
     /// The delay of a node as the app shows it: measured this session wins over the core's last history
-    /// sample (a sample of 0 is how mihomo records a failed test).
+    /// sample (a sample of 0 records a failed test).
     func delay(of name: String, tested: [String: DelayState]) -> DelayState {
         if let options = proxies[name]?.unsupported, !options.isEmpty { return .unsupported(options) }
         if let measured = tested[name] { return measured }

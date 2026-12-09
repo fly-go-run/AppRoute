@@ -23,7 +23,7 @@ import (
 // their DNS answer (and the OS may cache it), so after the switch goes off the core still restores the mappings it has
 // (EnhancedRestoreOnly) and the extension still never hands such a flow to the system. No new fake answer is issued then.
 
-// DefaultFakeIPRange is mihomo's own default (and Surge's and Shadowrocket's, so two such clients cannot run at once).
+// DefaultFakeIPRange is the standard benchmark-network range (RFC 2544) used by Clash/Surge/Shadowrocket clients.
 const DefaultFakeIPRange = "198.18.0.1/16"
 
 // EnhancedMode says what the next Start builds.

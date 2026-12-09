@@ -172,7 +172,7 @@ func contentLines(text string) []string {
 	return out
 }
 
-// detectTextFormat: a `payload:` (or `rules:`) key is mihomo YAML; classical lines are a list when the path says so or a line
+// detectTextFormat: a `payload:` (or `rules:`) key is YAML; classical lines are a list when the path says so or a line
 // has something only the list reading removes, else plain text.
 func detectTextFormat(text string, lines []string, path string) string {
 	for _, l := range lines {

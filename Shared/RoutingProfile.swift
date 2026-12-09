@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a mihomo rule line cannot express: policy groups, remote rule sets and system-DNS domains.
+/// What a plain rule line cannot express: policy groups, remote rule sets and system-DNS domains.
 /// The app builds it (Shadowrocket import, built-in default), stores it as JSON under
 /// `CoreConfigurationKey.profile`, and the core compiles it into its configuration. Rules stay in the
 /// `rules` text and reference groups and sets by name.
@@ -20,7 +20,7 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     /// Suffix of a landing node's hidden entry group (C1); the core's `EntrySuffix` (core/engine/chains.go): keep both identical.
     static let entrySuffix = " · 入口"
 
-    /// A name a group can take: not empty, not reserved (case-insensitively, as mihomo treats the built-ins),
+    /// A name a group can take: not empty, not reserved (case-insensitively, as the core treats the built-ins),
     /// and not the app's hidden fallback and entry groups.
     static func isValidGroupName(_ name: String) -> Bool {
         guard !name.isEmpty, name == name.trimmingCharacters(in: .whitespaces) else { return false }
@@ -31,7 +31,7 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     var version: Int
     var groups: [Group]
     var ruleSets: [RuleSet]
-    /// Domains resolved with the system DNS, mihomo `nameserver-policy` syntax (`+.apple.com`).
+    /// Domains resolved with the system DNS, `nameserver-policy` syntax (`+.apple.com`).
     var systemDNSDomains: [String]
     /// Landing nodes that connect through an entry (C1, 链式代理). Absent decodes as `[]`, and `[]` is not written,
     /// so a profile without chains is byte-for-byte what an older core accepts (its strict parser refuses unknown fields).
@@ -312,19 +312,19 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     }
 
     struct RuleSet: Codable, Equatable, Sendable {
-        /// What the entries are, as in mihomo rule-providers.
+        /// What the entries are, as in rule-providers.
         enum Behavior: String, Codable, Sendable {
             case domain, ipcidr, classical
         }
 
         enum Format: String, Codable, Sendable {
-            /// mihomo binary rule set, loaded as is.
+            /// Binary `.mrs` rule set, loaded as is.
             case mrs
-            /// mihomo text rule set (one entry per line), loaded as is.
+            /// Plain text rule set (one entry per line), loaded as is.
             case text
             /// Shadowrocket / Surge classical lines, compiled by the core (for a later import).
             case list
-            /// mihomo YAML rule set (`payload:` list), loaded as is (Clash import).
+            /// YAML rule set (`payload:` list), loaded as is (Clash import).
             case yaml
         }
 

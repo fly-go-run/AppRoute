@@ -157,8 +157,8 @@ enum SampleConfiguration {
             ],
             ruleSets: [
                 .init(name: "reject-ads", url: "secret:\(importID)-r1", behavior: .domain, format: .yaml, interval: 86400),
-                .init(name: "geosite-cn", url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/cn.mrs", behavior: .domain, format: .mrs),
-                .init(name: "geoip-cn", url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/cn.mrs", behavior: .ipcidr, format: .mrs),
+                .init(name: "geosite-cn", url: "https://rules.example.com/geosite-cn.mrs", behavior: .domain, format: .mrs),
+                .init(name: "geoip-cn", url: "https://rules.example.com/geoip-cn.mrs", behavior: .ipcidr, format: .mrs),
             ],
             secrets: ["\(importID)-r1": "https://rules.example.com/ads.yaml?key=sample"],
             rules: ["RULE-SET,reject-ads,REJECT", "DOMAIN-SUFFIX,corp.example.com,办公", "RULE-SET,geosite-cn,DIRECT",

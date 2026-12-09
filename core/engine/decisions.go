@@ -293,7 +293,7 @@ type flowState struct {
 	reserved    bool
 	strict      bool
 	// What the flow was opened with: the hostname the app used, or its destination IP when it used none. Sniffing
-	// replaces the destination (mihomo clears the IP), so the events report what changed against these.
+	// replaces the destination (clearing the IP), so the events report what changed against these.
 	openHost string
 	openIP   string
 
@@ -322,7 +322,7 @@ var liveMode atomic.Value // string
 
 func setLiveMode(rules string) { liveMode.Store(ModeOfRules(rules)) }
 
-// modeOf is the mode a decision made by rule (mihomo's rule type name) with chain (outermost first) is to carry, read when the
+// modeOf is the mode a decision made by rule (rule type name) with chain (outermost first) is to carry, read when the
 // decision is made. The chain has to agree with the live mode: a switch while a connection was still being set up must not
 // label a proxied connection 直连 (nor a direct one 全局), so a decision that does not fit gets no mode.
 func modeOf(rule string, chain []string) string {

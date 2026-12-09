@@ -35,7 +35,7 @@ var (
 	lastMissing []string
 	// The running rule-set providers by set name and the definitions they were built from, guarded by mu.
 	liveSets map[string]*liveRuleSet
-	// The systemDNSDomains the running resolver was started with (mihomo reads nameserver-policy at start only).
+	// The systemDNSDomains the running resolver was started with.
 	appliedDNS []string
 	// Redacted reason the last Start failed ("" after a successful one), guarded by mu. Reported by Status.
 	lastStartError string

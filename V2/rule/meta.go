@@ -1,5 +1,5 @@
 // Package rule is AppRoute's own rule matcher: it reads the rules text the core hands to the proxy engine and finds,
-// for a connection, the first rule that matches. It imports nothing outside the standard library (V2/PLAN.md §0).
+// for a connection, the first rule that matches. It imports nothing outside the standard library.
 package rule
 
 import "net/netip"

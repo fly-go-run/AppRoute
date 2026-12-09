@@ -8,7 +8,7 @@ struct FakeIPRange: Equatable, Sendable {
     let network: UInt32
     let prefixLength: Int
 
-    /// "198.18.0.1/16" (any address inside the range, as mihomo writes it): the host bits are masked off.
+    /// "198.18.0.1/16" (any address inside the range): the host bits are masked off.
     init?(cidr: String) {
         let parts = cidr.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let address = Self.ipv4(String(parts[0])),

@@ -14,8 +14,8 @@ import (
 )
 
 // The connection registry (V2-R9 S3, docs/specs/V2-R9-S0-interfaces.md §5): the one list of the core's application
-// connections (a TCP flow, or a UDP association), their byte counters and the totals since start. It replaces mihomo's
-// tunnel/statistic. A row is added by the dispatcher's observer when the destination is connected (Join) and leaves when
+// connections (a TCP flow, or a UDP association), their byte counters and the totals since start. A row is added by
+// the dispatcher's observer when the destination is connected (Join) and leaves when
 // the connection ends, by itself or from outside (Close). The hop to a chained node's entry, the engine's own downloads and
 // the DNS the core answers are not application connections and never become rows.
 
