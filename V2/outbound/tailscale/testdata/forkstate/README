@@ -1,0 +1,5 @@
+State directory written by the engine this package replaced (mihomo's Tailscale outbound on the metacubex fork of
+tsnet, patch 22), joined to the lab control server of lab/ as hostname "approute", not ephemeral. The keys in it belong
+to a throw-away lab node and open nothing. migration_test.go starts a node of this package on a copy and checks that it
+keeps the same node key. Regenerate: build core/ at the commit before V2-R7 with -tags with_gvisor and run
+outbound.NewTailscale against lab.StartControl (TestServe in lab/ serves one for as long as it runs).

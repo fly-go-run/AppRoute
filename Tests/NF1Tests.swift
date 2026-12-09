@@ -1,0 +1,359 @@
+import XCTest
+
+/// NF1: the 节点 page is node-first. Policy groups stay in the engine; the default has no region groups, service groups hold every
+/// node, and an existing profile only gains members.
+final class NF1DefaultProfileTests: XCTestCase {
+    func testTheDefaultHasNoRegionGroupsAndSevenServiceGroupsHoldingEveryNode() {
+        let (profile, rules) = DefaultProfile.make()
+        XCTAssertEqual(profile.groups.map(\.name), ["国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"])
+        XCTAssertEqual(profile.groups.map(\.name), DefaultProfile.serviceGroups)
+        XCTAssertTrue(profile.groups.allSatisfy { $0.type == .select && $0.filter == RoutingProfile.allNodesFilter })
+        XCTAssertFalse(profile.groups.contains { $0.type == .urlTest }, "no region url-test groups")
+        XCTAssertFalse(rules.contains("节点\n"), "no rule points at a region group")
+    }
+
+    func testServiceGroupsStartWhereTheyDidAndListNodeSelectionAutoAndDirect() {
+        let groups = Dictionary(uniqueKeysWithValues: DefaultProfile.make().profile.groups.map { ($0.name, $0) })
+        for name in ["国外 AI", "流媒体", "Telegram", "谷歌服务"] {
+            XCTAssertEqual(groups[name]?.initial, CoreDefaults.selectGroup, name)
+            XCTAssertEqual(groups[name]?.members, [CoreDefaults.selectGroup, CoreDefaults.autoGroup, "DIRECT"], name)
+        }
+        for name in ["国内 AI", "微软服务", "苹果服务"] {
+            XCTAssertEqual(groups[name]?.initial, "DIRECT", name)
+            XCTAssertEqual(groups[name]?.members, ["DIRECT", CoreDefaults.selectGroup, CoreDefaults.autoGroup], name)
+        }
+    }
+
+    func testTheSameRuleSetsRulesAndDNSAsBefore() {
+        let (profile, rules) = DefaultProfile.make()
+        XCTAssertEqual(profile.ruleSets.count, 19)
+        XCTAssertEqual(profile.systemDNSDomains, ["+.apple.com", "+.icloud.com"])
+        XCTAssertTrue(rules.contains("RULE-SET,geosite-ai,国外 AI"))
+        XCTAssertTrue(rules.contains("RULE-SET,geosite-ai-cn,国内 AI"))
+        XCTAssertTrue(rules.hasSuffix("MATCH,节点选择\n"))
+    }
+
+    func testAFreshConfigurationNeedsNoMigration() {
+        let configuration = ProxyConfiguration(providerConfiguration: nil)
+        XCTAssertNil(ServiceRouting.migrate(configuration))
+    }
+
+    func testTheNameFilterNoticeIgnoresTheMatchAllFilter() {
+        // `hasNameMatchedGroups` (the rename footnote) is about groups that pick nodes by name; a service group takes every node.
+        XCTAssertEqual(RoutingProfile.allNodesFilter, ".*")
+    }
+}
+
+final class NF1MigrationTests: XCTestCase {
+    /// The built-in default as it was before NF1: region url-test groups, service groups that list them.
+    private func legacy() -> RoutingProfile {
+        var profile = DefaultProfile.make().profile
+        let regions = DefaultProfile.regions.map { RoutingProfile.Group(name: $0.name, type: .urlTest, filter: $0.filter, interval: 600, tolerance: 100) }
+        profile.groups = profile.groups.map { group in
+            var old = group
+            old.members = (DefaultProfile.directServiceGroups.contains(group.name) ? ["DIRECT"] : []) + [CoreDefaults.selectGroup] + regions.map(\.name)
+            old.filter = nil
+            return old
+        } + regions
+        return profile
+    }
+
+    private func configuration(_ profile: RoutingProfile) -> ProxyConfiguration {
+        var configuration = ProxyConfiguration(providerConfiguration: nil)
+        configuration.profile = profile
+        configuration.rules = "DOMAIN-SUFFIX,corp.example.com,香港节点\n" + DefaultProfile.make().rules
+        configuration.policies = [AppPolicy(match: .bundle(identifier: "com.example.app", path: "/Applications/X.app"),
+                                            displayName: "X", action: .proxy(target: "日本节点"), strict: true)]
+        configuration.profile?.chains = [.init(node: "家宽", via: "香港节点")]
+        return configuration
+    }
+
+    func testServiceGroupsGainEveryNodeAndKeepEveryMemberAndChoice() throws {
+        let before = configuration(legacy())
+        let after = try XCTUnwrap(ServiceRouting.migrate(before))
+        let old = Dictionary(uniqueKeysWithValues: before.profile!.groups.map { ($0.name, $0) })
+        for group in after.profile!.groups where DefaultProfile.serviceGroups.contains(group.name) {
+            let was = try XCTUnwrap(old[group.name])
+            XCTAssertEqual(Array(group.members.prefix(was.members.count)), was.members, "\(group.name): every member kept, in order")
+            XCTAssertEqual(group.filter, RoutingProfile.allNodesFilter)
+            XCTAssertEqual(group.initial, was.initial, "the choice is not rewritten")
+            XCTAssertTrue(group.members.contains(CoreDefaults.autoGroup) && group.members.contains("DIRECT"))
+            XCTAssertEqual(group.type, was.type)
+        }
+    }
+
+    func testNothingElseChangesRoutingStaysTheSame() throws {
+        let before = configuration(legacy())
+        let after = try XCTUnwrap(ServiceRouting.migrate(before))
+        XCTAssertEqual(after.rules, before.rules, "rule lines")
+        XCTAssertEqual(after.policies, before.policies, "app targets and strict")
+        XCTAssertEqual(after.profile?.chains, before.profile?.chains, "chains.via")
+        XCTAssertEqual(after.profile?.ruleSets, before.profile?.ruleSets)
+        XCTAssertEqual(after.profile?.systemDNSDomains, before.profile?.systemDNSDomains)
+        XCTAssertEqual(after.pendingSelections, before.pendingSelections)
+        XCTAssertEqual(after.outboundMode, before.outboundMode)
+        // The region groups stay as they were and keep working (rules, an app and a chain point at them).
+        XCTAssertEqual(after.profile?.groups.filter { $0.type == .urlTest }, before.profile?.groups.filter { $0.type == .urlTest })
+        // The group list and order are the same: nothing is added or removed.
+        XCTAssertEqual(after.profile?.groups.map(\.name), before.profile?.groups.map(\.name))
+    }
+
+    func testRunningItAgainChangesNothing() throws {
+        let once = try XCTUnwrap(ServiceRouting.migrate(configuration(legacy())))
+        XCTAssertNil(ServiceRouting.migrate(once))
+    }
+
+    func testAGroupTheOwnerShapedIsLeftAlone() {
+        var profile = legacy()
+        // 流媒体 lists a node by name and 谷歌服务 has its own filter: neither is the default's shape.
+        profile.groups[2].members = [CoreDefaults.selectGroup, "香港 01"]
+        profile.groups[4].filter = "HK"
+        let after = ServiceRouting.migrate(configuration(profile))?.profile
+        XCTAssertEqual(after?.groups[2], profile.groups[2])
+        XCTAssertEqual(after?.groups[4], profile.groups[4])
+        XCTAssertEqual(after?.groups[0].filter, RoutingProfile.allNodesFilter, "the others still migrate")
+    }
+
+    func testAGroupOfTheSameNameFromAnImportIsNotTakenForAService() {
+        var profile = RoutingProfile(groups: [.init(name: "办公", type: .select, members: ["DIRECT", CoreDefaults.selectGroup])])
+        XCTAssertNil(ServiceRouting.migrate(configuration(profile)), "not a built-in service group")
+        profile.groups.append(.init(name: "Telegram", type: .select, members: ["香港 01 · q9w8e7r6", "DIRECT"]))
+        XCTAssertNil(ServiceRouting.migrate(configuration(profile)), "a Telegram group with its own nodes is not the default's")
+    }
+
+    func testAProfileWithoutGroupsOrWithoutAProfileIsLeftAlone() {
+        XCTAssertNil(ServiceRouting.migrate(configuration(RoutingProfile())))
+        var none = ProxyConfiguration(providerConfiguration: ["rules": "MATCH,DIRECT"])
+        none.profile = nil
+        XCTAssertNil(ServiceRouting.migrate(none))
+    }
+}
+
+final class NF1ServiceRowsTests: XCTestCase {
+    private func row(_ name: String, current: Bool = false, group: Bool = false, delay: DelayState = .unknown) -> NodeRow {
+        NodeRow(name: name, type: "VLESS", delay: delay, isCurrent: current, isTestable: !group && ProxyTypeLabel.builtinName(name) == nil, isGroup: group)
+    }
+
+    private func service(_ name: String, now: String, nodeNames: [String] = ["香港 01", "日本 01", "美国 01", "家宽"], resolved: String? = nil) -> GroupSnapshot {
+        let rows = [row(CoreDefaults.selectGroup, current: now == CoreDefaults.selectGroup, group: true),
+                    row(CoreDefaults.autoGroup, current: now == CoreDefaults.autoGroup, group: true),
+                    row("DIRECT", current: now == "DIRECT")] + nodeNames.map { row($0, current: $0 == now) }
+        return GroupSnapshot(name: name, kind: .selector, current: now, currentNode: resolved ?? now, currentDelay: .unknown, rows: rows)
+    }
+
+    func testRowsAreTheSevenServiceGroupsInOrderAndNothingElse() {
+        let groups = [service("流媒体", now: "香港 01"), service("国外 AI", now: "美国 01"),
+                      // A user-made or imported select group is a group, not a service.
+                      GroupSnapshot(name: "公司网络", kind: .selector, current: "DIRECT", currentNode: "DIRECT", currentDelay: .unknown, rows: [row("DIRECT", current: true)]),
+                      GroupSnapshot(name: "香港节点", kind: .urlTest, current: "香港 01", currentNode: "香港 01", currentDelay: .unknown, rows: [row("香港 01", current: true)]),
+                      GroupSnapshot(name: CoreDefaults.selectGroup, kind: .selector, current: "香港 01", currentNode: "香港 01", currentDelay: .unknown, rows: [row("香港 01")])]
+        XCTAssertEqual(ServiceRouting.rows(groups).map(\.name), ["国外 AI", "流媒体"])
+    }
+
+    func testTheClosedMenuReadsFollowDirectAutoOrTheNode() {
+        XCTAssertEqual(ServiceRouting.row(for: service("国外 AI", now: CoreDefaults.selectGroup, resolved: "日本 01")).label, "跟随节点选择")
+        XCTAssertEqual(ServiceRouting.row(for: service("国外 AI", now: "DIRECT")).label, "直连")
+        XCTAssertEqual(ServiceRouting.row(for: service("国外 AI", now: CoreDefaults.autoGroup, resolved: "香港 01")).label, "自动选择")
+        XCTAssertEqual(ServiceRouting.row(for: service("国外 AI", now: "美国 01")).label, NodeFlag.prefixed("美国 01"))
+    }
+
+    func testTheResolvedNodeIsATooltipForFollowAndAutoOnly() {
+        XCTAssertEqual(ServiceRouting.row(for: service("国外 AI", now: CoreDefaults.selectGroup, resolved: "日本 01")).resolvedHelp,
+                       "当前节点：" + NodeFlag.prefixed("日本 01"))
+        XCTAssertNil(ServiceRouting.row(for: service("国外 AI", now: "美国 01")).resolvedHelp)
+        XCTAssertNil(ServiceRouting.row(for: service("国外 AI", now: "DIRECT")).resolvedHelp)
+    }
+
+    func testTheMenuOffersFollowDirectAutoThenNodesByRegion() {
+        let menu = ServiceRouting.row(for: service("国外 AI", now: "DIRECT")).menu
+        XCTAssertEqual(menu.specials.map(\.id), [CoreDefaults.selectGroup, "DIRECT", CoreDefaults.autoGroup])
+        XCTAssertEqual(menu.specials.map(\.label), ["跟随节点选择", "直连", "自动选择"])
+        XCTAssertEqual(menu.regions.map(\.title), ["香港", "日本", "美国", "其他"])
+        XCTAssertEqual(menu.regions.last?.options.map(\.id), ["家宽"])
+    }
+
+    func testAGroupThatLacksDirectDoesNotOfferIt() {
+        var group = service("国外 AI", now: CoreDefaults.selectGroup)
+        group.rows.removeAll { $0.name == "DIRECT" }
+        XCTAssertEqual(ServiceRouting.row(for: group).menu.specials.map(\.id), [CoreDefaults.selectGroup, CoreDefaults.autoGroup])
+    }
+
+    func testARegionGroupAnOlderProfileChoseStaysSelectableButIsNotOffered() {
+        var group = service("流媒体", now: "香港节点")
+        group.rows.insert(row("香港节点", current: true, group: true), at: 1)
+        let result = ServiceRouting.row(for: group)
+        XCTAssertEqual(result.label, "香港节点", "the choice reads as itself")
+        XCTAssertFalse(result.menu.specials.contains { $0.id == "香港节点" })
+        XCTAssertFalse(result.menu.regions.flatMap(\.options).contains { $0.id == "香港节点" })
+    }
+
+    func testAChoiceThePinnedNodeLeftIsMarkedGone() {
+        var group = service("国外 AI", now: "美国 01")
+        XCTAssertFalse(ServiceRouting.row(for: group).targetIsGone)
+        group.rows.removeAll { $0.name == "美国 01" }
+        let row = ServiceRouting.row(for: group)
+        XCTAssertTrue(row.targetIsGone)
+        XCTAssertEqual(row.label, NodeFlag.prefixed("美国 01"), "still reads what it was set to")
+    }
+
+    func testANotLoadedOrEmptyGroupHasNoRow() {
+        let hollow = GroupSnapshot(name: "国外 AI", kind: .selector, current: nil, currentNode: nil, currentDelay: .unknown, rows: [], availability: .empty)
+        let notLoaded = GroupSnapshot(name: "流媒体", kind: .selector, current: nil, currentNode: nil, currentDelay: .unknown, rows: [], availability: .notLoaded)
+        XCTAssertTrue(ServiceRouting.rows([hollow, notLoaded]).isEmpty)
+    }
+}
+
+final class NF1PolicyGroupListTests: XCTestCase {
+    private func snapshot(_ name: String, _ kind: PolicyGroupKind, current: String? = "香港 01", availability: GroupSnapshot.Availability = .available) -> GroupSnapshot {
+        GroupSnapshot(name: name, kind: kind, current: current, currentNode: current, currentDelay: .unknown,
+                      rows: availability == .available ? [NodeRow(name: "香港 01", type: "VLESS", delay: .unknown, isCurrent: true, isTestable: true)] : [],
+                      availability: availability)
+    }
+
+    func testEveryGroupIsListedWithItsTypeAndCurrentMember() {
+        let profile = RoutingProfile(groups: [.init(name: "国外 AI", type: .select), .init(name: "香港节点", type: .urlTest, filter: "HK"),
+                                              .init(name: "办公", type: .select)])
+        let groups = [snapshot(CoreDefaults.selectGroup, .selector), snapshot(CoreDefaults.autoGroup, .urlTest), snapshot("国外 AI", .selector),
+                      snapshot("香港节点", .urlTest), snapshot("办公", .selector, current: "DIRECT")]
+        let rows = PolicyGroupList.rows(groups, profile: profile)
+        XCTAssertEqual(rows.map(\.name), [CoreDefaults.selectGroup, CoreDefaults.autoGroup, "国外 AI", "香港节点", "办公"])
+        XCTAssertEqual(rows.map(\.kind), ["手动选择", "自动选择", "手动选择", "自动选择", "手动选择"])
+        XCTAssertEqual(rows.last?.current, "直连")
+        // Only what the owner or an import made can be deleted: not the built-in two, not a service group.
+        XCTAssertEqual(rows.map(\.isDeletable), [false, false, false, true, true])
+    }
+
+    func testAHollowGroupHasNothingToOpen() {
+        let rows = PolicyGroupList.rows([snapshot("台湾节点", .urlTest, current: nil, availability: .empty)],
+                                        profile: RoutingProfile(groups: [.init(name: "台湾节点", type: .urlTest, filter: "TW")]))
+        XCTAssertTrue(rows[0].isEmpty)
+        XCTAssertNil(rows[0].current)
+    }
+
+    func testDeletingAGroupLeavesItsPlaceInNoMemberListAndNoImport() throws {
+        var configuration = ProxyConfiguration(providerConfiguration: nil)
+        configuration.profile = RoutingProfile(
+            groups: [.init(name: "A", type: .select, members: ["B", "DIRECT"]), .init(name: "B", type: .select, members: ["DIRECT"]),
+                     .init(name: "国外 AI", type: .select, members: [CoreDefaults.selectGroup])],
+            localSources: [.init(id: "q9w8e7r6", name: "x.yaml", groups: ["A", "B"])])
+        let edited = try XCTUnwrap(ProfileGroupEdit.deleting("B", from: configuration))
+        XCTAssertEqual(edited.profile?.groups.map(\.name), ["A", "国外 AI"])
+        XCTAssertEqual(edited.profile?.groups[0].members, ["DIRECT"])
+        XCTAssertEqual(edited.profile?.localSources[0].groups, ["A"])
+        XCTAssertNil(ProfileGroupEdit.deleting("国外 AI", from: configuration), "a service group stays")
+        XCTAssertNil(ProfileGroupEdit.deleting("不存在", from: configuration))
+    }
+
+    func testAGroupAnotherGroupListsCannotBeDeleted() {
+        var configuration = ProxyConfiguration(providerConfiguration: nil)
+        configuration.profile = RoutingProfile(groups: [.init(name: "A", type: .select, members: ["B", "DIRECT"], initial: "B"),
+                                                        .init(name: "B", type: .select, members: ["DIRECT"]),
+                                                        .init(name: "C", type: .select, members: ["B"])])
+        configuration.rules = "DOMAIN-SUFFIX,corp.example.com,A\nMATCH,节点选择\n"
+        XCTAssertEqual(ProfileGroupEdit.holders(of: "B", in: configuration.profile), ["A", "C"])
+        XCTAssertEqual(ProfileGroupEdit.refusal(deleting: "B", from: configuration), "策略组 A、C 包含此策略组。")
+        XCTAssertNotNil(ProfileGroupEdit.refusal(deleting: "A", from: configuration), "the rule names A")
+    }
+
+    func testARuleOrAHolderRefusesButAnAppAloneDoesNot() {
+        var configuration = ProxyConfiguration(providerConfiguration: nil)
+        configuration.profile = RoutingProfile(groups: [.init(name: "办公", type: .select, members: ["DIRECT"])])
+        configuration.rules = "DOMAIN-SUFFIX,corp.example.com,办公\n"
+        XCTAssertEqual(ProfileGroupEdit.refusal(deleting: "办公", from: configuration), "规则 *.corp.example.com 指向此策略组，删除后配置无法生效。")
+        configuration.rules = "MATCH,节点选择\n"
+        configuration.policies = [AppPolicy(match: .bundle(identifier: "a.b", path: "/Applications/B.app"), displayName: "B", action: .proxy(target: "办公"))]
+        XCTAssertNil(ProfileGroupEdit.refusal(deleting: "办公", from: configuration), "an app only loses its target, which the confirmation says")
+    }
+
+    func testTheDeleteConfirmationSaysWhatPointsAtTheGroup() {
+        var configuration = ProxyConfiguration(providerConfiguration: nil)
+        configuration.profile = RoutingProfile(groups: [.init(name: "办公", type: .select)])
+        configuration.rules = "DOMAIN-SUFFIX,corp.example.com,办公\n"
+        configuration.policies = [AppPolicy(match: .bundle(identifier: "a.b", path: "/Applications/B.app"), displayName: "B", action: .proxy(target: "办公"))]
+        let found = NodeReferences.find(["办公"], policies: configuration.policies, rulesText: configuration.rules, profile: configuration.profile)
+        XCTAssertEqual(found.deletionSentences(multiple: false, noun: "策略组"),
+                       ["B 使用此策略组，删除后会被拦截。", "规则 *.corp.example.com 指向此策略组，删除后配置无法生效。"])
+    }
+}
+
+/// Choosing a special tile: 节点选择's choice is 自动选择 or a group, the tile is the current one and the node under it is not a
+/// manual pick (NF1).
+@MainActor
+final class NF1SelectionTests: XCTestCase {
+    private func response(now: String) throws -> ProxiesResponse {
+        let json = """
+        {"proxies": {
+          "节点选择": {"name":"节点选择","type":"Selector","now":"\(now)","all":["自动选择","香港 01","日本 01","DIRECT"]},
+          "自动选择": {"name":"自动选择","type":"URLTest","now":"日本 01","all":["香港 01","日本 01"]},
+          "香港 01": {"name":"香港 01","type":"Vless"}, "日本 01": {"name":"日本 01","type":"Vless"},
+          "DIRECT": {"name":"DIRECT","type":"Direct"}
+        }}
+        """
+        return try JSONDecoder().decode(ProxiesResponse.self, from: Data(json.utf8))
+    }
+
+    private struct API: ControllerAPI {
+        var response: ProxiesResponse
+        func proxies() async throws -> ProxiesResponse { response }
+        func select(group: String, node: String) async throws {}
+        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
+        func connections() async throws -> ConnectionsResponse { .init(connections: []) }
+        func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
+        func updateRuleProvider(name: String) async throws {}
+    }
+
+    func testAnAutomaticGroupAsTheChoiceIsTheSelectedTileAndShowsItsNode() async throws {
+        let store = NodeStore()
+        await store.refresh(api: API(response: try response(now: "自动选择")))
+        let home = try XCTUnwrap(store.groups.first { $0.name == CoreDefaults.selectGroup })
+        let index = NodeProtocolIndex(manual: NodeList(text: ""), subscriptions: [])
+        let tiles = home.rows.map { NodeTile.make($0, groups: store.groups, protocols: index, showsDelay: true) }
+        let auto = try XCTUnwrap(tiles.first { $0.id == "自动选择" })
+        XCTAssertTrue(auto.isCurrent)
+        XCTAssertEqual(auto.kind, .group)
+        XCTAssertEqual(auto.resolved, "日本 01", "its secondary line is the node it resolves to")
+        XCTAssertFalse(try XCTUnwrap(tiles.first { $0.id == "日本 01" }).isCurrent, "never drawn as a manual pick of that node")
+    }
+
+    func testChoosingADirectOrNodeTileSwitchesNodeSelectionLive() async throws {
+        let store = NodeStore()
+        let api = API(response: try response(now: "自动选择"))
+        await store.refresh(api: api)
+        store.switchTo("香港 01", in: CoreDefaults.selectGroup, api: api)
+        XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "香港 01", "the tile updates at once")
+        store.switchTo("DIRECT", in: CoreDefaults.selectGroup, api: api)
+        XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "DIRECT")
+        store.switchTo("自动选择", in: CoreDefaults.selectGroup, api: api)
+        XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "自动选择")
+    }
+
+    private struct FailingAPI: ControllerAPI {
+        var response: ProxiesResponse
+        func proxies() async throws -> ProxiesResponse { response }
+        func select(group: String, node: String) async throws { throw URLError(.cannotConnectToHost) }
+        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
+        func connections() async throws -> ConnectionsResponse { .init(connections: []) }
+        func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
+        func updateRuleProvider(name: String) async throws {}
+    }
+
+    func testAFailedSwitchSaysSoAndPutsTheRealChoiceBack() async throws {
+        let store = NodeStore()
+        let api = FailingAPI(response: try response(now: "自动选择"))
+        await store.refresh(api: api)
+        store.switchTo("香港 01", in: CoreDefaults.selectGroup, api: api)
+        XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "香港 01", "optimistic at once")
+        for _ in 0..<100 where store.actionError == nil || store.groups.first(where: { $0.name == CoreDefaults.selectGroup })?.current != "自动选择" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNotNil(store.actionError, "the pages show it")
+        XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "自动选择", "reverted to what the core really uses")
+    }
+
+    func testChoosingWhileOffKeepsTheChoiceForTheNextStart() throws {
+        let seed = RememberedGroups(live: try response(now: "自动选择").policyGroups())
+        let store = NodeStore(seed: seed)
+        XCTAssertTrue(store.chooseRemembered("香港 01", in: CoreDefaults.selectGroup))
+        XCTAssertEqual(store.remembered.first { $0.name == CoreDefaults.selectGroup }?.current, "香港 01")
+    }
+}

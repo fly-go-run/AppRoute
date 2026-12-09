@@ -1,0 +1,15 @@
+// Default open-source signing and bundle identifiers.
+// To build and sign with your own Apple Developer account, copy Config/Local.xcconfig.example
+// to Config/Local.xcconfig (gitignored) and set DEVELOPMENT_TEAM and APPROUTE_BUNDLE_PREFIX.
+
+DEVELOPMENT_TEAM =
+APPROUTE_BUNDLE_PREFIX = org.approute
+APPROUTE_APP_BUNDLE_ID = $(APPROUTE_BUNDLE_PREFIX).AppRoute
+APPROUTE_EXTENSION_BUNDLE_ID = $(APPROUTE_APP_BUNDLE_ID).TransparentProxy
+APPROUTE_TESTS_BUNDLE_ID = $(APPROUTE_APP_BUNDLE_ID).Tests
+APPROUTE_IOS_BUNDLE_ID = $(APPROUTE_APP_BUNDLE_ID).iOS
+APPROUTE_IOS_TUNNEL_BUNDLE_ID = $(APPROUTE_IOS_BUNDLE_ID).PacketTunnel
+APPROUTE_IOS_APP_GROUP = group.$(APPROUTE_IOS_BUNDLE_ID)
+APPROUTE_ICLOUD_CONTAINER = iCloud.$(APPROUTE_APP_BUNDLE_ID)
+
+#include? "Local.xcconfig"

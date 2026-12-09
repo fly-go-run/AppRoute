@@ -1,0 +1,135 @@
+import Foundation
+
+/// The built-in configuration, the main path: the shape of the owner's lazy_group (service groups, rule sets, CN direct,
+/// final proxy) on mihomo `text` rule sets that we compile ourselves from v2fly, APNIC and the official Telegram / Google lists
+/// (github.com/fly-go-run/approute-rules, V2-R1), so the core needs neither geosite.dat nor a GeoIP database at start and no
+/// `GEOSITE` / `GEOIP` rule lines. Until V2-R1 the sets were MetaCubeX `.mrs` files (`legacyBase`, `RuleDataMigration`). Since NF1 there are no region url-test groups: regions on the
+/// 节点 page come from node names (`NodeFlag.region(of:)`), and a service group holds every node itself.
+extension CoreDefaults {
+    /// The rules of a fresh install: the built-in default (`DefaultProfile`), which comes with its profile.
+    static var rulesTemplate: String { DefaultProfile.make().rules }
+}
+
+enum DefaultProfile {
+    /// Where our compiled rule sets are published (the `release` branch of approute-rules): `<base>/<geosite|geoip>/<source>.txt`.
+    static let base = "https://github.com/fly-go-run/approute-rules/raw/release"
+    /// The address the built-in sets had until V2-R1 (MetaCubeX meta-rules-dat, `.mrs`); a saved profile still holding one of these
+    /// is moved over by `RuleDataMigration`.
+    static let legacyBase = "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo"
+
+    /// Case-sensitive alternations as in lazy_group, so `US` does not match `Russia`. No longer groups of the default: the region
+    /// words of a node's flag and region (`NodeFlag`), and the filters of region groups an older profile still has.
+    static let regions: [(name: String, filter: String)] = [
+        ("香港节点", "🇭🇰|HK|Hong|hong|香港|深港|沪港|京港|港"),
+        ("台湾节点", "🇹🇼|TW|TWN|Taiwan|Taipei|taiwan|台湾|台灣|台北|台中|新北|彰化"),
+        ("日本节点", "🇯🇵|JP|Japan|japan|Tokyo|tokyo|日本|东京|大阪|京日|苏日|沪日|上日|川日|深日|广日|日"),
+        ("新加坡节点", "🇸🇬|SG|Sing|sing|新加坡|狮城|沪新|京新|深新|杭新|广新"),
+        ("韩国节点", "🇰🇷|KR|Korea|korea|KOR|韩国|首尔|韩|韓|春川"),
+        ("美国节点", "🇺🇸|US|USA|America|america|United States|美国|凤凰城|洛杉矶|西雅图|芝加哥|纽约|沪美|美"),
+    ]
+
+    private struct Entry {
+        var kind: Kind
+        /// approute-rules file name (without `.txt`); the same names MetaCubeX used, so the old address follows from it.
+        var source: String
+        /// Rule-set name in the profile; differs from `source` where the file name is not a clean identifier.
+        var name: String
+        var target: String
+
+        enum Kind: String { case geosite, geoip }
+        var behavior: RoutingProfile.RuleSet.Behavior { kind == .geosite ? .domain : .ipcidr }
+
+        init(_ kind: Kind, _ source: String, as name: String? = nil, _ target: String) {
+            self.kind = kind
+            self.source = source
+            self.name = "\(kind.rawValue)-\(name ?? source)"
+            self.target = target
+        }
+    }
+
+    /// The seven built-in service groups, in the order 规则 lists them. Other groups, imported or made by the owner, are never
+    /// labelled as services.
+    static let serviceGroups = [foreignAI, "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"]
+
+    /// The service groups that start on DIRECT (the rest start on 节点选择).
+    static let directServiceGroups: Set<String> = ["国内 AI", "微软服务", "苹果服务"]
+
+    /// The foreign-AI group. It was 「AI」 until UI6b2: `ProfileMigration` renames the app policies and rules that name it.
+    static let foreignAI = "国外 AI"
+    private static let direct = "DIRECT"
+    private static let proxy = CoreDefaults.selectGroup
+
+    /// 1. domain pass, 2. IP sets that need no lookup (`no-resolve`), 3. the one resolving set. Order is the match order.
+    private static let domainPass: [Entry] = [
+        Entry(.geosite, "private", direct),
+        // Domestic AI first: it starts on DIRECT, while 国外 AI (named 「AI」 before UI6b2, see `ProfileMigration`) starts on the proxy.
+        Entry(.geosite, "category-ai-cn", as: "ai-cn", "国内 AI"),
+        Entry(.geosite, "category-ai-!cn", as: "ai", Self.foreignAI),
+        Entry(.geosite, "youtube", "流媒体"), Entry(.geosite, "netflix", "流媒体"), Entry(.geosite, "disney", "流媒体"),
+        Entry(.geosite, "hbo", "流媒体"), Entry(.geosite, "spotify", "流媒体"),
+        Entry(.geosite, "telegram", "Telegram"),
+        Entry(.geosite, "google", "谷歌服务"),
+        // GitHub before Microsoft: every GitHub domain is also in geosite-microsoft, which would send it to 微软服务.
+        Entry(.geosite, "github", proxy),
+        Entry(.geosite, "microsoft", "微软服务"),
+        Entry(.geosite, "apple", "苹果服务"),
+        Entry(.geosite, "geolocation-!cn", as: "global", proxy),
+        Entry(.geosite, "cn", direct),
+    ]
+    private static let noResolveIPs: [Entry] = [
+        Entry(.geoip, "private", direct),
+        Entry(.geoip, "telegram", "Telegram"),
+        Entry(.geoip, "google", "谷歌服务"),
+    ]
+    private static let resolvingIPs: [Entry] = [Entry(.geoip, "cn", direct)]
+
+    /// The built-in sets of V2-R1 and earlier: the old MetaCubeX address of each and the address that replaces it. Netflix's IP set
+    /// has no replacement (no usable source; the domains alone route Netflix): the set and its rule are removed.
+    static let legacyRuleSetMoves: [(old: String, new: String?)] = (domainPass + noResolveIPs + resolvingIPs).map {
+        (url(base: legacyBase, $0, ext: "mrs"), url(base: base, $0, ext: "txt"))
+    } + [(url(base: legacyBase, Entry(.geoip, "netflix", "流媒体"), ext: "mrs"), nil)]
+
+    private static func url(base: String, _ entry: Entry, ext: String) -> String {
+        "\(base)/\(entry.kind.rawValue)/\(entry.source).\(ext)"
+    }
+
+    /// The names of the built-in rule sets: a rule set with any other name is the owner's own (RS1).
+    static let builtinRuleSetNames: Set<String> = Set((domainPass + noResolveIPs + resolvingIPs).map(\.name))
+
+    /// What the 规则 page calls each built-in rule set (the set's own name is a file name).
+    static let ruleSetTitles: [String: String] = [
+        "geosite-private": "局域网域名", "geosite-ai-cn": "国内 AI", "geosite-ai": "国外 AI",
+        "geosite-youtube": "YouTube", "geosite-netflix": "Netflix", "geosite-disney": "Disney+", "geosite-hbo": "HBO",
+        "geosite-spotify": "Spotify", "geosite-telegram": "Telegram 域名", "geosite-google": "谷歌服务",
+        "geosite-github": "GitHub", "geosite-microsoft": "微软服务", "geosite-apple": "苹果服务",
+        "geosite-global": "国外网站", "geosite-cn": "中国大陆域名",
+        "geoip-private": "局域网 IP", "geoip-telegram": "Telegram IP", "geoip-google": "谷歌 IP", "geoip-cn": "中国大陆 IP",
+    ]
+
+    static func make() -> (profile: RoutingProfile, rules: String) {
+        // A service group holds 节点选择, 自动选择, DIRECT and every node (`allNodesFilter`), so 规则 can point it at one node
+        // directly; 跟随节点选择 is the member 节点选择 itself.
+        let groups = serviceGroups.map { name in
+            // The groups that start on DIRECT list it first, as before.
+            let startsDirect = directServiceGroups.contains(name)
+            return RoutingProfile.Group(name: name, type: .select,
+                                        members: startsDirect ? [direct, proxy, CoreDefaults.autoGroup] : [proxy, CoreDefaults.autoGroup, direct],
+                                        initial: startsDirect ? direct : proxy, filter: RoutingProfile.allNodesFilter)
+        }
+
+        let entries = domainPass + noResolveIPs + resolvingIPs
+        let ruleSets = entries.map {
+            RoutingProfile.RuleSet(name: $0.name, url: url(base: base, $0, ext: "txt"), behavior: $0.behavior, format: .text)
+        }
+
+        var rules = ["# AppRoute 内置默认规则"]
+        rules += domainPass.map { "RULE-SET,\($0.name),\($0.target)" }
+        rules += noResolveIPs.map { "RULE-SET,\($0.name),\($0.target),no-resolve" }
+        // Not no-resolve: a domain that matched nothing above is resolved once here and judged by IP.
+        rules += resolvingIPs.map { "RULE-SET,\($0.name),\($0.target)" }
+        rules.append("MATCH,\(proxy)")
+
+        let profile = RoutingProfile(groups: groups, ruleSets: ruleSets, systemDNSDomains: ["+.apple.com", "+.icloud.com"])
+        return (profile, rules.joined(separator: "\n") + "\n")
+    }
+}

@@ -1,0 +1,49 @@
+{
+  "downloadTotal": 22,
+  "uploadTotal": 22,
+  "connections": [
+    {
+      "id": "8c0708e3-8f12-4cbc-a1f3-711a692d8b37",
+      "metadata": {
+        "network": "tcp",
+        "type": "Tunnel",
+        "sourceIP": "127.0.0.1",
+        "destinationIP": "127.0.0.1",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "41001",
+        "destinationPort": "62155",
+        "inboundIP": "",
+        "inboundPort": "0",
+        "inboundName": "approute",
+        "inboundUser": "com.example.foo",
+        "rematchName": "",
+        "host": "",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "Foo",
+        "processPath": "/Applications/Foo.app/Contents/MacOS/Foo",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "127.0.0.1",
+        "dscp": 0,
+        "sniffHost": ""
+      },
+      "upload": 22,
+      "download": 22,
+      "start": "2026-10-10T10:59:38.373488+08:00",
+      "chains": [
+        "DIRECT",
+        "Pick"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "Match",
+      "rulePayload": ""
+    }
+  ],
+  "memory": 0
+}

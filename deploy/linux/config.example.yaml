@@ -1,0 +1,57 @@
+# AppRoute Linux Router Daemon (approuted) example configuration.
+# Save to /etc/approuted/config.yaml and protect permissions: chmod 600 /etc/approuted/config.yaml
+
+home_dir: /var/lib/approuted
+snapshot_dir: /usr/share/approuted/rulesets
+log_level: info
+
+inbound:
+  # TCP transparent proxy (nftables redirect)
+  redir_port: 7894
+  # UDP transparent proxy (nftables TPROXY)
+  tproxy_port: 7895
+  # Optional local/LAN SOCKS5 proxy (empty to disable)
+  socks_listen: "0.0.0.0:1080"
+  # Outbound socket fwmark to prevent routing loops (keeps Tailscale 0x00ff0000 mask clear)
+  fwmark: 0x50005733
+  ipv6: false
+
+dns:
+  listen: "127.0.0.1:1053"
+  mode: "real-ip" # "real-ip" or "fake-ip"
+  direct_servers:
+    - "223.5.5.5:53"
+    - "119.29.29.29:53"
+  remote_doh:
+    - "https://1.1.1.1/dns-query"
+    - "https://8.8.8.8/dns-query"
+
+controller:
+  # Embedded Web UI & REST API (set a strong secret if listening on LAN)
+  listen: "0.0.0.0:9091"
+  secret: ""
+  base_path: ""
+
+# Optional DHCP lease file for friendly LAN device names in Web UI (OpenWrt default: /tmp/dhcp.leases)
+dhcp_leases: "/tmp/dhcp.leases"
+
+# Add subscriptions and/or direct share links:
+subscriptions:
+  # - id: main
+  #   name: "My Subscription"
+  #   url: "https://example.com/subscription"
+  #   interval: 43200
+
+nodes:
+  # - "vless://uuid@example.com:443?security=reality&sni=www.example.com&fp=chrome&pbk=...&sid=...#HK-VLESS"
+
+# Optional per-device policies (by LAN IP or CIDR):
+# devices:
+#   - name: "Apple TV"
+#     ip: "192.168.1.50"
+#     policy: "proxy"      # "rule" | "proxy" | "direct" | "block"
+#     target: "流媒体"
+#     strict: false
+
+# Append built-in China-direct / Foreign-proxy rules from approute-rules (default: true)
+use_default_rules: true

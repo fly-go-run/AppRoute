@@ -1,0 +1,21 @@
+# AppRoute 内置默认规则
+RULE-SET,geosite-private,DIRECT
+RULE-SET,geosite-ai-cn,国内 AI
+RULE-SET,geosite-ai,国外 AI
+RULE-SET,geosite-youtube,流媒体
+RULE-SET,geosite-netflix,流媒体
+RULE-SET,geosite-disney,流媒体
+RULE-SET,geosite-hbo,流媒体
+RULE-SET,geosite-spotify,流媒体
+RULE-SET,geosite-telegram,Telegram
+RULE-SET,geosite-google,谷歌服务
+RULE-SET,geosite-github,节点选择
+RULE-SET,geosite-microsoft,微软服务
+RULE-SET,geosite-apple,苹果服务
+RULE-SET,geosite-global,节点选择
+RULE-SET,geosite-cn,DIRECT
+RULE-SET,geoip-private,DIRECT,no-resolve
+RULE-SET,geoip-telegram,Telegram,no-resolve
+RULE-SET,geoip-google,谷歌服务,no-resolve
+RULE-SET,geoip-cn,DIRECT
+MATCH,节点选择

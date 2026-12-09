@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  go-and-license-gate:
+    name: Go Core, V2 & License Gate
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: true
+          cache-dependency-path: |
+            core/go.sum
+            V2/go.sum
+            V2/tools/licensegate/go.sum
+
+      - name: Verify THIRD_PARTY.md credits format
+        run: python3 -m unittest discover -s scripts -p 'test_credits.py'
+
+      - name: Run license gate self-test
+        run: scripts/license-gate-test.sh
+
+      - name: Run license gate on core, V2, and tool
+        run: scripts/license-gate.sh
+
+      - name: Vet and test V2 kernel
+        working-directory: V2
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Vet and test Go core
+        working-directory: core
+        run: |
+          go vet ./...
+          go test ./...
+
+  macos-build-and-tests:
+    name: macOS Build & Swift Unit Tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: true
+          cache-dependency-path: |
+            core/go.sum
+            V2/go.sum
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build macOS app (unsigned, default open-source config)
+        run: APPROUTE_UNSIGNED=1 scripts/build.sh
+
+      - name: Run Swift unit tests (AppRouteTests)
+        run: |
+          xcodebuild -project AppRoute.xcodeproj \
+            -scheme AppRoute \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath .build-test \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet test

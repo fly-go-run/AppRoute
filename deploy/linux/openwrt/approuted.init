@@ -1,0 +1,164 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt / iStoreOS procd init script for approuted.
+# Coexists safely with PassWall2 via mutual-exclusion check and clean dnsmasq hookup/rollback.
+
+USE_PROCD=1
+START=99
+STOP=10
+
+PROG="/usr/bin/approuted"
+RUN_WRAPPER="/usr/share/approuted/approuted-run.sh"
+CONF="/etc/approuted/config.yaml"
+NFT_SCRIPT="/usr/share/approuted/nftables.sh"
+ENABLE_TPROXY="${APPROUTED_ENABLE_TPROXY:-1}"
+DNS_PORT="${APPROUTED_DNS_PORT:-1053}"
+CTRL_PORT="${APPROUTED_CTRL_PORT:-9091}"
+
+detect_dnsmasq_conf_dir() {
+	local cfgid conf_file dir
+	cfgid="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, a, /[.=]/); print a[2]}')"
+	conf_file="/var/etc/dnsmasq.conf.${cfgid}"
+	if [ -n "$cfgid" ] && [ -f "$conf_file" ]; then
+		dir="$(awk -F '=' '/^conf-dir=/ {print $2; exit}' "$conf_file")"
+		dir="${dir%/}"
+		if [ -n "$dir" ]; then
+			echo "$dir"
+			return
+		fi
+	fi
+	echo "/tmp/dnsmasq.d"
+}
+
+passwall2_running() {
+	nft list chain inet passwall2 PSW2_RULE >/dev/null 2>&1 || pgrep -f "/tmp/etc/passwall2/bin/" >/dev/null 2>&1
+}
+
+setup_dnsmasq() {
+	local conf_dir dropin probe
+	conf_dir="$(detect_dnsmasq_conf_dir)"
+	dropin="${conf_dir}/99-approuted.conf"
+	mkdir -p "$conf_dir"
+	cat > "$dropin" <<EOF
+# Managed by approuted
+no-resolv
+server=127.0.0.1#${DNS_PORT}
+EOF
+	# Pass client IP via EDNS Client Subnet when dnsmasq supports add-subnet, so device-level
+	# DNS policies in approuted can still match LAN clients behind dnsmasq.
+	probe="/tmp/approuted-dnsmasq-ecs.conf"
+	printf 'add-subnet=32,128\n' > "$probe"
+	if dnsmasq --test -C "$probe" >/dev/null 2>&1; then
+		printf 'add-subnet=32,128\n' >> "$dropin"
+	fi
+	rm -f "$probe"
+	# Use restart (not reload) so OpenWrt ujail re-mounts the new drop-in file.
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+}
+
+cleanup_dnsmasq() {
+	local conf_dir dropin changed=0
+	conf_dir="$(detect_dnsmasq_conf_dir)"
+	for dropin in "${conf_dir}/99-approuted.conf" "/tmp/dnsmasq.d/99-approuted.conf"; do
+		if [ -f "$dropin" ]; then
+			rm -f "$dropin"
+			changed=1
+		fi
+	done
+	if [ "$changed" = "1" ]; then
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	fi
+}
+
+wait_ready() {
+	local i code
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+		# Controller listens only after DNS/REDIRECT/TPROXY and initial node-bypass are bound;
+		# any 2xx or 401 (when controller.secret is set) proves the data plane is ready.
+		code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:${CTRL_PORT}/version" 2>/dev/null || true)"
+		case "$code" in
+		2??|401) return 0 ;;
+		esac
+		sleep 1
+	done
+	return 1
+}
+
+start_service() {
+	[ -x "$PROG" ] || { logger -t approuted "binary $PROG missing"; return 1; }
+	[ -f "$CONF" ] || { logger -t approuted "config $CONF missing"; return 1; }
+
+	if [ "$ENABLE_TPROXY" = "1" ] && passwall2_running; then
+		logger -t approuted "refusing to start TPROXY while PassWall2 is active; run '/etc/init.d/passwall2 stop' first"
+		echo "PassWall2 is currently active. Stop it first: /etc/init.d/passwall2 stop" >&2
+		return 1
+	fi
+
+	"$PROG" -config "$CONF" -check || return 1
+	rm -f /tmp/approuted.ready
+
+	procd_open_instance approuted
+	if [ -x "$RUN_WRAPPER" ]; then
+		procd_set_param command "$RUN_WRAPPER"
+		procd_set_param env \
+			"APPROUTED_PROG=${PROG}" \
+			"APPROUTED_CONF=${CONF}" \
+			"APPROUTED_NFT_SCRIPT=${NFT_SCRIPT}" \
+			"APPROUTED_ENABLE_TPROXY=${ENABLE_TPROXY}" \
+			"APPROUTED_DNS_PORT=${DNS_PORT}" \
+			"APPROUTED_CTRL_PORT=${CTRL_PORT}"
+	else
+		procd_set_param command "$PROG" -config "$CONF"
+	fi
+	procd_set_param limits nofile="65535 65535"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_started() {
+	if [ "$ENABLE_TPROXY" = "1" ]; then
+		if [ -x "$RUN_WRAPPER" ]; then
+			# Wrapper activates nftables/dnsmasq itself (including on procd crash-respawns) and writes
+			# /tmp/approuted.ready once BOTH nftables and restarted dnsmasq are accepting traffic.
+			local i code
+			for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+				if [ -f /tmp/approuted.ready ]; then
+					code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:${CTRL_PORT}/version" 2>/dev/null || true)"
+					case "$code" in
+					2??|401)
+						if nft list table inet approuted >/dev/null 2>&1; then
+							return 0
+						fi
+						;;
+					esac
+				fi
+				sleep 1
+			done
+			logger -t approuted "approuted data plane did not become active in time"
+			return 1
+		fi
+		if wait_ready; then
+			if "$NFT_SCRIPT" start; then
+				setup_dnsmasq
+			else
+				logger -t approuted "nftables installation failed; rolling back nftables and skipping dnsmasq activation"
+				"$NFT_SCRIPT" stop >/dev/null 2>&1 || true
+				return 1
+			fi
+		else
+			logger -t approuted "approuted did not become ready in time; skipping nftables/dnsmasq activation"
+			return 1
+		fi
+	fi
+}
+
+stop_service() {
+	rm -f /tmp/approuted.ready
+	[ -x "$NFT_SCRIPT" ] && "$NFT_SCRIPT" stop
+	cleanup_dnsmasq
+}
+
+reload_service() {
+	procd_send_signal approuted approuted HUP
+}

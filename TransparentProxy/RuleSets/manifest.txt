@@ -1,0 +1,24 @@
+# Bundled rule-set snapshot: <file> <source URL>. One list for both sides:
+#  - scripts/update-rulesets.sh downloads every URL into its file here;
+#  - the embedded core (core/engine/rulesets.go) copies <file> into its cache when a built-in set (matched by this exact URL)
+#    has no usable cached copy, so the default routing never waits for the network or runs with an empty set.
+# Keep the URLs identical to App/Logic/DefaultProfile.swift (a core test checks the committed profile fixture against this list).
+geosite-private.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/private.txt
+geosite-ai-cn.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/category-ai-cn.txt
+geosite-ai.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/category-ai-!cn.txt
+geosite-youtube.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/youtube.txt
+geosite-netflix.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/netflix.txt
+geosite-disney.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/disney.txt
+geosite-hbo.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/hbo.txt
+geosite-spotify.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/spotify.txt
+geosite-telegram.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/telegram.txt
+geosite-google.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/google.txt
+geosite-microsoft.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/microsoft.txt
+geosite-apple.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/apple.txt
+geosite-github.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/github.txt
+geosite-global.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/geolocation-!cn.txt
+geosite-cn.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/cn.txt
+geoip-private.txt https://github.com/fly-go-run/approute-rules/raw/release/geoip/private.txt
+geoip-telegram.txt https://github.com/fly-go-run/approute-rules/raw/release/geoip/telegram.txt
+geoip-google.txt https://github.com/fly-go-run/approute-rules/raw/release/geoip/google.txt
+geoip-cn.txt https://github.com/fly-go-run/approute-rules/raw/release/geoip/cn.txt

@@ -1,0 +1,476 @@
+{
+  "proxies": {
+    "COMPATIBLE": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "d3340311-3b78-4556-aa76-74369483c97d",
+      "interface": "",
+      "mptcp": false,
+      "name": "COMPATIBLE",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Compatible",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "DIRECT": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {
+        "http://127.0.0.1:62135/": {
+          "alive": true,
+          "history": [
+            {
+              "time": "2026-10-10T10:59:38.358937+08:00",
+              "delay": 22
+            },
+            {
+              "time": "2026-10-10T10:59:38.359027+08:00",
+              "delay": 23
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "time": "2026-10-10T10:59:38.358937+08:00",
+          "delay": 22
+        },
+        {
+          "time": "2026-10-10T10:59:38.359027+08:00",
+          "delay": 23
+        }
+      ],
+      "id": "7a0fc0d4-6693-4b07-9465-13d910bb2cd8",
+      "interface": "",
+      "mptcp": false,
+      "name": "DIRECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Direct",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Dead": {
+      "alive": false,
+      "dialer-proxy": "",
+      "extra": {
+        "http://127.0.0.1:62135/": {
+          "alive": false,
+          "history": [
+            {
+              "time": "2026-10-10T10:59:38.336817+08:00",
+              "delay": 0
+            }
+          ]
+        },
+        "http://127.0.0.1:62135/204": {
+          "alive": false,
+          "history": [
+            {
+              "time": "2026-10-10T10:59:38.272642+08:00",
+              "delay": 0
+            },
+            {
+              "time": "2026-10-10T10:59:38.33673+08:00",
+              "delay": 0
+            },
+            {
+              "time": "2026-10-10T10:59:38.336798+08:00",
+              "delay": 0
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "time": "2026-10-10T10:59:38.272642+08:00",
+          "delay": 0
+        },
+        {
+          "time": "2026-10-10T10:59:38.33673+08:00",
+          "delay": 0
+        },
+        {
+          "time": "2026-10-10T10:59:38.336798+08:00",
+          "delay": 0
+        },
+        {
+          "time": "2026-10-10T10:59:38.336817+08:00",
+          "delay": 0
+        }
+      ],
+      "id": "0989048d-c279-4da9-b225-707480a0707f",
+      "interface": "",
+      "mptcp": false,
+      "name": "Dead",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Socks5",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    },
+    "GLOBAL": {
+      "alive": true,
+      "all": [
+        "DIRECT",
+        "REJECT",
+        "Live",
+        "Dead",
+        "自动选择",
+        "节点选择",
+        "Pick",
+        "Quick",
+        "Spare",
+        "规则更新 · 内置"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "COMPATIBLE",
+      "extra": {},
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "GLOBAL",
+      "now": "DIRECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "",
+      "tfo": false,
+      "type": "Selector",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Live": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {
+        "http://127.0.0.1:62135/": {
+          "alive": true,
+          "history": [
+            {
+              "time": "2026-10-10T10:59:38.359204+08:00",
+              "delay": 23
+            }
+          ]
+        },
+        "http://127.0.0.1:62135/204": {
+          "alive": true,
+          "history": [
+            {
+              "time": "2026-10-10T10:59:38.294318+08:00",
+              "delay": 22
+            },
+            {
+              "time": "2026-10-10T10:59:38.35927+08:00",
+              "delay": 22
+            },
+            {
+              "time": "2026-10-10T10:59:38.359542+08:00",
+              "delay": 23
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "time": "2026-10-10T10:59:38.294318+08:00",
+          "delay": 22
+        },
+        {
+          "time": "2026-10-10T10:59:38.359204+08:00",
+          "delay": 23
+        },
+        {
+          "time": "2026-10-10T10:59:38.35927+08:00",
+          "delay": 22
+        },
+        {
+          "time": "2026-10-10T10:59:38.359542+08:00",
+          "delay": 23
+        }
+      ],
+      "id": "d5db613d-7816-4d62-bc23-a8fdb85d28ad",
+      "interface": "",
+      "mptcp": false,
+      "name": "Live",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Socks5",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    },
+    "PASS": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-0000-0000-000000000000",
+      "interface": "",
+      "mptcp": false,
+      "name": "PASS",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Pass",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "PASS-RULE": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-0000-0000-000000000000",
+      "interface": "",
+      "mptcp": false,
+      "name": "PASS-RULE",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "PassRule",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Pick": {
+      "alive": true,
+      "all": [
+        "Live",
+        "Dead",
+        "DIRECT"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "REJECT",
+      "extra": {},
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "Pick",
+      "now": "DIRECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "",
+      "tfo": false,
+      "type": "Selector",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Quick": {
+      "alive": true,
+      "all": [
+        "Live",
+        "Dead"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "REJECT",
+      "expectedStatus": "204",
+      "extra": {},
+      "fixed": "",
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "Quick",
+      "now": "Live",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "http://127.0.0.1:62135/204",
+      "tfo": false,
+      "type": "URLTest",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    },
+    "REJECT": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "f470b5ce-fe4f-41f3-9047-b19ae4171b60",
+      "interface": "",
+      "mptcp": false,
+      "name": "REJECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Reject",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "REJECT-DROP": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "fb36921d-3344-4991-8f56-a218fa64d5aa",
+      "interface": "",
+      "mptcp": false,
+      "name": "REJECT-DROP",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "RejectDrop",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Spare": {
+      "alive": true,
+      "all": [
+        "Live",
+        "Dead",
+        "DIRECT"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "REJECT",
+      "expectedStatus": "200",
+      "extra": {},
+      "fixed": "",
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "Spare",
+      "now": "Live",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "http://127.0.0.1:62135/",
+      "tfo": false,
+      "type": "Fallback",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    },
+    "自动选择": {
+      "alive": true,
+      "all": [
+        "Live",
+        "Dead"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "REJECT",
+      "expectedStatus": "204",
+      "extra": {},
+      "fixed": "",
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "自动选择",
+      "now": "Live",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "http://127.0.0.1:62135/204",
+      "tfo": false,
+      "type": "URLTest",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    },
+    "节点选择": {
+      "alive": true,
+      "all": [
+        "自动选择",
+        "Live",
+        "Dead",
+        "DIRECT"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "REJECT",
+      "extra": {
+        "http://127.0.0.1:62135/": {
+          "alive": true,
+          "history": [
+            {
+              "time": "2026-10-10T10:59:38.359181+08:00",
+              "delay": 22
+            }
+          ]
+        }
+      },
+      "hidden": false,
+      "history": [
+        {
+          "time": "2026-10-10T10:59:38.359181+08:00",
+          "delay": 22
+        }
+      ],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "节点选择",
+      "now": "自动选择",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "",
+      "tfo": false,
+      "type": "Selector",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    },
+    "规则更新 · 内置": {
+      "alive": true,
+      "all": [
+        "节点选择",
+        "DIRECT"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "REJECT",
+      "expectedStatus": "200",
+      "extra": {},
+      "fixed": "",
+      "hidden": true,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "规则更新 · 内置",
+      "now": "节点选择",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "http://127.0.0.1:62135/",
+      "tfo": false,
+      "type": "Fallback",
+      "udp": false,
+      "uot": false,
+      "xudp": false
+    }
+  }
+}

@@ -1,0 +1,15 @@
+*.xcuserstate
+.DS_Store
+.build-impl/
+.build-ios/
+.build-release/
+.build-review/
+.build-signed/
+.build-test/
+.build/
+/.claude/worktrees/
+AppRoute.xcodeproj/
+Config/Local.xcconfig
+DerivedData/
+tools/*/.build/
+xcuserdata/

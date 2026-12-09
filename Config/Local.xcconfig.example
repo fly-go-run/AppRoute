@@ -1,0 +1,7 @@
+// Copy this file to Config/Local.xcconfig (gitignored) to override signing and bundle IDs locally.
+//
+// Find your Apple Developer Team ID in Xcode -> Settings -> Accounts or developer.apple.com.
+// System Extensions on macOS require a paid Apple Developer Program membership.
+
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+APPROUTE_BUNDLE_PREFIX = com.example
