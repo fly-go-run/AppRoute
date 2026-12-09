@@ -165,6 +165,10 @@ hdiutil create \
   -imagekey zlib-level=9 \
   "$dmg_path" >/dev/null
 
+if [[ "${APPROUTE_UNSIGNED:-0}" != "1" ]]; then
+  codesign --force --sign "Developer ID Application" --timestamp "$dmg_path"
+fi
+
 if [[ "${APPROUTE_UNSIGNED:-0}" != "1" && "${SKIP_NOTARIZE:-0}" != "1" ]]; then
   if [[ -n "${ASC_KEY_PATH:-}" && -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
     echo "==> Submitting DMG for Apple Notarization..."
