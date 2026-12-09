@@ -6,6 +6,8 @@
 #   ASC_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_XXXX.p8" \
 #   ASC_KEY_ID="XXXX" \
 #   ASC_ISSUER_ID="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" \
+#   DEVID_APP_PROFILE="AppRoute Developer ID" \
+#   DEVID_EXT_PROFILE="AppRoute TransparentProxy Developer ID" \
 #   MARKETING_VERSION="0.1.0" \
 #   scripts/release-dmg.sh
 #
@@ -87,7 +89,34 @@ else
     team_id="$(xcodebuild -project AppRoute.xcodeproj -target AppRoute -configuration Release -showBuildSettings 2>/dev/null | awk '/DEVELOPMENT_TEAM =/ {print $3; exit}')"
   fi
 
-  cat > "$export_plist" <<EOF
+  if [[ -n "${DEVID_APP_PROFILE:-}" && -n "${DEVID_EXT_PROFILE:-}" ]]; then
+    app_bundle_id="$(xcodebuild -project AppRoute.xcodeproj -target AppRoute -configuration Release -showBuildSettings 2>/dev/null | awk '/PRODUCT_BUNDLE_IDENTIFIER =/ {print $3; exit}')"
+    ext_bundle_id="$(xcodebuild -project AppRoute.xcodeproj -target TransparentProxy -configuration Release -showBuildSettings 2>/dev/null | awk '/PRODUCT_BUNDLE_IDENTIFIER =/ {print $3; exit}')"
+    cat > "$export_plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>developer-id</string>
+  <key>signingStyle</key>
+  <string>manual</string>
+  <key>signingCertificate</key>
+  <string>Developer ID Application</string>
+  <key>teamID</key>
+  <string>${team_id}</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>${app_bundle_id}</key>
+    <string>${DEVID_APP_PROFILE}</string>
+    <key>${ext_bundle_id}</key>
+    <string>${DEVID_EXT_PROFILE}</string>
+  </dict>
+</dict>
+</plist>
+EOF
+  else
+    cat > "$export_plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -101,6 +130,7 @@ else
 </dict>
 </plist>
 EOF
+  fi
 
   echo "==> Exporting Developer ID signed app..."
   xcodebuild \

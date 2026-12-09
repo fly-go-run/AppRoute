@@ -1215,7 +1215,7 @@ struct RulesPage: View {
     @ViewBuilder private func targetPickerMenuItems(_ target: String, label: String, set: @escaping @Sendable @MainActor (String) -> Void) -> some View {
         let stored = target == RoutingRules.direct || target == RoutingRules.reject ? nil : target
         let options = targetState.targets(visible: pageIsActive).options(including: stored)
-        Picker(label, selection: Binding(get: { target }, set: set)) {
+        Picker(label, selection: Binding(get: { target }, set: { set($0) })) {
             Text("直连").tag(RoutingRules.direct)
             Text("拦截").tag(RoutingRules.reject)
             if !options.groups.isEmpty {
@@ -1232,7 +1232,7 @@ struct RulesPage: View {
     @ViewBuilder private func targetPicker(_ target: String, label: String, plain: Bool = true, set: @escaping @Sendable @MainActor (String) -> Void) -> some View {
         let stored = target == RoutingRules.direct || target == RoutingRules.reject ? nil : target
         let options = targetState.targets(visible: pageIsActive).options(including: stored)
-        let picker = Picker(label, selection: Binding(get: { target }, set: set)) {
+        let picker = Picker(label, selection: Binding(get: { target }, set: { set($0) })) {
             Text("直连").tag(RoutingRules.direct)
             Text("拦截").tag(RoutingRules.reject)
             if !options.groups.isEmpty {

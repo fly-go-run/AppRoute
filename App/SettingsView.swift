@@ -145,7 +145,7 @@ private struct GeneralSettings: View {
 
     private var appearanceSection: some View {
         Section {
-            Picker("外观", selection: Binding(get: { appearance }, set: setAppearance)) {
+            Picker("外观", selection: Binding(get: { appearance }, set: { setAppearance($0) })) {
                 ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
@@ -177,12 +177,12 @@ private struct GeneralSettings: View {
 
     private var networkSection: some View {
         Section {
-            Toggle("增强模式", isOn: Binding(get: { controller.enhancedModeOn }, set: setEnhanced))
+            Toggle("增强模式", isOn: Binding(get: { controller.enhancedModeOn }, set: { setEnhanced($0) }))
                 .disabled(isApplyingEnhanced)
                 // Only a running AppRoute reconnects when this is switched.
                 .help(controller.isRunning ? "按域名分流更准确\n切换时会重新连接" : "按域名分流更准确")
             if controller.canEditPolicies {
-                Toggle("本地代理端口", isOn: Binding(get: { controller.mixedPort != nil }, set: setMixedProxyEnabled))
+                Toggle("本地代理端口", isOn: Binding(get: { controller.mixedPort != nil }, set: { setMixedProxyEnabled($0) }))
                     .disabled(isApplyingMixedPort)
                     .help("在 127.0.0.1 同时提供 HTTP 与 SOCKS5 代理，供终端与命令行工具使用")
                 if let activePort = controller.mixedPort {

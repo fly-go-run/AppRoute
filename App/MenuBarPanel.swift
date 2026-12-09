@@ -163,7 +163,7 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             CalmSegmentedPill(
                 items: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
-                selection: Binding(get: { controller.outboundMode }, set: setMode),
+                selection: Binding(get: { controller.outboundMode }, set: { setMode($0) }),
                 fillsWidth: true
             )
             .disabled(!controller.canEditPolicies)

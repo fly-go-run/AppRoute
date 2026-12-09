@@ -59,6 +59,15 @@ AppRoute 是一款原生 Apple 平台代理套件，核心基于共享的 Go V2 
 
 ## 系统要求与安装
 
+### 下载预编译安装包（推荐）
+
+前往 [GitHub Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载对应平台产物：
+
+- **macOS（Apple Silicon, macOS 15+）**：下载已通过 Apple 公证（Notarized）的 `AppRoute-<version>-arm64.dmg`，打开后将 `AppRoute.app` 拖入 **`/Applications`** 即可使用。
+- **Linux / OpenWrt 软路由**：下载静态二进制 `approuted-linux-amd64` 或 `approuted-linux-arm64`，部署步骤见 [deploy/linux/README.md](deploy/linux/README.md)。
+
+### 首次激活与卸载
+
 - **macOS**：macOS 15.0（Sequoia）或更高版本，Apple Silicon（`arm64`）。
 - **安装位置**：macOS `sysextd` 要求包含系统扩展的应用必须位于 **`/Applications/AppRoute.app`**。请将 `AppRoute.app` 拖入「应用程序」文件夹后再打开。
 - **首次激活**：

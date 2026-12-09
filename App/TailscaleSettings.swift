@@ -52,11 +52,11 @@ struct TailscaleSettings: View {
 
     private var switchSection: some View {
         Section {
-            Toggle("Tailscale", isOn: Binding(get: { controller.tailscaleEnabled }, set: setEnabled))
+            Toggle("Tailscale", isOn: Binding(get: { controller.tailscaleEnabled }, set: { setEnabled($0) }))
                 .disabled(isSwitching || !controller.canEditPolicies)
                 .help(TailscaleText.limits)
             if controller.tailscaleEnabled {
-                Toggle("关闭 AppRoute 时保持在线", isOn: Binding(get: { controller.tailscaleKeepWhenOff }, set: setKeep))
+                Toggle("关闭 AppRoute 时保持在线", isOn: Binding(get: { controller.tailscaleKeepWhenOff }, set: { setKeep($0) }))
                     .disabled(isSwitching || !controller.canEditPolicies)
                     .help(TailscaleText.keepHelp)
                 // The actions sit on the state row, after the state text. LabeledContent would merge them into one accessibility

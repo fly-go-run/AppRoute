@@ -52,7 +52,11 @@ func SingBox(t testing.TB, o SingBoxOptions) *SingBoxServer {
 	bin := singBoxPath()
 	build := fmt.Sprintf("GOBIN=%s go install github.com/sagernet/sing-box/cmd/sing-box@%s", filepath.Dir(bin), SingBoxVersion)
 	if _, err := os.Stat(bin); err != nil {
-		t.Fatalf("the sing-box %s fixture is missing (%s).\nBuild it once with:\n  %s\nor point %s at a sing-box %s binary.", SingBoxVersion, bin, build, singBoxEnv, SingBoxVersion)
+		msg := fmt.Sprintf("the sing-box %s fixture is missing (%s).\nBuild it once with:\n  %s\nor point %s at a sing-box %s binary.", SingBoxVersion, bin, build, singBoxEnv, SingBoxVersion)
+		if os.Getenv("APPROUTE_REQUIRE_FIXTURES") == "1" {
+			t.Fatal(msg)
+		}
+		t.Skip(msg)
 	}
 	if out, err := exec.Command("go", "version", "-m", bin).CombinedOutput(); err != nil || !strings.Contains(string(out), "github.com/sagernet/sing-box\t"+SingBoxVersion) {
 		t.Fatalf("%s is not a sing-box %s build (go version -m: %v).\nRebuild it with:\n  %s", bin, SingBoxVersion, err, build)

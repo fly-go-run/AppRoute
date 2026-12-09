@@ -95,7 +95,7 @@ struct NodeFormSheet: View {
             Form {
                 Section {
                     if editing == nil {
-                        Picker("类型", selection: Binding(get: { draft.kind }, set: changeKind)) {
+                        Picker("类型", selection: Binding(get: { draft.kind }, set: { changeKind($0) })) {
                             ForEach(NodeLinkForm.Kind.allCases) { Text($0.label).tag($0) }
                         }
                     } else {
