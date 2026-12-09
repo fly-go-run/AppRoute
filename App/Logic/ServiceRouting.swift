@@ -70,7 +70,7 @@ enum ServiceRouting {
         menu.regions = NodeTileSections.regionOrder.compactMap { title in byRegion[title].map { Region(title: title, options: $0) } }
         let current = group.current
         let label = current.map { member in
-            label(for: member, menu: menu, isGroup: group.rows.first { $0.name == member }?.isGroup == true)
+            Self.label(for: member, menu: menu, isGroup: group.rows.first { $0.name == member }?.isGroup == true)
         } ?? "—"
         let resolved: String? = {
             guard let current, current == CoreDefaults.selectGroup || current == CoreDefaults.autoGroup || group.rows.first(where: { $0.name == current })?.isGroup == true,
