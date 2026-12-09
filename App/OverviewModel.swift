@@ -98,7 +98,13 @@ final class OverviewModel {
         // Design review: a minute of earlier traffic for the sparkline (flat when the sample is meant to be idle).
         if LaunchOptions.isFixture, LaunchOptions.fixture == "sample", LaunchOptions.overview != "unavailable" {
             let idle = LaunchOptions.overview == "idle"
-            sampling.tracker.seedHistory((0..<60).map { idle ? 0 : 500_000 + 350_000 * sin(Double($0) / 6) + Double(($0 * 37) % 11) * 20_000 }, endingAt: Date())
+            let history: [Double] = (0..<60).map { i in
+                if idle { return 0 }
+                let wave = 350_000.0 * sin(Double(i) / 6.0)
+                let jitter = Double((i * 37) % 11) * 20_000.0
+                return 500_000.0 + wave + jitter
+            }
+            sampling.tracker.seedHistory(history, endingAt: Date())
         }
     }
 
