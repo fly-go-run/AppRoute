@@ -293,10 +293,6 @@ func AppRouteCoreOpenTCPWithHint(host *C.char, port C.int, process, processPath,
 	return openTCPHint(host, port, process, processPath, bundleID, uint16(srcPort), uint64(flowToken), engine.Flags(flags), systemAddr, errOut)
 }
 
-func openTCP(host *C.char, port C.int, process, processPath, bundleID *C.char, srcPort uint16, token uint64, flags engine.Flags, errOut **C.char) C.int {
-	return openTCPHint(host, port, process, processPath, bundleID, srcPort, token, flags, nil, errOut)
-}
-
 func openTCPHint(host *C.char, port C.int, process, processPath, bundleID *C.char, srcPort uint16, token uint64, flags engine.Flags, systemAddr *C.char, errOut **C.char) C.int {
 	if port <= 0 || port > 65535 {
 		setErr(errOut, errPort)
@@ -318,16 +314,9 @@ func openTCPHint(host *C.char, port C.int, process, processPath, bundleID *C.cha
 	return C.int(fd)
 }
 
-// AppRouteCoreOpenUDP hands one app UDP flow to the core. It returns the Swift side of a SOCK_DGRAM socket pair (every
-// message is one datagram with an address header, see approutecore.h and engine/udp.go), or -1 with *errOut set. srcPort
-// (1...65535, unique among live core connections) and flowToken play the roles they have in AppRouteCoreOpenTCPWithHint,
-// as does the flags bitmask (bit 0 strict, bit 1 direct).
+// AppRouteCoreOpenUDPWithHint hands one app UDP flow to the core, with the system hostname for the initial IP and port.
+// It returns the Swift side of a SOCK_DGRAM socket pair (see approutecore.h and engine/udp.go), or -1 with *errOut set.
 //
-//export AppRouteCoreOpenUDP
-func AppRouteCoreOpenUDP(process, processPath, bundleID *C.char, srcPort C.int, flowToken C.ulonglong, flags C.uint, errOut **C.char) C.int {
-	return AppRouteCoreOpenUDPWithHint(process, processPath, bundleID, srcPort, flowToken, flags, nil, nil, 0, errOut)
-}
-
 //export AppRouteCoreOpenUDPWithHint
 func AppRouteCoreOpenUDPWithHint(process, processPath, bundleID *C.char, srcPort C.int, flowToken C.ulonglong, flags C.uint, hostname, initialIP *C.char, initialPort C.int, errOut **C.char) C.int {
 	if srcPort <= 0 || srcPort > 65535 || initialPort < 0 || initialPort > 65535 {
@@ -538,9 +527,6 @@ func errString(err error) *C.char {
 	}
 	return C.CString(err.Error())
 }
-
-//export AppRouteCoreVersion
-func AppRouteCoreVersion() *C.char { return C.CString(engine.Version) }
 
 //export AppRouteCoreFree
 func AppRouteCoreFree(p *C.char) { C.free(unsafe.Pointer(p)) }

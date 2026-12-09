@@ -45,7 +45,7 @@ Every dependency of the V2 Go module (`V2/go.mod`) and every piece of source cop
 ### TUIC v5, SOCKS5, HTTP proxy (V2/outbound/tuic, socks5, httpproxy): our own code, no borrowed source
 
 - TUIC v5 is written from the protocol specification (`SPEC.md` of https://github.com/tuic-protocol/tuic, which describes the commands, the address format and the token derived from the TLS exporter). Implementations (mihomo's `transport/tuic`, sing-box's `sing-quic`) were read to check the details and the server behaviour and nothing was copied from them. It runs on `apernet/quic-go` (MIT, below). SOCKS5 (RFC 1928, 1929) and HTTP CONNECT proxying (RFC 9110) are standard-library code written from the RFCs. No new module.
-- BBR for TUIC is a copy of Hysteria 2's (next entry): the QUIC library's public API only has cubic.
+- BBR for TUIC imports `github.com/xtls/xray-core/transport/internet/hysteria/congestion/bbr` directly (already in the `XTLS/Xray-core` module closure; no local copy).
 - Test only: `V2/outbound/tuic/tuictest` starts the sing-box 1.13.18 server (GPL-3.0, same separate module and process as the VLESS interop tests) with a TUIC inbound. The engine tests use that server for TUIC and in-test SOCKS5 and HTTP servers (`core/engine/proxy_fixture_test.go`, written from the RFCs) for the other two. Neither is linked into or shipped with AppRoute.
 
 ### apernet/hysteria — MIT
@@ -54,13 +54,6 @@ Every dependency of the V2 Go module (`V2/go.mod`) and every piece of source cop
 - Used: `V2/outbound/hysteria2.go` builds the node on `core/v2/client` (the Hysteria 2 client: auth over HTTP/3, TCP streams, UDP sessions with fragmentation, Brutal and BBR congestion control); `extras/v2/obfs` gives Salamander and `extras/v2/transport/udphop` port hopping. Not used: `extras/v2/outbounds` (PLAN §2.1). The `core/v2/server` package serves the tests and benchmarks only (`V2/outbound/hy2test`, nothing that ships imports it).
 - Our paths: `V2/outbound/` (session handling, UDP association, certificate pin, settings parsing), wired into the core by `core/engine/node.go`.
 - Constraint: MIT, App Store compatible. Note: `core/v2/client` has a non-test file `mock_udpIO.go` that imports `stretchr/testify/mock`, so testify (MIT) and its closure are linked in; it cannot be left out without not using the client package.
-
-### apernet/hysteria BBR congestion controller (copied) — MIT
-
-- Project: https://github.com/apernet/hysteria, module `core/v2` version v2.13.0 (commit `ca8fbd874fd6ca82413948de6dc5924405e103e1`), MIT License (Copyright 2023 Toby; `LICENSE.md` is kept next to the copy). The controller itself derives from the BBR sender of quic-go / Chromium's QUIC (the upstream files say so; those notices are kept as they are).
-- Copied (owner approved 2026-10-09): `internal/congestion/bbr/*.go` (`bandwidth.go`, `bandwidth_sampler.go`, `bbr_sender.go`, `clock.go`, `packet_number_indexed_queue.go`, `ringbuffer.go`, `windowed_filter.go`, and `bbr_sender_test.go`) and `internal/congestion/common/pacer.go`. It sits in an `internal` package of that module and cannot be imported. Changes: the package name of `pacer.go` and the import/uses of it in `bbr_sender.go`, and `windowed_filter.go` uses the standard library's `cmp` and an explicit number set instead of `golang.org/x/exp/constraints`. Each file starts with a `// Copied from ...` line.
-- Our path: `V2/outbound/tuic/internal/bbr/`; used by `V2/outbound/tuic/bbr.go` (`congestion-controller: bbr`, with the profiles conservative / standard / aggressive). The `HYSTERIA_BBR_DEBUG` environment variable of the copy still switches on its debug output on standard output.
-- Constraint: MIT, App Store compatible. No new module.
 
 ### apernet/quic-go — MIT
 
@@ -85,12 +78,10 @@ Every dependency of the V2 Go module (`V2/go.mod`) and every piece of source cop
 - Process-wide state it brings (V2/PLAN §0, spec A.7): Xray's default log handler writes every flow to standard output, so `quiet.go` replaces it at start-up by one that drops everything and reports the lowest severity, so Xray does not even build the messages; the XUDP global id base key (`XRAY_XUDP_BASEKEY` and its random key) is not used, because `common/xudp` is not imported by the shipped build: `xudp.go` writes a random 8-byte id per association instead (no base key, no source address in it); the Reality probing state (`maps` of SpiderX paths, not reachable: we never call `reality.UClient`) is not used either.
 - Constraint: MPL-2.0 is file-level copyleft and App Store compatible. Xray reads the TLS libraries' private fields (`input`, `rawInput`, `peerCertificates`) with `reflect` and `unsafe`, and links `//go:linkname` to `context.newCancelCtx`, `crypto/tls.errNoCertificates` and `net/http.readRequest`: upgrading Go, uTLS or Xray means running `V2/outbound/vless` canary tests (`canary_test.go`) and the c-archive build, not only the compiler.
 
-### XTLS/REALITY (AppRoute fork) — MPL-2.0
+### github.com/xtls/reality compile-time stub (V2/third_party/reality): our own code
 
-- Project: https://github.com/XTLS/REALITY, version `v0.0.0-20260908062103-8cdf7bf9c7f0` (commit `8cdf7bf9c7f09cb9814bf08c3eb877f68b85fba8`), MPL-2.0 (the files derived from Go keep BSD-3-Clause, `LICENSE-Go`).
-- Used: Xray-core's `transport/internet/reality` imports it (the server side and the connection type). The client handshake does not run its code.
-- Our path: `V2/third_party/reality/` is the full module tree with one change, recorded in `V2/third_party/reality/APPROUTE.md`: the server's fallback rate limiter used `github.com/juju/ratelimit` (LGPL-3.0 with a static-linking exception), which the license gate does not allow; `tls.go` uses our `bucket` (`bucket.go`, `bucket_test.go`, ours) instead, and `go.mod` / `go.sum` lose the dependency (5 files, +56 / -6). `V2/go.mod` and `core/go.mod` each `replace github.com/xtls/reality => ...`; a `replace` is not inherited.
-- MPL-2.0 source: the tree is in this repository (the modified files are MPL files too); upstream is the commit above.
+- `V2/third_party/reality/` is a minimal MIT stub (~75 lines, zero external dependencies) wired via `replace github.com/xtls/reality => ...` in `V2/go.mod` and `core/go.mod`.
+- Why: AppRoute is a client-only proxy whose REALITY handshake runs via `refraction-networking/utls` in `V2/outbound/vless/secure.go` and never calls server-side `github.com/xtls/reality` code. Upstream `github.com/xtls/reality` pulls in `github.com/juju/ratelimit` (LGPL-3.0) solely for its server fallback path, so the stub satisfies Xray-core's compile-time server type references without vendoring upstream REALITY or linking LGPL code.
 
 ### refraction-networking/utls — BSD-3-Clause
 

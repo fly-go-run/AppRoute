@@ -900,17 +900,6 @@ func isNodeBypassTarget(host string) bool {
 	return ok
 }
 
-// NodeBypassIPs returns a copy of the currently bypassed node server IPs.
-func NodeBypassIPs() []netip.Addr {
-	snap := nodeBypassState.Load()
-	if snap == nil {
-		return nil
-	}
-	out := make([]netip.Addr, len(snap.list))
-	copy(out, snap.list)
-	return out
-}
-
 // NodeBypassCount returns the number of currently bypassed node server IPs.
 func NodeBypassCount() int {
 	snap := nodeBypassState.Load()

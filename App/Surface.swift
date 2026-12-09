@@ -45,25 +45,15 @@ enum CalmTheme {
         scheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.06)
     }
 
-    static func accentTint(_ scheme: ColorScheme) -> Color {
-        Color.accentColor.opacity(scheme == .dark ? 0.14 : 0.065)
-    }
-
     static func accentBorder(_ scheme: ColorScheme) -> Color {
         Color.accentColor.opacity(scheme == .dark ? 0.42 : 0.30)
     }
 
     /// Healthy / connected / low-latency semantic accent.
     static let positive = Color.green
-    static func positiveTint(_ scheme: ColorScheme) -> Color {
-        Color.green.opacity(scheme == .dark ? 0.16 : 0.11)
-    }
 
     /// Caution / high-latency / reject semantic accent (never `.red` in main UI per RestraintLintTests).
     static let caution = Color.orange
-    static func cautionTint(_ scheme: ColorScheme) -> Color {
-        Color.orange.opacity(scheme == .dark ? 0.16 : 0.11)
-    }
 }
 
 /// Hairline inset divider matching AppRoute's Apple Calm cards.

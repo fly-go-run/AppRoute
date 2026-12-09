@@ -27,16 +27,16 @@ class CreditsTests(unittest.TestCase):
             items = gen.entries(f.read())
         by_name = {re.sub(r"\s*\([^)]*\)\s*$", "", i["name"]): i for i in items}
         # MPL-2.0 needs the notice and the source address with the build.
-        for name in ["XTLS/Xray-core", "XTLS/REALITY"]:
+        for name in ["XTLS/Xray-core"]:
             self.assertEqual(by_name[name]["license"], "MPL-2.0", name)
             self.assertTrue(by_name[name]["url"], name)
         for name, license in [("apernet/hysteria", "MIT"), ("apernet/quic-go", "MIT"), ("tailscale.com", "BSD-3-Clause"),
-                              ("refraction-networking/utls", "BSD-3-Clause"), ("apernet/hysteria BBR congestion controller", "MIT"),
+                              ("refraction-networking/utls", "BSD-3-Clause"),
                               ("gopkg.in/yaml.v3", "MIT and Apache-2.0"), ("dlclark/regexp2", "MIT"),
                               ("Go standard library and runtime", "BSD-3-Clause")]:
             self.assertEqual(by_name.get(name, {}).get("license"), license, name)
         page = gen.render(items)
-        for shown in ["Xray-core", "REALITY", "Hysteria", "tsnet", "uTLS"]:
+        for shown in ["Xray-core", "Hysteria", "tsnet", "uTLS"]:
             self.assertIn(shown.lower(), page.lower(), shown)
         # A dependency group lists its members in the panel, not only its own heading.
         group = next(i for i in items if i["name"].startswith("Xray-core's other dependencies"))

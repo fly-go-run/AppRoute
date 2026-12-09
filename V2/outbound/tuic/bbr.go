@@ -3,7 +3,7 @@ package tuic
 import (
 	quic "github.com/apernet/quic-go"
 
-	"github.com/fly-go-run/AppRoute/V2/outbound/tuic/internal/bbr"
+	"github.com/xtls/xray-core/transport/internet/hysteria/congestion/bbr"
 )
 
 // useBBR replaces the connection's controller with BBR. The profile was checked in New.

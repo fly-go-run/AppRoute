@@ -115,16 +115,8 @@ func closeAllUDPFlows() {
 	})
 }
 
-// OpenUDP hands one app UDP flow to the core and returns the Swift side of the datagram socket pair (see the format
-// above). srcPort and token play the roles they have for OpenTCPFrom (the synthetic source port of the flow's
-// associations, unique among live connections; the token its events carry). flags: FlagStrict refuses every exit through
-// DIRECT; FlagDirect sends every destination to DIRECT without matching rules (enhanced mode's direct flag). Matching and
-// dialling happen asynchronously per destination: the call does no rule matching and no DNS.
-func OpenUDP(id Identity, srcPort uint16, token uint64, flags Flags) (int, error) {
-	return OpenUDPWithHint(id, srcPort, token, flags, "", "", 0)
-}
-
-// OpenUDPWithHint supplies a rule-matching name for the initial peer reported by the system.
+// OpenUDPWithHint hands one app UDP flow to the core, supplying a rule-matching name for the initial peer reported
+// by the system, and returns the Swift side of the datagram socket pair (see the format above).
 func OpenUDPWithHint(id Identity, srcPort uint16, token uint64, flags Flags, hostname, initialIP string, initialPort uint16) (int, error) {
 	life := theRun.Load()
 	if !running.Load() {

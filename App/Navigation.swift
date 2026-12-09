@@ -162,18 +162,6 @@ final class NavigationModel {
         page = .connections
     }
 
-    /// 显示详情: the 全部节点 table with that node selected and its inspector open.
-    func showNodeDetails(_ name: String) {
-        page = .nodes
-        nodesGroup = nil
-        nodesStyleOverride = .table
-        nodesQuery = ""
-        selectedNodes = [name]
-        inspectedNode = name
-        showsNodeInspector = true
-        opensNodeInspector = true
-    }
-
     /// A group's members. 节点选择 is the page itself and only tiles show it, so they show this once; the remembered style stays.
     func showGroup(_ name: String) {
         if name == CoreDefaults.selectGroup {

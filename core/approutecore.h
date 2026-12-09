@@ -189,10 +189,7 @@ int AppRouteCoreSetSplitDNSZones(const char *zonesJSON);
 // rules for every new destination of the flow on its own goroutine (nothing blocks the call or the descriptor), keeps one
 // association per exit, and drops datagrams whose policy is REJECT or whose node cannot carry UDP, counting them.
 // A full descriptor shows as ENOBUFS on send: drop the datagram.
-int AppRouteCoreOpenUDP(const char *process, const char *processPath, const char *bundleID, int srcPort,
-                        unsigned long long flowToken, unsigned int flags, char **errOut);
-
-// Like OpenUDP, with the system hostname for the initial IP and port. Only datagrams to that exact peer may
+// `hostname` supplies the system hostname for the initial IP and port; only datagrams to that exact peer may
 // use the name to match rules. DNS and fake-IP destinations keep their own name handling.
 int AppRouteCoreOpenUDPWithHint(const char *process, const char *processPath, const char *bundleID, int srcPort,
                                unsigned long long flowToken, unsigned int flags, const char *hostname,
@@ -291,7 +288,6 @@ char *AppRouteCoreTailscaleLogout(void);
 // Drop and re-establish the node's control connection. Same return convention.
 char *AppRouteCoreTailscaleReconnect(void);
 
-char *AppRouteCoreVersion(void);
 void AppRouteCoreFree(char *p);
 
 // Mobile / PacketTunnel (iOS) C API: user-space gVisor TUN bridge, memory/keepalive tuning, anti-loop interface
