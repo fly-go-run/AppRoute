@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 import Foundation
-import NetworkExtension
+@preconcurrency import NetworkExtension
 import SystemExtensions
 import os.log
 

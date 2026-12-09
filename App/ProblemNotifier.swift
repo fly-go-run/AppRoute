@@ -1,5 +1,5 @@
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 
 /// The system notification centre: the fact as the title, at most one body line, one action button. Authorisation is asked the
 /// first time a notification is about to be posted (`ProblemNotificationDispatcher`), not at launch.
