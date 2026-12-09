@@ -42,9 +42,14 @@ enum ZipArchive {
 
     private static func dosTimestamp(_ date: Date) -> (UInt16, UInt16) {
         let c = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
-        let year = max((c.year ?? 1980) - 1980, 0)
-        let time = UInt16((c.hour ?? 0) << 11 | (c.minute ?? 0) << 5 | (c.second ?? 0) / 2)
-        let day = UInt16(year << 9 | (c.month ?? 1) << 5 | (c.day ?? 1))
+        let year = UInt16(max((c.year ?? 1980) - 1980, 0))
+        let hour = UInt16(c.hour ?? 0)
+        let minute = UInt16(c.minute ?? 0)
+        let second = UInt16((c.second ?? 0) / 2)
+        let month = UInt16(c.month ?? 1)
+        let dayValue = UInt16(c.day ?? 1)
+        let time: UInt16 = (hour << 11) | (minute << 5) | second
+        let day: UInt16 = (year << 9) | (month << 5) | dayValue
         return (time, day)
     }
 

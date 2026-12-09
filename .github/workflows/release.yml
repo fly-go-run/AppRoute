@@ -1,0 +1,55 @@
+name: Release Router Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  build-router:
+    name: Build Linux/OpenWrt approuted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: true
+          cache-dependency-path: |
+            core/go.sum
+            V2/go.sum
+
+      - name: Run license gate
+        run: scripts/license-gate.sh
+
+      - name: Build static Linux amd64 & arm64 binaries
+        run: scripts/build-router.sh
+
+      - name: Upload binaries to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "AppRoute $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" \
+            .build/router/approuted-linux-amd64 \
+            .build/router/approuted-linux-amd64.sha256 \
+            .build/router/approuted-linux-arm64 \
+            .build/router/approuted-linux-arm64.sha256 \
+            --clobber

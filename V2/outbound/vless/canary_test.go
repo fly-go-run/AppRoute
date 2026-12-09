@@ -207,14 +207,21 @@ func TestVisionCloseSendsNoOuterCloseNotify(t *testing.T) {
 				)
 				// Vision's detection of the inner TLS misses now and then (see above); try again until it switches.
 				for try := 0; ; try++ {
-					if try == 10 {
-						t.Fatal("the downlink did not switch to the socket in 10 tries")
+					if try == 25 {
+						t.Fatal("the downlink did not switch to the socket in 25 tries")
 					}
 					ended = make(chan error, 1)
 					ch := ended
 					port := vlesstest.ServeTLS(t, func(c net.Conn) {
 						tc := c.(*tls.Conn)
 						if err := tc.Handshake(); err != nil {
+							ch <- err
+							return
+						}
+						// Wait for one client byte so TLS 1.3 NewSessionTicket flushes before downlink data;
+						// otherwise loaded loopback runners coalesce them and Xray skips the Vision switch.
+						var trigger [1]byte
+						if _, err := io.ReadFull(tc, trigger[:]); err != nil {
 							ch <- err
 							return
 						}

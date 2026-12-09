@@ -16,9 +16,9 @@ enum SwitchSignpost {
         return try body()
     }
 
-    /// Runs `body` on the caller's actor, so a step that touches the controller stays on the main actor.
-    static func measure<T>(_ name: StaticString, isolation: isolated (any Actor)? = #isolation,
-                           _ body: () async throws -> T) async rethrows -> T {
+    /// Runs `body` on the main actor, so a step that touches the controller stays on the main actor.
+    @MainActor
+    static func measure<T>(_ name: StaticString, _ body: @MainActor () async throws -> T) async rethrows -> T {
         let state = signposter.beginInterval(name, id: signposter.makeSignpostID())
         defer { signposter.endInterval(name, state) }
         return try await body()

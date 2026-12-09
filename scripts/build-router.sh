@@ -28,6 +28,10 @@ for arch in "${archs[@]}"; do
       go build -tags "$tags" -trimpath -ldflags="-s -w" \
       -o "$out" ./cmd/approuted
   )
-  (cd "$out_dir" && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
+  if command -v shasum >/dev/null 2>&1; then
+    (cd "$out_dir" && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
+  else
+    (cd "$out_dir" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+  fi
   ls -lh "$out"
 done
