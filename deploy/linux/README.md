@@ -10,22 +10,22 @@
 
 ---
 
-## 1. 编译静态二进制
+## 1. 获取二进制
 
-在仓库根目录执行：
+推荐直接从 [GitHub Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载对应架构的静态二进制：
+
+- `approuted-linux-amd64`（x86_64 软路由 / Linux 主机）
+- `approuted-linux-arm64`（ARM64 软路由，如 NanoPi / 树莓派 / ARM64 OpenWrt）
+
+如需从源码自行交叉编译（例如启用内置 Tailscale），在仓库根目录执行：
 
 ```sh
-# 同时编译 linux/amd64 和 linux/arm64
-scripts/build-router.sh
-
-# 仅编译单个架构（如 arm64）
-ARCHS=arm64 scripts/build-router.sh
-
-# 如需内置 Tailscale (tsnet)
-APPROUTED_WITH_TAILSCALE=1 scripts/build-router.sh
+scripts/build-router.sh                         # 同时编译 amd64 和 arm64
+ARCHS=arm64 scripts/build-router.sh             # 仅编译 arm64
+APPROUTED_WITH_TAILSCALE=1 scripts/build-router.sh  # 编入内置 Tailscale (tsnet)
 ```
 
-产出位于 `.build/router/approuted-linux-<arch>`。
+源码编译产物位于 `.build/router/approuted-linux-<arch>`。
 
 ---
 
