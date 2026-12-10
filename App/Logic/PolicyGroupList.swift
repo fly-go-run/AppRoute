@@ -18,11 +18,14 @@ enum PolicyGroupList {
 
     static func rows(_ groups: [GroupSnapshot], profile: RoutingProfile?) -> [Row] {
         let stored = Set((profile?.groups ?? []).map(\.name))
+        let protectsLegacy = !stored.contains(DefaultProfile.foreignAI)
         return groups.map { group in
-            Row(name: group.name, kind: group.kind.label,
-                current: group.availability == .available && !group.currentIsUnknown ? group.listText : nil,
-                isDeletable: stored.contains(group.name) && !DefaultProfile.serviceGroups.contains(group.name),
-                isEmpty: group.availability != .available || group.rows.isEmpty)
+            let isService = DefaultProfile.serviceGroups.contains(group.name)
+                || (protectsLegacy && group.name == ServiceRouting.legacyForeignAI)
+            return Row(name: group.name, kind: group.kind.label,
+                       current: group.availability == .available && !group.currentIsUnknown ? group.listText : nil,
+                       isDeletable: stored.contains(group.name) && !isService,
+                       isEmpty: group.availability != .available || group.rows.isEmpty)
         }
     }
 }
@@ -32,8 +35,9 @@ enum PolicyGroupList {
 /// blocks traffic to a target that is gone, never sends it direct.
 enum ProfileGroupEdit {
     static func deleting(_ name: String, from configuration: ProxyConfiguration) -> ProxyConfiguration? {
-        guard var profile = configuration.profile, profile.groups.contains(where: { $0.name == name }),
-              !DefaultProfile.serviceGroups.contains(name) else { return nil }
+        guard var profile = configuration.profile, profile.groups.contains(where: { $0.name == name }) else { return nil }
+        let protectsLegacy = !profile.groups.contains(where: { $0.name == DefaultProfile.foreignAI })
+        guard !DefaultProfile.serviceGroups.contains(name), !(protectsLegacy && name == ServiceRouting.legacyForeignAI) else { return nil }
         profile.groups.removeAll { $0.name == name }
         for index in profile.groups.indices { profile.groups[index].members.removeAll { $0 == name } }
         for index in profile.localSources.indices { profile.localSources[index].groups.removeAll { $0 == name } }

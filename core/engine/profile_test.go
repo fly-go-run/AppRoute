@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	V2X "github.com/fly-go-run/AppRoute/V2/exit"
 	V2R "github.com/fly-go-run/AppRoute/V2/rule"
 )
 
@@ -620,6 +621,33 @@ func TestDefaultProfileRoutes(t *testing.T) {
 	}
 	if strings.Contains(Status(), "github.com") || strings.Contains(Status(), "http") {
 		t.Errorf("status carries a URL: %s", Status())
+	}
+}
+
+func TestRestoreNativeSelectionsInheritsLegacyForeignAI(t *testing.T) {
+	mkGroup := func(name string) *nativeSelect {
+		x, err := nativeGroup(groupSpec{Name: name, Kind: kindSelect}, []V2X.Exit{theDirect, theReject})
+		if err != nil {
+			t.Fatalf("nativeGroup(%q): %v", name, err)
+		}
+		return x.(*nativeSelect)
+	}
+	ns := nodeSet{profileGroups: []renderedGroup{{name: "其他国外 AI", initial: "DIRECT"}}}
+
+	// Stored choice under legacy name 「国外 AI」 carries over to 「其他国外 AI」 on cold start.
+	group := mkGroup("其他国外 AI")
+	next := restoreNativeSelections(map[string]V2X.Exit{"其他国外 AI": group}, nil, ns, map[string]string{"国外 AI": "REJECT"}, nil, nil)
+	if group.Now() != "REJECT" || next["其他国外 AI"] != "REJECT" {
+		t.Fatalf("cold start alias: now=%q next=%v", group.Now(), next)
+	}
+
+	// Live choice in old snapshot under 「国外 AI」 also carries over during hot apply.
+	oldGroup := mkGroup("国外 AI")
+	oldGroup.ForceSet("REJECT")
+	fresh := mkGroup("其他国外 AI")
+	next2 := restoreNativeSelections(map[string]V2X.Exit{"其他国外 AI": fresh}, &snapshot{exits: map[string]V2X.Exit{"国外 AI": oldGroup}}, ns, map[string]string{"国外 AI": "DIRECT"}, nil, nil)
+	if fresh.Now() != "REJECT" || next2["其他国外 AI"] != "REJECT" {
+		t.Fatalf("live alias: now=%q next=%v", fresh.Now(), next2)
 	}
 }
 

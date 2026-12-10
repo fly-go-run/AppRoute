@@ -673,9 +673,10 @@ final class NodeListTests: XCTestCase {
             XCTAssertFalse(text.contains(payload))
         }
 
-        // Conflicting params are refused as unparsable.
+        // Conflicting params and unbracketed IPv6 are refused as unparsable (matching Go's net.SplitHostPort).
         let bad = "vmess://\(payload)?tls=1&security=none"
-        XCTAssertEqual(NodeList(text: "").previewAdding(bad).map(\.status), [.unparsable])
+        let unbracketedV6 = Data("auto:\(NodeFixtures.uuid)@2001:db8::2:8443".utf8).base64EncodedString()
+        XCTAssertEqual(NodeList(text: "").previewAdding(bad + "\nvmess://" + unbracketedV6).map(\.status), [.unparsable, .unparsable])
     }
 
     func testShadowrocketRemarksAndFullBase64SocksPreview() {

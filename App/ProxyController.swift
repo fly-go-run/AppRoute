@@ -1544,7 +1544,9 @@ final class ProxyController: NSObject, ObservableObject {
         // NF1: the service groups of a profile that already exists gain every node as a member (additive, routing unchanged).
         var configuration = ServiceRouting.migrate(configuration) ?? configuration
         // Split built-in 「国外 AI」 into Claude, OpenAI, Gemini + 「其他国外 AI」 (all inheriting the previous choice).
-        if let split = ServiceRouting.migrateForeignAISplit(configuration) {
+        let rememberedForeignAI = isFixture ? nil : RememberedGroupsStore(fileURL: RememberedGroupsStore.defaultFileURL())
+            .load().groups.first(where: { $0.name == ServiceRouting.legacyForeignAI })?.current
+        if let split = ServiceRouting.migrateForeignAISplit(configuration, rememberedForeignAI: rememberedForeignAI) {
             configuration = split
             MenuBarSettings.migrateForeignAI()
             logger.info("configuration: split built-in foreign-AI group into Claude, OpenAI, Gemini and 其他国外 AI")

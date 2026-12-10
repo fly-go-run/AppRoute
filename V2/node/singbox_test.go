@@ -209,6 +209,7 @@ func TestParseSubscriptionSingBoxJSON(t *testing.T) {
 }
 
 func TestParseSingBoxUnsupportedOptionsNeverSilent(t *testing.T) {
+	pbk := realityKey(t)
 	doc := `{
   "outbounds": [
     {
@@ -236,6 +237,44 @@ func TestParseSingBoxUnsupportedOptionsNeverSilent(t *testing.T) {
       "method": "aes-256-gcm",
       "password": "pw",
       "udp_over_tcp": {"enabled": true}
+    },
+    {
+      "type": "vless",
+      "tag": "VLESSMux",
+      "server": "192.0.2.4",
+      "server_port": 443,
+      "uuid": "` + uuid + `",
+      "multiplex": {"enabled": true},
+      "tls": {"enabled": true, "server_name": "c.example"}
+    },
+    {
+      "type": "trojan",
+      "tag": "DisableSNI",
+      "server": "192.0.2.5",
+      "server_port": 443,
+      "password": "pw",
+      "tls": {"enabled": true, "disable_sni": true}
+    },
+    {
+      "type": "vless",
+      "tag": "SPKIPin",
+      "server": "192.0.2.6",
+      "server_port": 443,
+      "uuid": "` + uuid + `",
+      "tls": {"enabled": true, "server_name": "d.example", "insecure": true, "certificate_public_key_sha256": ["abc123"]}
+    },
+    {
+      "type": "vless",
+      "tag": "RealityDefaultFP",
+      "server": "192.0.2.7",
+      "server_port": 443,
+      "uuid": "` + uuid + `",
+      "tls": {
+        "enabled": true,
+        "server_name": "e.example",
+        "utls": {"enabled": true},
+        "reality": {"enabled": true, "public_key": "` + pbk + `", "short_id": "ab12"}
+      }
     }
   ]
 }`
@@ -243,7 +282,7 @@ func TestParseSingBoxUnsupportedOptionsNeverSilent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseSingBox: %v", err)
 	}
-	if len(res.Nodes) != 3 {
+	if len(res.Nodes) != 7 {
 		t.Fatalf("got %d nodes", len(res.Nodes))
 	}
 	for _, want := range []struct {
@@ -253,10 +292,16 @@ func TestParseSingBoxUnsupportedOptionsNeverSilent(t *testing.T) {
 		{0, "ech-opts"},
 		{1, "network"},
 		{2, "udp-over-tcp"},
+		{3, "smux"},
+		{4, "disable-sni"},
+		{5, "certificate"},
 	} {
 		n := res.Nodes[want.idx]
 		if n.Supported() || strings.Join(n.Unsupported, " ") != want.opts {
 			t.Errorf("%s: unsupported=%v supported=%v, want %q", n.Name, n.Unsupported, n.Supported(), want.opts)
 		}
+	}
+	if cfg, ok := res.Nodes[6].Config.(vless.Config); !ok || cfg.Fingerprint != "chrome" {
+		t.Errorf("RealityDefaultFP: %+v", res.Nodes[6])
 	}
 }

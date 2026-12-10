@@ -251,6 +251,8 @@ func buildVless(f *fields, d *Def) error {
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate")
 	n.add(f.str("private-key") != "", "private-key")
+	n.add(f.boolean("disable-sni"), "disable-sni")
+	n.add(smuxOn(f), "smux")
 	// UDP framed as a packet-address stream is another client's own format; V2 speaks XUDP, which is what a node asks
 	// for unless it names the other.
 	n.add(packetAddr, "packet-addr")
@@ -349,6 +351,7 @@ func buildVMess(f *fields, d *Def) error {
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate")
 	n.add(f.str("private-key") != "", "private-key")
+	n.add(f.boolean("disable-sni"), "disable-sni")
 	n.add(smuxOn(f), "smux")
 	n.add(badFingerprint(fp), "client-fingerprint")
 	// V2 carries VMess UDP as XUDP only. A node with UDP on that does not ask for XUDP (common in Clash files) is a
@@ -415,6 +418,7 @@ func buildTrojan(f *fields, d *Def) error {
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate") // a client certificate here, not a trust anchor
 	n.add(f.str("private-key") != "", "private-key")
+	n.add(f.boolean("disable-sni"), "disable-sni")
 	n.add(smuxOn(f), "smux")
 	n.add(badFingerprint(fp), "client-fingerprint")
 	alpn := f.strs("alpn")
@@ -488,6 +492,7 @@ func buildHysteria2(f *fields, d *Def) error {
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate")
 	n.add(f.str("private-key") != "", "private-key")
+	n.add(f.boolean("disable-sni"), "disable-sni")
 	n.add(f.integer("cwnd") != 0, "cwnd")
 	n.add(f.str("bbr-profile") != "", "bbr-profile")
 	n.add(f.integer("udp-mtu") != 0, "udp-mtu")
@@ -639,6 +644,7 @@ func buildAnyTLS(f *fields, d *Def) error {
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate") // a client certificate here, not a trust anchor
 	n.add(f.str("private-key") != "", "private-key")
+	n.add(f.boolean("disable-sni"), "disable-sni")
 	n.add(badFingerprint(fp), "client-fingerprint")
 	if err := f.firstErr(); err != nil {
 		return err
@@ -695,6 +701,7 @@ func buildHTTP(f *fields, d *Def) error {
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate") // a client certificate here, not a trust anchor
 	n.add(f.str("private-key") != "", "private-key")
+	n.add(f.boolean("disable-sni"), "disable-sni")
 	if err := f.firstErr(); err != nil {
 		return err
 	}

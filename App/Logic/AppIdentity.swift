@@ -217,7 +217,8 @@ struct AppIdentity: Equatable, Sendable {
         bundleIdentifier.map { Self.browserBundleIDs.contains($0.lowercased()) } ?? false
     }
 
-    static let browserFixedProxyNotice = "浏览器固定走此代理时会跳过域名分流规则；如需不同网站（如 Claude、OpenAI）走不同节点，请将联网方式改为「按规则」。"
+    static let browserFixedProxyBadge = "跳过域名规则"
+    static let browserFixedProxyHelp = "固定走此代理时会跳过域名与服务分流；如需按网站选节点，请将联网方式改为「跟随默认」。"
 
     private static func abbreviate(_ path: String, home: String) -> String {
         guard !home.isEmpty, home != "/", path == home || path.hasPrefix(home + "/") else { return path }

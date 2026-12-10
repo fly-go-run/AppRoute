@@ -1329,6 +1329,15 @@ final class IOSProxyManager {
                 state.rules = def.rules
             }
             persistState()
+        } else if let profile = state.profile {
+            let rulesForSplit = state.rules.isEmpty ? "RULE-SET,geosite-ai,\(DefaultProfile.legacyForeignAI)" : state.rules
+            if let split = DefaultProfile.splitForeignAI(profile: profile, rules: rulesForSplit) {
+                state.profile = split.profile
+                if !state.rules.isEmpty {
+                    state.rules = split.rules
+                }
+                persistState()
+            }
         }
     }
 
