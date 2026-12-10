@@ -55,6 +55,9 @@ func linkHysteria2(line string) (map[string]any, error) {
 	if n, err := url.PathUnescape(fragment); err == nil {
 		name = n
 	}
+	if name == "" {
+		name = q.Get("remarks")
+	}
 
 	// Shadowrocket's spellings: hpkp is the certificate pin, peer the SNI, upmbps / downmbps the bandwidth in Mbps. Both
 	// spellings may be present only if they agree.
@@ -191,7 +194,11 @@ func linkTUIC(line string) (map[string]any, error) {
 		return false
 	}
 
-	m := map[string]any{"type": TypeTUIC, "name": u.Fragment, "server": host, "port": port}
+	name := u.Fragment
+	if name == "" {
+		name = q["remarks"]
+	}
+	m := map[string]any{"type": TypeTUIC, "name": name, "server": host, "port": port}
 	if password, has := u.User.Password(); has {
 		m["uuid"], m["password"] = u.User.Username(), password
 	} else {

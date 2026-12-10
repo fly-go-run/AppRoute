@@ -361,11 +361,22 @@ func linkUUID(u *url.URL) (string, error) {
 
 // --- VMess ---
 
-// linkVMess reads vmess://uuid@host:port?… (Xray standard) and vmess://base64(JSON) (v2rayN); a base64 text has no
-// "@".
+// linkVMess reads vmess://uuid@host:port?… (Xray standard), vmess://base64(JSON) (v2rayN), and
+// vmess://base64(cipher:uuid@host:port)?remarks=… (Shadowrocket); the latter two have no "@" before "?"/"#".
 func linkVMess(line string) (map[string]any, error) {
 	_, body, _ := strings.Cut(line, "://")
-	if !strings.Contains(body, "@") {
+	beforeHash, fragment, _ := strings.Cut(body, "#")
+	authority, rawQuery, _ := strings.Cut(beforeHash, "?")
+	if !strings.Contains(authority, "@") {
+		if raw, ok := decodeBase64(strings.TrimSpace(authority)); ok {
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) > 0 && trimmed[0] == '{' {
+				return linkVMessJSON(body)
+			}
+			if strings.Contains(string(trimmed), "@") {
+				return linkVMessShadowrocket(string(trimmed), rawQuery, fragment)
+			}
+		}
 		return linkVMessJSON(body)
 	}
 	u, err := parseLinkURL(line)
@@ -381,7 +392,11 @@ func linkVMess(line string) (map[string]any, error) {
 		return nil, err
 	}
 	q := u.Query()
-	m := vmessNode(u.Fragment, host, port, id, q.Get("encryption"))
+	name := u.Fragment
+	if name == "" {
+		name = q.Get("remarks")
+	}
+	m := vmessNode(name, host, port, id, q.Get("encryption"))
 	switch lower(q.Get("packetEncoding")) {
 	case "", "xudp":
 	case "none":

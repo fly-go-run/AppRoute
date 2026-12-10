@@ -55,6 +55,9 @@ func splitLink(line string) (linkParts, error) {
 		return linkParts{}, bad("query", "malformed")
 	}
 	p.name = unescape(fragment)
+	if p.name == "" {
+		p.name = p.query.Get("remarks")
+	}
 	return p, nil
 }
 
@@ -180,11 +183,31 @@ func linkProxy(line, scheme string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	user, password := proxyCredentials(p.userinfo)
+	// Shadowrocket exports SOCKS5 as socks://base64(user:pass@host:port)?remarks=… (or base64(host:port)).
+	if strings.HasPrefix(scheme, "socks") && p.userinfo == "" && p.portText == "" {
+		if b, ok := decodeBase64(p.host); ok && utf8.Valid(b) {
+			decoded := string(b)
+			if creds, addr, found := cutLast(decoded, "@"); found && addressOK(addr) {
+				if h, pt, splitErr := splitHostPortSpec(addr); splitErr == nil && h != "" {
+					p.host, p.portText = h, pt
+					if strings.Contains(creds, ":") {
+						user, password, _ = strings.Cut(creds, ":")
+					} else {
+						user = creds
+					}
+				}
+			} else if addressOK(decoded) {
+				if h, pt, splitErr := splitHostPortSpec(decoded); splitErr == nil && h != "" {
+					p.host, p.portText = h, pt
+				}
+			}
+		}
+	}
 	port, err := p.port(0)
 	if err != nil {
 		return nil, err
 	}
-	user, password := proxyCredentials(p.userinfo)
 
 	m := map[string]any{"name": displayName(p.name, p.host, port), "server": p.host, "port": port, "skip-cert-verify": skipVerify(p.query)}
 	if user != "" {
@@ -195,6 +218,9 @@ func linkProxy(line, scheme string) (map[string]any, error) {
 	}
 	if strings.HasPrefix(scheme, "socks") {
 		m["type"] = TypeSocks5
+		if parseBool(p.query.Get("tls")) {
+			m["tls"] = true
+		}
 		return m, nil
 	}
 	m["type"], m["tls"] = TypeHTTP, scheme == "https"

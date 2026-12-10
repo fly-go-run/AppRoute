@@ -26,6 +26,7 @@ struct AddNodesSheet: View {
         let id = UUID()
         let line: Int
         let address: String
+        let name: String?
         var description: String { "SubscriptionPrefill(line: \(line + 1))" }
         var debugDescription: String { description }
     }
@@ -111,7 +112,7 @@ struct AddNodesSheet: View {
             runTests(rows)
         }
         .sheet(item: $subscriptionPrefill, onDismiss: { subscriptionPrefill = nil }) { prefill in
-            SubscriptionSheet(request: SubscriptionSheetRequest(), initialAddress: prefill.address) {
+            SubscriptionSheet(request: SubscriptionSheetRequest(prefillName: prefill.name), initialAddress: prefill.address) {
                 pasted.remove([prefill.line])
             }
         }
@@ -316,7 +317,7 @@ struct AddNodesSheet: View {
 
     private func showSubscription(at id: Int) {
         guard let address = pasted.subscriptionAddress(at: id) else { return }
-        subscriptionPrefill = SubscriptionPrefill(line: id, address: address)
+        subscriptionPrefill = SubscriptionPrefill(line: id, address: address, name: pasted.subscriptionName(at: id))
     }
 
     private func save(_ rows: [NodeList.AddRow]) {

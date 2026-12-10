@@ -94,7 +94,17 @@ struct SubscriptionSheet: View {
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 460)
-        .onChange(of: url) { failure = nil }
+        .onChange(of: url) { _, newValue in
+            failure = nil
+            // Shadowrocket subscription share link (`sub://base64(https://…)#remarks`): unwrap into its real URL.
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("sub://"),
+               let info = NodePasteDraft.subscriptionInfo(of: newValue) {
+                url = info.address
+                if !isEditing, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let suggested = info.name {
+                    name = suggested
+                }
+            }
+        }
         .onAppear {
             if let existing = editingSubscription {
                 name = existing.name
