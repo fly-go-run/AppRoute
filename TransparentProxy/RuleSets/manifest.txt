@@ -5,6 +5,9 @@
 # Keep the URLs identical to App/Logic/DefaultProfile.swift (a core test checks the committed profile fixture against this list).
 geosite-private.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/private.txt
 geosite-ai-cn.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/category-ai-cn.txt
+geosite-anthropic.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/anthropic.txt
+geosite-openai.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/openai.txt
+geosite-gemini.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/google-deepmind.txt
 geosite-ai.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/category-ai-!cn.txt
 geosite-youtube.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/youtube.txt
 geosite-netflix.txt https://github.com/fly-go-run/approute-rules/raw/release/geosite/netflix.txt

@@ -264,7 +264,7 @@ final class RulesDocumentTests: XCTestCase {
         document.setRuleSetTarget(name: "geoip-cn", to: "REJECT")
         document.setMatchTarget("REJECT")
         let reset = document.resetting()
-        XCTAssertEqual(reset.changes, ["国外 AI：香港节点 → 国外 AI", "中国大陆 IP：拦截 → 直连", "其他流量：拦截 → 节点选择"])
+        XCTAssertEqual(reset.changes, ["其他国外 AI：香港节点 → 其他国外 AI", "中国大陆 IP：拦截 → 直连", "其他流量：拦截 → 节点选择"])
         XCTAssertEqual(reset.document.text, defaultRules)
         XCTAssertTrue(reset.removed.isEmpty)
     }

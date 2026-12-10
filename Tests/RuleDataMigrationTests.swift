@@ -29,9 +29,9 @@ final class RuleDataMigrationTests: XCTestCase {
 
     func testBuiltInSetsMoveToOurAddressAndTextFormat() throws {
         let before = legacyConfiguration()
-        XCTAssertEqual(before.profile?.ruleSets.count, 20)
+        XCTAssertEqual(before.profile?.ruleSets.count, 23)
         let outcome = try XCTUnwrap(RuleDataMigration.migrate(before))
-        XCTAssertEqual(outcome.moved, 19)
+        XCTAssertEqual(outcome.moved, 22)
         XCTAssertEqual(outcome.removed, 1)
         XCTAssertEqual(outcome.configuration.profile, DefaultProfile.make().profile, "the migrated default is the new default")
         XCTAssertEqual(outcome.configuration.rules, DefaultProfile.make().rules, "the Netflix IP rule is gone, the others keep their order")
@@ -121,7 +121,7 @@ final class RuleDataMigrationTests: XCTestCase {
 
     func testEveryOldBuiltInAddressHasAMove() {
         let moves = DefaultProfile.legacyRuleSetMoves
-        XCTAssertEqual(moves.count, 20)
+        XCTAssertEqual(moves.count, 23)
         XCTAssertEqual(moves.filter { $0.new == nil }.map(\.old), ["\(old)/geoip/netflix.mrs"])
         XCTAssertEqual(Set(moves.compactMap(\.new)), Set(DefaultProfile.make().profile.ruleSets.map(\.url)))
     }

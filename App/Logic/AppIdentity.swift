@@ -201,6 +201,24 @@ struct AppIdentity: Equatable, Sendable {
         return [name, bundleIdentifier, path, subtitle].contains { $0?.localizedCaseInsensitiveContains(query) == true }
     }
 
+    private static let browserBundleIDs: Set<String> = [
+        "com.apple.safari", "com.apple.safaritechnologypreview",
+        "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.canary", "com.google.chrome.dev",
+        "org.chromium.chromium",
+        "company.thebrowser.browser", "company.thebrowser.dia",
+        "com.microsoft.edgemac", "com.microsoft.edgemac.beta", "com.microsoft.edgemac.dev",
+        "com.brave.browser", "com.brave.browser.beta", "com.brave.browser.nightly",
+        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly",
+        "com.operasoftware.opera", "com.vivaldi.vivaldi", "com.kagi.kagimacos", "app.zen-browser.zen",
+    ]
+
+    /// True for multi-site web browsers, where setting a fixed app proxy skips domain/service rules.
+    var isBrowser: Bool {
+        bundleIdentifier.map { Self.browserBundleIDs.contains($0.lowercased()) } ?? false
+    }
+
+    static let browserFixedProxyNotice = "浏览器固定走此代理时会跳过域名分流规则；如需不同网站（如 Claude、OpenAI）走不同节点，请将联网方式改为「按规则」。"
+
     private static func abbreviate(_ path: String, home: String) -> String {
         guard !home.isEmpty, home != "/", path == home || path.hasPrefix(home + "/") else { return path }
         return "~" + path.dropFirst(home.count)

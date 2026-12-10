@@ -117,20 +117,20 @@ enum ProfileMigration {
         return count
     }
 
-    /// The line with its target field rewritten when that field is exactly 「AI」, else nil. The target is the second field
-    /// of `MATCH` and the third of every other rule (after the value, which `AND` / `OR` / `NOT` write as a parenthesised
-    /// group that holds commas of its own); `no-resolve` and the like come after it. A field that merely contains
-    /// "AI" (a domain, another group's name) is never touched.
-    static func renamingTarget(in line: String) -> String? {
+    /// The line with its target field rewritten when that field is exactly `old` (default 「AI」), else nil. The target is the
+    /// second field of `MATCH` and the third of every other rule (after the value, which `AND` / `OR` / `NOT` write as a
+    /// parenthesised group that holds commas of its own); `no-resolve` and the like come after it. A field that merely contains
+    /// the name (a domain, another group's name) is never touched.
+    static func renamingTarget(in line: String, from old: String = oldForeignAI, to replacement: String = DefaultProfile.foreignAI) -> String? {
         guard !trimmed(line).hasPrefix("#") else { return nil }
         var fields = topLevelFields(line)
         guard let type = fields.first?.trimmingCharacters(in: .whitespaces).uppercased() else { return nil }
         let position = type == "MATCH" ? 1 : 2
-        guard fields.count > position, trimmed(fields[position]) == oldForeignAI else { return nil }
+        guard fields.count > position, trimmed(fields[position]) == old else { return nil }
         let field = fields[position]
         let lead = field.prefix { $0 == " " || $0 == "\t" }
         let tail = field.reversed().prefix { $0 == " " || $0 == "\t" }
-        fields[position] = String(lead) + DefaultProfile.foreignAI + String(tail)
+        fields[position] = String(lead) + replacement + String(tail)
         return fields.joined(separator: ",")
     }
 

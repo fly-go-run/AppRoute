@@ -85,7 +85,7 @@ func benchSubscription(n int) string {
 // first region group.
 func benchProfile(subscription bool) string {
 	var groups []string
-	for _, g := range []string{"国外 AI", "流媒体"} {
+	for _, g := range []string{"其他国外 AI", "流媒体"} {
 		groups = append(groups, fmt.Sprintf(`{"name":%q,"type":"select","members":["节点选择","自动选择","DIRECT"],"initial":"节点选择","filter":"","interval":0,"tolerance":0,"sources":[],"excludeFilter":""}`, g))
 	}
 	for i, region := range benchRegions {
@@ -109,7 +109,7 @@ func benchRules(i int) string {
 		"PROCESS-PATH,/Applications/Bench.app/Contents/MacOS/Bench,香港" + FallbackSuffix,
 		"IN-USER,com.bench.strict,美国",
 		PolicyFooter,
-		"DOMAIN-SUFFIX,openai.com,国外 AI",
+		"DOMAIN-SUFFIX,openai.com,其他国外 AI",
 		"DOMAIN-SUFFIX,netflix.com,流媒体",
 		fmt.Sprintf("DOMAIN-SUFFIX,bench-%d.example.com,DIRECT", i),
 		"MATCH,节点选择",

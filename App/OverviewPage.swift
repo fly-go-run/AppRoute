@@ -443,11 +443,10 @@ private struct OverviewMetricsRow: View {
         guard !rows.isEmpty else { return [] }
         let customised = rows.filter { row in
             guard let current = row.current else { return false }
-            let defaultChoice = DefaultProfile.directServiceGroups.contains(row.name) ? "DIRECT" : CoreDefaults.selectGroup
-            return current != defaultChoice
+            return current != DefaultProfile.defaultChoice(for: row.name)
         }
         var picked = Array(customised.prefix(3))
-        let defaultsOrder = [DefaultProfile.foreignAI, "流媒体", "Telegram", "谷歌服务"]
+        let defaultsOrder = [DefaultProfile.claude, DefaultProfile.openAI, DefaultProfile.foreignAI, "流媒体", "Telegram", "谷歌服务"]
         for name in defaultsOrder where picked.count < 3 {
             if let row = rows.first(where: { $0.name == name }), !picked.contains(where: { $0.id == row.id }) {
                 picked.append(row)

@@ -83,7 +83,7 @@ final class MenuBarLogicTests: XCTestCase {
     }
 
     func testSettingsOffersNodeSelectionAndTheProfileSelectGroupsOnly() {
-        XCTAssertEqual(candidates().map(\.name), ["节点选择", "国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"],
+        XCTAssertEqual(candidates().map(\.name), ["节点选择", "Claude", "OpenAI", "Gemini", "其他国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"],
                        "no 自动选择 and none of the six region groups")
         XCTAssertEqual(MenuBarGroups.candidates(profile: nil, chosen: nil).map(\.name), ["节点选择"], "before a profile is loaded")
     }
@@ -96,18 +96,18 @@ final class MenuBarLogicTests: XCTestCase {
     }
 
     func testSettingsDefaultMatchesWhatThePanelShowsWithoutAChoice() {
-        XCTAssertEqual(MenuBarGroups.shown(candidates(), chosen: nil).map(\.name), ["节点选择", "国外 AI"])
+        XCTAssertEqual(MenuBarGroups.shown(candidates(), chosen: nil).map(\.name), ["节点选择", "Claude"])
     }
 
     func testSettingsToggleStoresNamesAndStopsAtFour() {
         let list = candidates()
-        XCTAssertEqual(MenuBarGroups.toggled("国外 AI", in: list, chosen: nil), ["节点选择"])
+        XCTAssertEqual(MenuBarGroups.toggled("Claude", in: list, chosen: nil), ["节点选择"])
         var chosen = MenuBarGroups.toggled("流媒体", in: list, chosen: nil)
-        XCTAssertEqual(chosen, ["节点选择", "国外 AI", "流媒体"])
+        XCTAssertEqual(chosen, ["节点选择", "Claude", "流媒体"])
         chosen = MenuBarGroups.toggled("Telegram", in: list, chosen: chosen)
         XCTAssertFalse(MenuBarGroups.canShowMore(list, chosen: chosen), "four are on")
         XCTAssertEqual(MenuBarGroups.toggled("谷歌服务", in: list, chosen: chosen), chosen, "a fifth is refused")
-        XCTAssertEqual(MenuBarGroups.toggled("流媒体", in: list, chosen: chosen), ["节点选择", "国外 AI", "Telegram"])
+        XCTAssertEqual(MenuBarGroups.toggled("流媒体", in: list, chosen: chosen), ["节点选择", "Claude", "Telegram"])
     }
 
     // MARK: icon

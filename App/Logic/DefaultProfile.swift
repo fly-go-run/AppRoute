@@ -47,23 +47,41 @@ enum DefaultProfile {
         }
     }
 
-    /// The seven built-in service groups, in the order 规则 lists them. Other groups, imported or made by the owner, are never
-    /// labelled as services.
-    static let serviceGroups = [foreignAI, "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"]
+    /// The specific foreign-AI service groups that sit before `foreignAI` (`其他国外 AI`).
+    static let claude = "Claude"
+    static let openAI = "OpenAI"
+    static let gemini = "Gemini"
+    static let specificForeignAIGroups = [claude, openAI, gemini]
 
-    /// The service groups that start on DIRECT (the rest start on 节点选择).
+    /// The ten built-in service groups, in the order 规则 lists them. Other groups, imported or made by the owner, are never
+    /// labelled as services.
+    static let serviceGroups = [claude, openAI, gemini, foreignAI, "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"]
+
+    /// The service groups that start on DIRECT (the rest start on 节点选择 or 其他国外 AI).
     static let directServiceGroups: Set<String> = ["国内 AI", "微软服务", "苹果服务"]
 
-    /// The foreign-AI group. It was 「AI」 until UI6b2: `ProfileMigration` renames the app policies and rules that name it.
-    static let foreignAI = "国外 AI"
+    /// The catch-all foreign-AI group. Formerly 「国外 AI」 (and 「AI」 before UI6b2).
+    static let foreignAI = "其他国外 AI"
     private static let direct = "DIRECT"
     private static let proxy = CoreDefaults.selectGroup
+
+    /// The default initial member of a built-in service group.
+    static func defaultChoice(for serviceGroup: String) -> String {
+        if directServiceGroups.contains(serviceGroup) { return direct }
+        if specificForeignAIGroups.contains(serviceGroup) { return foreignAI }
+        return proxy
+    }
 
     /// 1. domain pass, 2. IP sets that need no lookup (`no-resolve`), 3. the one resolving set. Order is the match order.
     private static let domainPass: [Entry] = [
         Entry(.geosite, "private", direct),
-        // Domestic AI first: it starts on DIRECT, while 国外 AI (named 「AI」 before UI6b2, see `ProfileMigration`) starts on the proxy.
+        // Domestic AI first: it starts on DIRECT.
         Entry(.geosite, "category-ai-cn", as: "ai-cn", "国内 AI"),
+        // Specific foreign AI services before the catch-all `geosite-ai` (`category-ai-!cn`), so users can route Claude,
+        // OpenAI and Gemini independently while every other foreign AI still falls into 其他国外 AI.
+        Entry(.geosite, "anthropic", Self.claude),
+        Entry(.geosite, "openai", Self.openAI),
+        Entry(.geosite, "google-deepmind", as: "gemini", Self.gemini),
         Entry(.geosite, "category-ai-!cn", as: "ai", Self.foreignAI),
         Entry(.geosite, "youtube", "流媒体"), Entry(.geosite, "netflix", "流媒体"), Entry(.geosite, "disney", "流媒体"),
         Entry(.geosite, "hbo", "流媒体"), Entry(.geosite, "spotify", "流媒体"),
@@ -98,7 +116,8 @@ enum DefaultProfile {
 
     /// What the 规则 page calls each built-in rule set (the set's own name is a file name).
     static let ruleSetTitles: [String: String] = [
-        "geosite-private": "局域网域名", "geosite-ai-cn": "国内 AI", "geosite-ai": "国外 AI",
+        "geosite-private": "局域网域名", "geosite-ai-cn": "国内 AI",
+        "geosite-anthropic": "Claude", "geosite-openai": "OpenAI", "geosite-gemini": "Gemini", "geosite-ai": "其他国外 AI",
         "geosite-youtube": "YouTube", "geosite-netflix": "Netflix", "geosite-disney": "Disney+", "geosite-hbo": "HBO",
         "geosite-spotify": "Spotify", "geosite-telegram": "Telegram 域名", "geosite-google": "谷歌服务",
         "geosite-github": "GitHub", "geosite-microsoft": "微软服务", "geosite-apple": "苹果服务",
@@ -106,15 +125,32 @@ enum DefaultProfile {
         "geoip-private": "局域网 IP", "geoip-telegram": "Telegram IP", "geoip-google": "谷歌 IP", "geoip-cn": "中国大陆 IP",
     ]
 
+    /// The three specific foreign-AI rule sets (used both by `make()` and by `ServiceRouting.migrateForeignAISplit`).
+    static let specificForeignAIRuleSets: [(set: RoutingProfile.RuleSet, target: String)] = [
+        (RoutingProfile.RuleSet(name: "geosite-anthropic", url: "\(base)/geosite/anthropic.txt", behavior: .domain, format: .text), claude),
+        (RoutingProfile.RuleSet(name: "geosite-openai", url: "\(base)/geosite/openai.txt", behavior: .domain, format: .text), openAI),
+        (RoutingProfile.RuleSet(name: "geosite-gemini", url: "\(base)/geosite/google-deepmind.txt", behavior: .domain, format: .text), gemini),
+    ]
+
     static func make() -> (profile: RoutingProfile, rules: String) {
         // A service group holds 节点选择, 自动选择, DIRECT and every node (`allNodesFilter`), so 规则 can point it at one node
-        // directly; 跟随节点选择 is the member 节点选择 itself.
+        // directly; specific AI groups also include 其他国外 AI first so they inherit it unless customised.
         let groups = serviceGroups.map { name in
-            // The groups that start on DIRECT list it first, as before.
             let startsDirect = directServiceGroups.contains(name)
-            return RoutingProfile.Group(name: name, type: .select,
-                                        members: startsDirect ? [direct, proxy, CoreDefaults.autoGroup] : [proxy, CoreDefaults.autoGroup, direct],
-                                        initial: startsDirect ? direct : proxy, filter: RoutingProfile.allNodesFilter)
+            let isSpecificAI = specificForeignAIGroups.contains(name)
+            let members: [String]
+            let initial: String
+            if startsDirect {
+                members = [direct, proxy, CoreDefaults.autoGroup]
+                initial = direct
+            } else if isSpecificAI {
+                members = [foreignAI, proxy, CoreDefaults.autoGroup, direct]
+                initial = foreignAI
+            } else {
+                members = [proxy, CoreDefaults.autoGroup, direct]
+                initial = proxy
+            }
+            return RoutingProfile.Group(name: name, type: .select, members: members, initial: initial, filter: RoutingProfile.allNodesFilter)
         }
 
         let entries = domainPass + noResolveIPs + resolvingIPs

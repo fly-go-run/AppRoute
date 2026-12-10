@@ -72,7 +72,7 @@ enum SampleFlows {
     private static let chromeRoute = Route(rule: "InUser", payload: "com.google.Chrome",
                                            chain: ["流媒体 · 可回退", "流媒体", "日本 Hysteria2"])
     private static let cursorRoute = Route(rule: "InUser", payload: "com.todesktop.230313mzl4w4u92",
-                                           chain: ["国外 AI", "美国 Hysteria2"])
+                                           chain: ["Claude", "美国 Hysteria2"])
     /// Telegram's policy points at 家宽 VLESS, which connects through 香港 Reality (链式代理).
     private static let telegramRoute = Route(rule: "InUser", payload: "org.telegram.desktop",
                                              chain: ["家宽 VLESS · 可回退", "家宽 VLESS"], entry: ["香港 Reality"])

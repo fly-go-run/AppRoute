@@ -1455,6 +1455,7 @@ final class ProxyController: NSObject, ObservableObject {
         attach(existing)
         configuration = ProxyConfiguration(providerConfiguration: stored)
         let migrated = ProfileMigration.migrate(configuration) != nil || ServiceRouting.migrate(configuration) != nil
+            || ServiceRouting.migrateForeignAISplit(configuration) != nil
             || RuleDataMigration.migrate(configuration) != nil
         configuration = migrateIfNeeded(configuration)
         // An older build's pause was the switch being off: stop the way the switch does, without asking, and save it as not paused.
@@ -1542,6 +1543,12 @@ final class ProxyController: NSObject, ObservableObject {
     private func migrateIfNeeded(_ configuration: ProxyConfiguration) -> ProxyConfiguration {
         // NF1: the service groups of a profile that already exists gain every node as a member (additive, routing unchanged).
         var configuration = ServiceRouting.migrate(configuration) ?? configuration
+        // Split built-in 「国外 AI」 into Claude, OpenAI, Gemini + 「其他国外 AI」 (all inheriting the previous choice).
+        if let split = ServiceRouting.migrateForeignAISplit(configuration) {
+            configuration = split
+            MenuBarSettings.migrateForeignAI()
+            logger.info("configuration: split built-in foreign-AI group into Claude, OpenAI, Gemini and 其他国外 AI")
+        }
         // V2-R1: the built-in rule sets move from the MetaCubeX `.mrs` files to our own `text` sets.
         if let moved = RuleDataMigration.migrate(configuration) {
             configuration = moved.configuration

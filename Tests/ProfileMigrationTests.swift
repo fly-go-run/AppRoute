@@ -72,7 +72,7 @@ final class ProfileMigrationTests: XCTestCase {
 
     func testCRLFAITargetIsRewritten() throws {
         let outcome = try XCTUnwrap(ProfileMigration.migrate(olderConfiguration(rules: "DOMAIN-SUFFIX,x.com,AI\r\nDOMAIN-SUFFIX,y.com,DIRECT\r\n")))
-        XCTAssertTrue(outcome.configuration.rules.hasPrefix("DOMAIN-SUFFIX,x.com,国外 AI\nDOMAIN-SUFFIX,y.com,DIRECT\n\n"))
+        XCTAssertTrue(outcome.configuration.rules.hasPrefix("DOMAIN-SUFFIX,x.com,其他国外 AI\nDOMAIN-SUFFIX,y.com,DIRECT\n\n"))
         XCTAssertFalse(outcome.configuration.rules.contains("\r"))
         XCTAssertEqual(outcome.renamedRuleLines, 1)
     }
@@ -101,7 +101,7 @@ final class ProfileMigrationTests: XCTestCase {
         let rules = "DOMAIN,a.com,DIRECT\nMATCH,AI\nDOMAIN,late.com,DIRECT\n" + ProfileMigration.legacyTemplate
         let outcome = try XCTUnwrap(ProfileMigration.migrate(olderConfiguration(rules: rules)))
         let lines = outcome.configuration.rules.components(separatedBy: "\n").filter { !$0.isEmpty }
-        XCTAssertEqual(lines.last, "MATCH,国外 AI", "the owner's final rule stays final (and follows the rename)")
+        XCTAssertEqual(lines.last, "MATCH,其他国外 AI", "the owner's final rule stays final (and follows the rename)")
         XCTAssertEqual(lines.filter { $0.hasPrefix("MATCH") }.count, 1, "no default MATCH before it")
         XCTAssertTrue(outcome.configuration.rules.hasPrefix("DOMAIN,a.com,DIRECT\nDOMAIN,late.com,DIRECT\n\n# AppRoute 内置默认规则\n"))
         XCTAssertEqual(lines.dropLast().last, "RULE-SET,geoip-cn,DIRECT", "the default rules keep their order up to the end")
@@ -117,7 +117,7 @@ final class ProfileMigrationTests: XCTestCase {
                         AppPolicy(match: .bundle(identifier: "com.e", path: "/E.app"), displayName: "e", action: .block)]
         let outcome = try XCTUnwrap(ProfileMigration.migrate(olderConfiguration(rules: "", policies: policies)))
         XCTAssertEqual(outcome.configuration.policies.map(\.action), [
-            .proxy(target: "国外 AI"), .proxy(target: "国外 AI · 可回退"), .proxy(target: "AI Pro"), .proxy(target: "流媒体"), .block,
+            .proxy(target: "其他国外 AI"), .proxy(target: "其他国外 AI · 可回退"), .proxy(target: "AI Pro"), .proxy(target: "流媒体"), .block,
         ])
         XCTAssertEqual(outcome.renamedPolicies, 2)
         XCTAssertNil(ProfileMigration.migrate(outcome.configuration))
@@ -137,14 +137,14 @@ final class ProfileMigrationTests: XCTestCase {
         """
         let outcome = try XCTUnwrap(ProfileMigration.migrate(olderConfiguration(rules: rules)))
         XCTAssertEqual(outcome.configuration.rules, """
-        DOMAIN-SUFFIX,x.com,国外 AI
+        DOMAIN-SUFFIX,x.com,其他国外 AI
         DOMAIN-SUFFIX,ai.example.com,DIRECT
         DOMAIN-KEYWORD,AI,DIRECT
         DOMAIN-SUFFIX,y.com,AI Tools
         DOMAIN-SUFFIX,z.com,MY AI
-        IP-CIDR,10.0.0.0/8,国外 AI,no-resolve
-        AND,((DOMAIN,a.com),(NETWORK,UDP)),国外 AI
-         DOMAIN-SUFFIX,w.com, 国外 AI
+        IP-CIDR,10.0.0.0/8,其他国外 AI,no-resolve
+        AND,((DOMAIN,a.com),(NETWORK,UDP)),其他国外 AI
+         DOMAIN-SUFFIX,w.com, 其他国外 AI
         # DOMAIN-SUFFIX,c.com,AI
 
         \(defaultRules)
@@ -201,8 +201,9 @@ final class ProfileGroupsInTheUseMenuTests: XCTestCase {
 
 final class MenuBarForeignAITests: XCTestCase {
     func testStoredChoiceFollowsTheRename() {
-        XCTAssertEqual(MenuBarGroups.renamingForeignAI(["节点选择", "AI", "流媒体"]), ["节点选择", "国外 AI", "流媒体"])
-        XCTAssertEqual(MenuBarGroups.renamingForeignAI(["AI", "国外 AI"]), ["国外 AI"], "no duplicate")
+        XCTAssertEqual(MenuBarGroups.renamingForeignAI(["节点选择", "AI", "流媒体"]), ["节点选择", "其他国外 AI", "流媒体"])
+        XCTAssertEqual(MenuBarGroups.renamingForeignAI(["节点选择", "国外 AI", "流媒体"]), ["节点选择", "其他国外 AI", "流媒体"])
+        XCTAssertEqual(MenuBarGroups.renamingForeignAI(["AI", "国外 AI", "其他国外 AI"]), ["其他国外 AI"], "no duplicate")
         XCTAssertNil(MenuBarGroups.renamingForeignAI(["节点选择", "AI Tools"]))
     }
 
@@ -211,7 +212,7 @@ final class MenuBarForeignAITests: XCTestCase {
         XCTAssertFalse(MenuBarGroups.migrateStoredForeignAI(in: defaults, key: "menuBarGroups"), "nothing stored")
         defaults.set(["AI", "流媒体"], forKey: "menuBarGroups")
         XCTAssertTrue(MenuBarGroups.migrateStoredForeignAI(in: defaults, key: "menuBarGroups"))
-        XCTAssertEqual(defaults.stringArray(forKey: "menuBarGroups"), ["国外 AI", "流媒体"])
+        XCTAssertEqual(defaults.stringArray(forKey: "menuBarGroups"), ["其他国外 AI", "流媒体"])
         XCTAssertFalse(MenuBarGroups.migrateStoredForeignAI(in: defaults, key: "menuBarGroups"), "once")
     }
 }
