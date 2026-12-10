@@ -4,13 +4,24 @@ cask "approute" do
 
   url "https://github.com/fly-go-run/AppRoute/releases/download/v#{version}/AppRoute-#{version}-arm64.dmg"
   name "AppRoute"
-  desc "Native macOS proxy with per-app policies, fail-closed strict mode, and explainable routing"
-  homepage "https://github.com/fly-go-run/AppRoute"
+  desc "Native per-app proxy with fail-closed strict mode and explainable routing"
+  homepage "https://approute.recodex.top/"
 
-  depends_on macos: ">= :sequoia"
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
   depends_on arch: :arm64
+  depends_on macos: :sequoia
 
   app "AppRoute.app"
+
+  zap trash: [
+    "/Library/Application Support/AppRoute",
+    "~/Library/Application Support/AppRoute",
+    "~/Library/Preferences/org.approute.AppRoute.plist",
+  ]
 
   caveats <<~EOS
     AppRoute uses a macOS Network Extension (System Extension).
@@ -18,10 +29,4 @@ cask "approute" do
     2. Approve AppRoute in System Settings -> General -> Login Items & Extensions -> Network Extensions.
     3. Before uninstalling, open AppRoute -> Settings -> Advanced -> Remove System Extension.
   EOS
-
-  zap trash: [
-    "/Library/Application Support/AppRoute",
-    "~/Library/Application Support/AppRoute",
-    "~/Library/Preferences/org.approute.AppRoute.plist",
-  ]
 end

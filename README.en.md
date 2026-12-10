@@ -28,13 +28,19 @@ A native SwiftUI macOS proxy client built on `NETransparentProxyProvider` that i
 
 ## Download & Install
 
+### Homebrew (Recommended)
+
+```sh
+brew install --cask fly-go-run/tap/approute
+```
+
+### Manual Download
+
 Download the latest release from [GitHub Releases](https://github.com/fly-go-run/AppRoute/releases/latest):
 
-- **macOS** (Apple Silicon, macOS 15.0+): download the notarized `AppRoute-<version>-arm64.dmg`
-  1. Drag `AppRoute.app` into **`/Applications`** (macOS `sysextd` requires the system extension host to live in `/Applications`);
-  2. Open AppRoute, click **Activate…**, and allow AppRoute in **System Settings → General → Login Items & Extensions → Network Extensions**;
-  3. Import a subscription, Clash YAML, or share links, then flip the main switch.
-  - **Uninstall**: remove the network extension first under **Settings → Advanced → System Extension → Remove…**, then delete the app (details in [SECURITY.md](SECURITY.md)).
+- **macOS** (Apple Silicon, macOS 15.0+): download the notarized `AppRoute-<version>-arm64.dmg` and drag `AppRoute.app` into **`/Applications`** (macOS `sysextd` requires the system extension host to live in `/Applications`).
+  - **First-time activation**: open AppRoute, click **Activate…**, and allow AppRoute in **System Settings → General → Login Items & Extensions → Network Extensions**; then import a subscription, Clash YAML, or share links and flip the main switch.
+  - **Uninstall**: remove the network extension first under **Settings → Advanced → System Extension → Remove…**, then delete the app or run `brew uninstall --cask approute` (details in [SECURITY.md](SECURITY.md)).
 - **Linux / OpenWrt Router**: download `approuted-linux-amd64` or `approuted-linux-arm64`; see [deploy/linux/README.md](deploy/linux/README.md).
 - **iOS Companion App**: self-signing and sideloading instructions are in [docs/ios-sideload.md](docs/ios-sideload.md).
 
