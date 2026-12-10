@@ -1,5 +1,7 @@
 # AppRoute
 
+简体中文 | [English](README.en.md) · [官网](https://approute.recodex.top) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
+
 > **Native macOS per-app proxy with fail-closed strict mode and explainable routing.**
 
 原生 SwiftUI 编写的 macOS 代理客户端，依托系统透明代理扩展在连接层直接识别每个流量的来源应用与签名；配套共享同一套无 GPL 原生 Go 内核与 `.approute` 配置格式的 **Linux / OpenWrt 软路由（`approuted`）** 与 **iOS 客户端**。
@@ -39,6 +41,7 @@
 
 **核心能力一览**：
 - **按应用分流与严格模式**：支持为任意 App 或命令行路径设置「跟随默认 / 代理 / 直连 / 拦截」；开启严格模式后，节点失效、内核重启或网络切换时绝不回退直连（局域网私网地址除外）。
+- **独立 AI 与按服务分流**：内置 **Claude / OpenAI / Gemini / 其他国外 AI / 国内 AI**、流媒体、Telegram、Google、Microsoft、Apple 独立服务分组，桌面应用与浏览器网页端同步生效，一键分别指定美国/日本等不同节点。
 - **可解释路由与试算**：每条连接均可回溯完整决策链，并支持在发起请求前直接试算任意域名或 IP 的去向。
 - **增强模式与本地混合端口**：支持可选 `NEDNSProxyProvider`（Fake-IP DNS）增强模式，以及仅监听 `127.0.0.1` 的 HTTP / SOCKS5 混合代理端口（默认 `7890`，一键拷贝终端导出命令）。
 - **干净的无 GPL 内核**：独立实现分发、策略组、规则集与协议适配，CI 通过 `scripts/license-gate.sh` 持续校验全依赖闭包无 GPL / LGPL / AGPL。
@@ -49,8 +52,8 @@
 |---|---|
 | **出站协议** | VLESS（Vision / Reality）、Hysteria 2（Salamander / 端口跳跃）、Trojan、Shadowsocks（含 SS-2022）、VMess、TUIC v5、AnyTLS、SOCKS5、HTTP、Tailscale（`tsnet`） |
 | **传输与链式** | TCP、WebSocket、XHTTP（VLESS）；支持两跳链式代理（`dialer-proxy`） |
-| **配置导入** | Clash YAML、Base64 订阅、主流分享链接（`vless://` `hy2://` `ss://` `trojan://` `vmess://` `tuic://` `anytls://` `socks5://`）、加密 `.approute` 备份 |
-| **规则集** | 内置离线快照 + 每日自动更新的 [approute-rules](https://github.com/fly-go-run/approute-rules)，支持自定义 URL（`text` / `yaml` / `mrs`） |
+| **配置与节点导入** | Clash YAML（含策略组与规则）、sing-box JSON 订阅、Base64 订阅与文本块、标准与 Shadowrocket 分享链接（`vless://` `vmess://` `hy2://` `ss://` `trojan://` `tuic://` `anytls://` `socks://` `sub://`）、加密 `.approute` 备份 |
+| **规则集** | 内置离线快照 + 每周自动更新的 [approute-rules](https://github.com/fly-go-run/approute-rules)（MIT / 官方源），支持自定义 URL（`text` / `yaml` / `mrs`） |
 
 > 尚未支持的选项（如 WireGuard、gRPC、HTTPUpgrade、Shadowsocks 插件、`smux`）在导入或节点列表中会明确标出，不会静默丢弃。
 
