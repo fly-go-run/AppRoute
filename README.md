@@ -28,13 +28,19 @@
 
 ## 下载与安装
 
+### Homebrew（推荐）
+
+```sh
+brew install --cask fly-go-run/tap/approute
+```
+
+### 手动下载
+
 前往 [GitHub Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载：
 
-- **macOS**（Apple Silicon，macOS 15.0+）：下载已公证的 `AppRoute-<version>-arm64.dmg`
-  1. 将 `AppRoute.app` 拖入 **`/Applications`**（macOS `sysextd` 要求系统扩展宿主位于「应用程序」目录）；
-  2. 打开 AppRoute 点击 **激活…**，并在 **系统设置 → 通用 → 登录项与扩展 → 网络扩展** 中允许 AppRoute；
-  3. 导入订阅、Clash YAML 或分享链接，打开开关即可使用。
-  - **卸载**：先在 **设置 → 高级 → 系统扩展 → 移除…** 卸载网络扩展，再删除应用（详情见 [SECURITY.md](SECURITY.md)）。
+- **macOS**（Apple Silicon，macOS 15.0+）：下载已公证的 `AppRoute-<version>-arm64.dmg`，将 `AppRoute.app` 拖入 **`/Applications`**（macOS `sysextd` 要求系统扩展宿主位于「应用程序」目录）。
+  - **首次激活**：打开 AppRoute 点击 **激活…**，并在 **系统设置 → 通用 → 登录项与扩展 → 网络扩展** 中允许 AppRoute；然后导入订阅、Clash YAML 或分享链接，打开开关即可使用。
+  - **卸载**：先在 **设置 → 高级 → 系统扩展 → 移除…** 卸载网络扩展，再删除应用或执行 `brew uninstall --cask approute`（详情见 [SECURITY.md](SECURITY.md)）。
 - **Linux / OpenWrt 软路由**：下载 `approuted-linux-amd64` 或 `approuted-linux-arm64`，部署见 [deploy/linux/README.md](deploy/linux/README.md)。
 - **iOS 配套客户端**：自行签名构建与侧载见 [docs/ios-sideload.md](docs/ios-sideload.md)。
 
