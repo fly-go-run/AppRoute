@@ -6,7 +6,7 @@ enum SampleConfiguration {
     /// and an app whose target is gone.
     static let policies: [AppPolicy] = [
         AppPolicy(match: .bundle(identifier: "com.todesktop.230313mzl4w4u92", path: "/Applications/Cursor.app"),
-                  displayName: "Cursor", action: .proxy(target: "国外 AI"), strict: true),
+                  displayName: "Cursor", action: .proxy(target: "Claude"), strict: true),
         AppPolicy(match: .bundle(identifier: "com.tencent.xinWeChat", path: "/Applications/WeChat.app"),
                   displayName: "WeChat", action: .direct),
         AppPolicy(match: .bundle(identifier: "com.xunlei.Thunder", path: "/Applications/Thunder.app"),
@@ -44,7 +44,7 @@ enum SampleConfiguration {
     # 公司内网
     DOMAIN-SUFFIX,corp.example.com,DIRECT
     IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
-    PROCESS-NAME,curl,国外 AI
+    PROCESS-NAME,curl,其他国外 AI
     DOMAIN-KEYWORD,tracker,REJECT
     AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
 
@@ -54,7 +54,9 @@ enum SampleConfiguration {
     /// What the sample core says about the default's rule sets: entry counts and update times (relative to launch).
     static func ruleProviders(now: Date = Date()) -> RuleProvidersResponse {
         let counts: [String: Int] = [
-            "geosite-private": 22, "geosite-ai-cn": 168, "geosite-ai": 913, "geosite-youtube": 74, "geosite-netflix": 204,
+            "geosite-private": 22, "geosite-ai-cn": 168,
+            "geosite-anthropic": 21, "geosite-openai": 28, "geosite-gemini": 50, "geosite-ai": 913,
+            "geosite-youtube": 74, "geosite-netflix": 204,
             "geosite-disney": 93, "geosite-hbo": 61, "geosite-spotify": 33, "geosite-telegram": 15, "geosite-google": 1244,
             "geosite-github": 59, "geosite-microsoft": 706, "geosite-apple": 135, "geosite-global": 28650, "geosite-cn": 103248,
             "geoip-private": 17, "geoip-telegram": 26, "geoip-google": 118, "geoip-cn": 8653,
@@ -278,6 +280,7 @@ enum SampleConfiguration {
             var legacy = group
             let direct = DefaultProfile.directServiceGroups.contains(group.name)
             legacy.members = (direct ? ["DIRECT"] : []) + [CoreDefaults.selectGroup] + regions.map(\.name)
+            legacy.initial = direct ? "DIRECT" : CoreDefaults.selectGroup
             legacy.filter = nil
             return legacy
         } + regions

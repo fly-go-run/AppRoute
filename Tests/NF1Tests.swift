@@ -245,6 +245,32 @@ final class NF1ServiceRowsTests: XCTestCase {
         // Skipped when user has a node with one of the new names.
         config.shareLinks = "vless://a@b:1#Claude"
         XCTAssertNil(ServiceRouting.migrateForeignAISplit(config))
+
+        // Remembered live selection carries over into pendingSelections when no pending choice exists.
+        var fromLive = config
+        fromLive.shareLinks = ""
+        fromLive.pendingSelections = [:]
+        let migratedLive = try XCTUnwrap(ServiceRouting.migrateForeignAISplit(fromLive, rememberedForeignAI: "美国 02"))
+        XCTAssertEqual(migratedLive.pendingSelections["其他国外 AI"], "美国 02")
+
+        // Customised geosite-ai target (e.g. REJECT) is preserved on the newly inserted AI rule lines so blocking is never bypassed.
+        var blocked = fromLive
+        blocked.rules = "# AppRoute 内置默认规则\nRULE-SET,geosite-ai-cn,国内 AI\nRULE-SET,geosite-ai,REJECT\nMATCH,节点选择\n"
+        let migratedBlocked = try XCTUnwrap(ServiceRouting.migrateForeignAISplit(blocked))
+        XCTAssertTrue(migratedBlocked.rules.contains("RULE-SET,geosite-anthropic,REJECT\nRULE-SET,geosite-openai,REJECT\nRULE-SET,geosite-gemini,REJECT\nRULE-SET,geosite-ai,REJECT"))
+
+        // When rules have no geosite-ai line (e.g. Clash replaced the rules section), rename only and do not create orphan AI groups.
+        var clashRules = fromLive
+        clashRules.rules = "DOMAIN-SUFFIX,example.com,国外 AI\nMATCH,节点选择\n"
+        let migratedClash = try XCTUnwrap(ServiceRouting.migrateForeignAISplit(clashRules))
+        XCTAssertEqual(migratedClash.profile?.groups.first?.name, "其他国外 AI")
+        XCTAssertFalse(migratedClash.profile?.groups.contains { DefaultProfile.specificForeignAIGroups.contains($0.name) } ?? true)
+        XCTAssertTrue(migratedClash.rules.contains("DOMAIN-SUFFIX,example.com,其他国外 AI"))
+
+        // When split was skipped, legacy 「国外 AI」 stays visible in ServiceRouting.rows and protected in PolicyGroupList.
+        let legacyGroups = [service("国外 AI", now: "美国 01"), service("流媒体", now: "香港 01")]
+        XCTAssertEqual(ServiceRouting.rows(legacyGroups).map(\.name), ["国外 AI", "流媒体"])
+        XCTAssertNil(ProfileGroupEdit.deleting("国外 AI", from: config), "legacy foreign-AI stays protected when split was skipped")
     }
 
     func testBrowserIdentityDetection() {

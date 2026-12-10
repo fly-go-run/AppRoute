@@ -119,7 +119,7 @@ struct ConfigurationDocument: Codable, Equatable, CustomStringConvertible, Custo
             result.secretURLs = subscriptionURLs ?? [:]
             result.localSources = localSources ?? [:]
         }
-        return result
+        return ServiceRouting.migrateForeignAISplit(result) ?? result
     }
 }
 

@@ -62,6 +62,8 @@ enum DefaultProfile {
 
     /// The catch-all foreign-AI group. Formerly 「国外 AI」 (and 「AI」 before UI6b2).
     static let foreignAI = "其他国外 AI"
+    /// Previous name of `foreignAI` before Claude / OpenAI / Gemini were split out.
+    static let legacyForeignAI = "国外 AI"
     private static let direct = "DIRECT"
     private static let proxy = CoreDefaults.selectGroup
 
@@ -167,5 +169,96 @@ enum DefaultProfile {
 
         let profile = RoutingProfile(groups: groups, ruleSets: ruleSets, systemDNSDomains: ["+.apple.com", "+.icloud.com"])
         return (profile, rules.joined(separator: "\n") + "\n")
+    }
+
+    /// Splits a saved profile's built-in 「国外 AI」 group into Claude, OpenAI, Gemini + 「其他国外 AI」. Shared by macOS and iOS.
+    ///
+    /// - When `rules` has no `RULE-SET,geosite-ai,…` line (e.g. an imported Clash config replaced the rules), only renames
+    ///   「国外 AI」 → 「其他国外 AI」 without inserting unused groups or rule sets.
+    /// - When the owner customised the `RULE-SET,geosite-ai,<target>` target (e.g. `REJECT` or `DIRECT`), the newly inserted
+    ///   Claude / OpenAI / Gemini rule lines preserve that exact target so custom routing is never bypassed.
+    static func splitForeignAI(profile: RoutingProfile, rules: String) -> (profile: RoutingProfile, rules: String)? {
+        guard let foreignIndex = profile.groups.firstIndex(where: { $0.name == legacyForeignAI && $0.type == .select }),
+              !profile.groups.contains(where: { $0.name == foreignAI }),
+              !profile.groups.contains(where: { specificForeignAIGroups.contains($0.name) }) else {
+            return nil
+        }
+        var profile = profile
+        profile.groups[foreignIndex].name = foreignAI
+
+        let normalized = rules.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        let hasGeositeAIRule = lines.contains { ruleSetTarget(in: $0, setName: "geosite-ai") != nil }
+
+        let existingSets = Set(profile.ruleSets.map(\.name))
+        let toAdd = hasGeositeAIRule ? specificForeignAIRuleSets.filter { !existingSets.contains($0.set.name) } : []
+        if hasGeositeAIRule {
+            let specificGroups = specificForeignAIGroups.map { name in
+                RoutingProfile.Group(
+                    name: name, type: .select,
+                    members: [foreignAI, proxy, CoreDefaults.autoGroup, direct],
+                    initial: foreignAI,
+                    filter: RoutingProfile.allNodesFilter
+                )
+            }
+            profile.groups.insert(contentsOf: specificGroups, at: foreignIndex)
+            if !toAdd.isEmpty, let aiSetIndex = profile.ruleSets.firstIndex(where: { $0.name == "geosite-ai" }) {
+                profile.ruleSets.insert(contentsOf: toAdd.map(\.set), at: aiSetIndex)
+            }
+        }
+
+        var out: [String] = []
+        var insertedRuleLines = false
+        for line in lines {
+            if !insertedRuleLines, !toAdd.isEmpty, let originalTarget = ruleSetTarget(in: line, setName: "geosite-ai") {
+                let usesDefaultGroup = originalTarget == legacyForeignAI
+                for entry in toAdd {
+                    let target = usesDefaultGroup ? entry.target : originalTarget
+                    out.append("RULE-SET,\(entry.set.name),\(target)")
+                }
+                insertedRuleLines = true
+            }
+            out.append(renamingRuleTarget(in: line, from: legacyForeignAI, to: foreignAI) ?? line)
+        }
+        return (profile, out.joined(separator: "\n"))
+    }
+
+    private static func ruleSetTarget(in line: String, setName: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return nil }
+        let fields = topLevelFields(line)
+        guard fields.count >= 3,
+              fields[0].trimmingCharacters(in: .whitespaces).uppercased() == "RULE-SET",
+              fields[1].trimmingCharacters(in: .whitespaces).lowercased() == setName.lowercased() else {
+            return nil
+        }
+        return fields[2].trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func renamingRuleTarget(in line: String, from old: String, to replacement: String) -> String? {
+        guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("#") else { return nil }
+        var fields = topLevelFields(line)
+        guard let type = fields.first?.trimmingCharacters(in: .whitespaces).uppercased() else { return nil }
+        let position = type == "MATCH" ? 1 : 2
+        guard fields.count > position, fields[position].trimmingCharacters(in: .whitespaces) == old else { return nil }
+        let field = fields[position]
+        let lead = field.prefix { $0 == " " || $0 == "\t" }
+        let tail = field.reversed().prefix { $0 == " " || $0 == "\t" }
+        fields[position] = String(lead) + replacement + String(tail)
+        return fields.joined(separator: ",")
+    }
+
+    private static func topLevelFields(_ line: String) -> [String] {
+        var fields: [String] = [], current = "", depth = 0
+        for character in line {
+            switch character {
+            case "(": depth += 1; current.append(character)
+            case ")": depth = max(0, depth - 1); current.append(character)
+            case "," where depth == 0: fields.append(current); current = ""
+            default: current.append(character)
+            }
+        }
+        fields.append(current)
+        return fields
     }
 }

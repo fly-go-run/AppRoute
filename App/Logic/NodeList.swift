@@ -1045,7 +1045,10 @@ private struct ParsedLink: Equatable, Sendable {
             return (host, String(rest.dropFirst()))
         }
         guard let colon = text.lastIndex(of: ":") else { return nil }
-        return (String(text[..<colon]), String(text[text.index(after: colon)...]))
+        let host = String(text[..<colon])
+        // Unbracketed IPv6 literals (e.g. `2001:db8::2:8443`) are rejected by Go's `net.SplitHostPort`.
+        guard !host.contains(":") else { return nil }
+        return (host, String(text[text.index(after: colon)...]))
     }
 
     private static func decodeBase64(_ text: String) -> String? {

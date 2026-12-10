@@ -44,8 +44,11 @@ enum ServiceRouting {
     /// group is never shown as a service, even when it is a select group (it is under 策略组…). A group that is not loaded or has
     /// no member is left out.
     static func rows(_ groups: [GroupSnapshot]) -> [Row] {
-        DefaultProfile.serviceGroups.compactMap { name in
-            guard let group = groups.first(where: { $0.name == name }), group.kind == .selector, group.availability == .available,
+        let hasNewForeignAI = groups.contains { $0.name == DefaultProfile.foreignAI }
+        return DefaultProfile.serviceGroups.compactMap { name in
+            // If foreign-AI split migration was skipped (e.g. a user node named Claude), keep showing the legacy 「国外 AI」 row.
+            let lookup = (name == DefaultProfile.foreignAI && !hasNewForeignAI) ? legacyForeignAI : name
+            guard let group = groups.first(where: { $0.name == lookup }), group.kind == .selector, group.availability == .available,
                   !group.rows.isEmpty else { return nil }
             return row(for: group)
         }
@@ -88,7 +91,7 @@ enum ServiceRouting {
     static let followLabel = "跟随节点选择"
     static let followForeignAILabel = "跟随\(DefaultProfile.foreignAI)"
     /// Previous name of `DefaultProfile.foreignAI` before Claude / OpenAI / Gemini were split out.
-    static let legacyForeignAI = "国外 AI"
+    static let legacyForeignAI = DefaultProfile.legacyForeignAI
 
     private static func rank(_ name: String) -> Int {
         switch name {
@@ -138,11 +141,14 @@ enum ServiceRouting {
     /// Splits a saved configuration's built-in 「国外 AI」 group into Claude, OpenAI, Gemini (each defaulting to
     /// 「其他国外 AI」 so existing routing stays unchanged) plus 「其他国外 AI」. Idempotent: returns nil when the profile
     /// already migrated, has no built-in 「国外 AI」 group, or a user node takes one of the new names.
-    static func migrateForeignAISplit(_ configuration: ProxyConfiguration) -> ProxyConfiguration? {
+    ///
+    /// `rememberedForeignAI`: the last live node chosen for 「国外 AI」 from `RememberedGroupsStore`, staged into
+    /// `pendingSelections["其他国外 AI"]` when no pending choice already exists so upgrading preserves the live choice.
+    static func migrateForeignAISplit(_ configuration: ProxyConfiguration, rememberedForeignAI: String? = nil) -> ProxyConfiguration? {
         guard let profile = configuration.profile else { return nil }
         let newNames = Set(DefaultProfile.specificForeignAIGroups + [DefaultProfile.foreignAI])
         guard !newNames.contains(where: { ProfileMigration.hasNode(named: $0, in: configuration.shareLinks) }) else { return nil }
-        guard let result = splitForeignAI(profile: profile, rules: configuration.rules) else { return nil }
+        guard let result = DefaultProfile.splitForeignAI(profile: profile, rules: configuration.rules) else { return nil }
 
         var migrated = configuration
         migrated.profile = result.profile
@@ -159,57 +165,16 @@ enum ServiceRouting {
         }
         if let remembered = migrated.pendingSelections.removeValue(forKey: legacyForeignAI) {
             migrated.pendingSelections[DefaultProfile.foreignAI] = remembered
+        } else if let remembered = rememberedForeignAI?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !remembered.isEmpty, migrated.pendingSelections[DefaultProfile.foreignAI] == nil {
+            migrated.pendingSelections[DefaultProfile.foreignAI] = remembered
         }
         if var last = migrated.lastGood, let lastProfile = last.profile,
-           let movedLast = splitForeignAI(profile: lastProfile, rules: last.rules) {
+           let movedLast = DefaultProfile.splitForeignAI(profile: lastProfile, rules: last.rules) {
             last.profile = movedLast.profile
             last.rules = movedLast.rules
             migrated.lastGood = last
         }
         return migrated
-    }
-
-    private static func splitForeignAI(profile: RoutingProfile, rules: String) -> (profile: RoutingProfile, rules: String)? {
-        guard let foreignIndex = profile.groups.firstIndex(where: { $0.name == legacyForeignAI && $0.type == .select }),
-              !profile.groups.contains(where: { $0.name == DefaultProfile.foreignAI }),
-              !profile.groups.contains(where: { DefaultProfile.specificForeignAIGroups.contains($0.name) }) else {
-            return nil
-        }
-        var profile = profile
-        profile.groups[foreignIndex].name = DefaultProfile.foreignAI
-        let specificGroups = DefaultProfile.specificForeignAIGroups.map { name in
-            RoutingProfile.Group(
-                name: name, type: .select,
-                members: [DefaultProfile.foreignAI, CoreDefaults.selectGroup, CoreDefaults.autoGroup, "DIRECT"],
-                initial: DefaultProfile.foreignAI,
-                filter: RoutingProfile.allNodesFilter
-            )
-        }
-        profile.groups.insert(contentsOf: specificGroups, at: foreignIndex)
-
-        // Insert the three specific rule sets right before `geosite-ai` (if present and not already added).
-        let existingSets = Set(profile.ruleSets.map(\.name))
-        let toAdd = DefaultProfile.specificForeignAIRuleSets.filter { !existingSets.contains($0.set.name) }
-        if !toAdd.isEmpty, let aiSetIndex = profile.ruleSets.firstIndex(where: { $0.name == "geosite-ai" }) {
-            profile.ruleSets.insert(contentsOf: toAdd.map(\.set), at: aiSetIndex)
-        }
-
-        // Rewrite `国外 AI` targets to `其他国外 AI` and insert the specific `RULE-SET` lines before `geosite-ai`.
-        let normalized = rules.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        let lines = normalized.components(separatedBy: "\n")
-        var out: [String] = []
-        var insertedRuleLines = false
-        for line in lines {
-            let rewritten = ProfileMigration.renamingTarget(in: line, from: legacyForeignAI, to: DefaultProfile.foreignAI) ?? line
-            let trimmed = rewritten.trimmingCharacters(in: .whitespaces)
-            if !insertedRuleLines, !toAdd.isEmpty, trimmed.uppercased().hasPrefix("RULE-SET,GEOSITE-AI,") {
-                for entry in toAdd {
-                    out.append("RULE-SET,\(entry.set.name),\(entry.target)")
-                }
-                insertedRuleLines = true
-            }
-            out.append(rewritten)
-        }
-        return (profile, out.joined(separator: "\n"))
     }
 }

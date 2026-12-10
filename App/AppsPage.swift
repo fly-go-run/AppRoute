@@ -549,6 +549,8 @@ struct AppDetailColumn: View {
                     } else if controller.isConnected(visible: pageIsActive),
                               let warning = entry.strictDirectWarning(directGroups: targetState.directGroups(visible: pageIsActive)) {
                         StatusBadge(word: "当前直连", help: warning, blocksTraffic: true)
+                    } else if entry.identity.isBrowser {
+                        StatusBadge(word: AppIdentity.browserFixedProxyBadge, help: AppIdentity.browserFixedProxyHelp)
                     }
                     Menu {
                         Picker("使用", selection: Binding(get: { target }, set: { controller.setProxyTarget($0, for: entry) })) {
@@ -579,16 +581,6 @@ struct AppDetailColumn: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(minHeight: 46)
-
-                if entry.identity.isBrowser {
-                    Text(AppIdentity.browserFixedProxyNotice)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
-                }
 
                 if !entry.targetMissing {
                     CalmDivider(inset: 16)

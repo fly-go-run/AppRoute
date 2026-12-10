@@ -308,9 +308,11 @@ func sbApplyTLS(m map[string]any, tls map[string]any, sniKey string) {
 		m["alpn"] = alpn
 	}
 	if utls := sbMap(tls, "utls"); utls != nil && sbBool(utls, "enabled") {
-		if fp := sbStr(utls, "fingerprint"); fp != "" {
-			m["client-fingerprint"] = lower(fp)
+		fp := lower(sbStr(utls, "fingerprint"))
+		if fp == "" {
+			fp = "chrome" // sing-box defaults uTLS fingerprint to chrome when enabled without a name
 		}
+		m["client-fingerprint"] = fp
 	}
 	if reality := sbMap(tls, "reality"); reality != nil && sbBool(reality, "enabled") {
 		opts := map[string]any{
@@ -330,6 +332,12 @@ func sbApplyTLS(m map[string]any, tls map[string]any, sniKey string) {
 		m["certificate"] = strings.Join(certs, "\n")
 	} else if path := sbStr(tls, "certificate_path"); path != "" {
 		m["certificate"] = path
+	} else if pin := sbStr(tls, "certificate_public_key_sha256"); pin != "" {
+		// SPKI SHA-256 pinning (sing-box 1.13+) differs from V2's whole-cert SHA-256 pin; mark unsupported so
+		// pairing it with `insecure: true` never silently downgrades to unverified TLS.
+		m["certificate"] = pin
+	} else if pins := sbStrList(tls["certificate_public_key_sha256"]); len(pins) > 0 {
+		m["certificate"] = strings.Join(pins, ",")
 	}
 }
 

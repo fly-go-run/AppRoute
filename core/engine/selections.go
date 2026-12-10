@@ -101,6 +101,12 @@ func (s *selectionStore) commit(values map[string]string, publish func()) error 
 	return nil
 }
 
+// groupSelectionAliases maps a renamed built-in select group to its previous name so upgrading users keep their
+// persisted or live choice instead of falling back to `initial`.
+var groupSelectionAliases = map[string]string{
+	"其他国外 AI": "国外 AI",
+}
+
 // restoreNativeSelections only mutates newly built candidate groups. Reused
 // groups retain their live choice. Every returned change is staged until commit.
 func restoreNativeSelections(exits map[string]V2X.Exit, old *snapshot, ns nodeSet, stored, pending, moves map[string]string) map[string]string {
@@ -118,9 +124,22 @@ func restoreNativeSelections(exits map[string]V2X.Exit, old *snapshot, ns nodeSe
 			continue
 		}
 		picked := next[name]
-		if _, manual := x.(*nativeSelect); manual && old != nil {
+		_, manual := x.(*nativeSelect)
+		if manual && old != nil {
 			if prev, ok := old.exits[name].(V2X.Chooser); ok {
 				picked = prev.Now()
+			}
+		}
+		if picked == "" {
+			if alias := groupSelectionAliases[name]; alias != "" {
+				if manual && old != nil {
+					if prev, ok := old.exits[alias].(V2X.Chooser); ok {
+						picked = prev.Now()
+					}
+				}
+				if picked == "" {
+					picked = next[alias]
+				}
 			}
 		}
 		if !chooserHas(ch, picked) {
