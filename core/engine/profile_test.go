@@ -481,11 +481,11 @@ func TestSnapshotCoversDefaultProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prof.RuleSets) != 19 {
-		t.Fatalf("the default has %d rule sets, want 19", len(prof.RuleSets))
+	if len(prof.RuleSets) != 22 {
+		t.Fatalf("the default has %d rule sets, want 22", len(prof.RuleSets))
 	}
 	manifest := loadManifest(committedSnapshot)
-	if len(manifest) != 19 {
+	if len(manifest) != 22 {
 		t.Fatalf("manifest lists %d sets", len(manifest))
 	}
 	listed := map[string]bool{snapshotManifest: true}
