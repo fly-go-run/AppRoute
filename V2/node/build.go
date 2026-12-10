@@ -53,7 +53,7 @@ func badFingerprint(fp string) bool {
 var otherTypes = map[string]bool{
 	"hysteria": true, "ssr": true, "snell": true, "wireguard": true, "shadowquic": true, "gost-relay": true, "ssh": true,
 	"mieru": true, "sudoku": true, "masque": true, "trusttunnel": true, "openvpn": true, "tailscale": true,
-	"zerotier": true, "easytier": true,
+	"zerotier": true, "easytier": true, "shadowtls": true, "tor": true,
 }
 
 // fromFields turns one Clash-schema entry into a Def.

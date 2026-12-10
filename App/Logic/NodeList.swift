@@ -12,7 +12,32 @@ struct NodePasteDraft: CustomStringConvertible, CustomDebugStringConvertible {
     var debugDescription: String { description }
 
     private static func split(_ text: String) -> [String] {
-        text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if let expanded = expandBase64Links(text) { return expanded }
+        return text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// A base64-encoded block of share links (as subscriptions or v2rayN / Shadowrocket export): expand only when the input
+    /// has no `://` of its own and decodes to UTF-8 containing at least one link or subscription address.
+    private static func expandBase64Links(_ text: String) -> [String]? {
+        guard !text.contains("://") else { return nil }
+        let compact = text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }
+        guard compact.count >= 8 else { return nil }
+        let candidate = String(String.UnicodeScalarView(compact))
+        guard candidate.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+/=-_".contains($0)) }) else { return nil }
+        guard let decoded = decodeBase64UTF8(candidate) else { return nil }
+        let lines = decoded.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard lines.contains(where: { ShareLinks.looksLikeLink($0) || subscriptionInfo(of: $0) != nil }) else { return nil }
+        return lines
+    }
+
+    private static func decodeBase64UTF8(_ text: String) -> String? {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        guard !s.isEmpty else { return nil }
+        while s.count % 4 != 0 { s += "=" }
+        guard let data = Data(base64Encoded: s), !data.isEmpty else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     mutating func setChecked(_ checked: Bool, at id: Int) {
@@ -67,9 +92,43 @@ struct NodePasteDraft: CustomStringConvertible, CustomDebugStringConvertible {
     }
 
     /// Only used to prefill the subscription's masked field, never a preview label or a navigation request.
+    /// Recognises plain `http(s)://` addresses as well as Shadowrocket's `sub://base64(https://…)#remarks`.
     func subscriptionAddress(at id: Int) -> String? {
         guard lines.indices.contains(id) else { return nil }
-        return SubscriptionEdit.validURL(lines[id])
+        return Self.subscriptionInfo(of: lines[id])?.address
+    }
+
+    /// Suggested subscription name carried by a `sub://…#remarks` link, if any.
+    func subscriptionName(at id: Int) -> String? {
+        guard lines.indices.contains(id) else { return nil }
+        return Self.subscriptionInfo(of: lines[id])?.name
+    }
+
+    static func subscriptionInfo(of line: String) -> (address: String, name: String?)? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let direct = SubscriptionEdit.validURL(trimmed) { return (direct, nil) }
+        guard let sep = trimmed.range(of: "://"), trimmed[..<sep.lowerBound].lowercased() == "sub" else { return nil }
+        let rest = String(trimmed[sep.upperBound...])
+        let hashSplit = rest.firstIndex(of: "#")
+        let beforeHash = hashSplit.map { String(rest[..<$0]) } ?? rest
+        let fragment = hashSplit.map { String(rest[rest.index(after: $0)...]) }
+        let querySplit = beforeHash.firstIndex(of: "?")
+        let payload = querySplit.map { String(beforeHash[..<$0]) } ?? beforeHash
+        let queryText = querySplit.map { String(beforeHash[beforeHash.index(after: $0)...]) }
+        guard let decoded = decodeBase64UTF8(payload)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let valid = SubscriptionEdit.validURL(decoded) else { return nil }
+        var name = fragment.flatMap { $0.isEmpty ? nil : ($0.removingPercentEncoding ?? $0) }
+        if name == nil, let queryText {
+            for pair in queryText.split(separator: "&", omittingEmptySubsequences: true) {
+                if let eq = pair.firstIndex(of: "="), pair[..<eq] == "remarks" {
+                    let raw = String(pair[pair.index(after: eq)...]).replacingOccurrences(of: "+", with: " ")
+                    let text = (raw.removingPercentEncoding ?? raw).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty { name = text }
+                    break
+                }
+            }
+        }
+        return (valid, name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty)
     }
 }
 
@@ -607,7 +666,10 @@ private struct ParsedLink: Equatable, Sendable {
         let scheme = ShareLinks.canonicalScheme(String(line[line.startIndex..<separator.lowerBound]))
         guard ShareLinks.knownSchemes.contains(scheme) else { return .unreadable }
         let body = String(line[separator.upperBound...])
-        if scheme == "vmess", let json = vmessJSON(body) { return .link(json) }
+        if scheme == "vmess" {
+            if let json = vmessJSON(body) { return .link(json) }
+            if let sr = shadowrocketVMess(body) { return sr }
+        }
         return urlForm(scheme: scheme, body: body)
     }
 
@@ -676,6 +738,8 @@ private struct ParsedLink: Equatable, Sendable {
                 shadowrocket = normalised
                 if name == nil { name = remarks }
             }
+        } else if name == nil, let remarks = query.first["remarks"], !remarks.isEmpty {
+            name = remarks
         }
 
         var port: Int?
@@ -713,7 +777,7 @@ private struct ParsedLink: Equatable, Sendable {
         // What makes two links the same node: the part before the query and the query as unambiguous pairs. The name is not part
         // of it, and for Shadowrocket's VLESS it sits in `remarks`. Keys and values are escaped so `&`, `=` and `%` inside a value
         // cannot make two different queries look alike.
-        let identity = identity(scheme: scheme, beforeQuery: beforeQuery, items: items.filter { !(shadowrocket && $0.0 == "remarks") })
+        let identity = identity(scheme: scheme, beforeQuery: beforeQuery, items: items.filter { $0.0 != "remarks" })
         var normalisedVLESS: NormalisedVLESS?
         if shadowrocket, let port, let uuid = vlessUserinfo.map({ encodedMethod != nil ? $0 : ($0.removingPercentEncoding ?? $0) }) {
             normalisedVLESS = NormalisedVLESS(uuid: uuid, host: host, port: port, name: name,
@@ -748,8 +812,8 @@ private struct ParsedLink: Equatable, Sendable {
             userinfo = String(authority[..<at])
             hostPart = String(authority[authority.index(after: at)...])
         }
-        let host: String
-        let portText: String
+        var host: String
+        var portText: String
         if hostPart.hasPrefix("[") {
             guard let close = hostPart.firstIndex(of: "]") else { return .unreadable }
             host = String(hostPart[hostPart.index(after: hostPart.startIndex)..<close])
@@ -768,6 +832,19 @@ private struct ParsedLink: Equatable, Sendable {
             host = hostPart
             portText = ""
         }
+        // Shadowrocket exports SOCKS5 as socks://base64(user:pass@host:port)?remarks=… (or base64(host:port)).
+        if scheme == "socks5", userinfo.isEmpty, portText.isEmpty, let decoded = decodeBase64(host) {
+            let addr: String
+            if let at = decoded.lastIndex(of: "@") {
+                addr = String(decoded[decoded.index(after: at)...])
+            } else {
+                addr = decoded
+            }
+            if let (h, pt) = splitHostPort(addr), !h.isEmpty, let n = Int(pt), (1...65535).contains(n) {
+                host = h
+                portText = pt
+            }
+        }
         guard !host.isEmpty else { return .unreadable }
         let port: Int
         if portText.isEmpty {
@@ -779,16 +856,18 @@ private struct ParsedLink: Equatable, Sendable {
         }
         if scheme == "anytls", userinfo.isEmpty { return .unreadable }
 
-        // Without a fragment the core names the node by its address (`displayName`), so the preview and the list do too.
-        let decoded = fragment.flatMap { $0.isEmpty ? nil : ($0.removingPercentEncoding ?? $0) }
-        let name = decoded ?? (host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)")
+        // Without a fragment, fall back to Shadowrocket's `remarks`, then the address (`displayName` in the core).
         let query = Query(items).first
+        let decoded = fragment.flatMap { $0.isEmpty ? nil : ($0.removingPercentEncoding ?? $0) }
+            ?? query["remarks"].flatMap { $0.isEmpty ? nil : $0 }
+        let name = decoded ?? (host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)")
         let isAnyTLS = scheme == "anytls"
         if isAnyTLS, let pin = query["hpkp"], !pin.isEmpty, !isCertificatePin(pin) { return .unreadable }
+        let socksTLS = !isAnyTLS && ["1", "true"].contains((query["tls"] ?? "").lowercased())
         return .link(ParsedLink(scheme: scheme, form: .fragment, name: name, server: host, port: port,
-                                transport: isAnyTLS ? "TCP" : nil, security: isAnyTLS ? "TLS" : nil,
+                                transport: isAnyTLS ? "TCP" : nil, security: (isAnyTLS || socksTLS) ? "TLS" : nil,
                                 sni: isAnyTLS ? query["sni"].flatMap { $0.isEmpty ? nil : $0 } : nil, flow: nil,
-                                identity: identity(scheme: scheme, beforeQuery: beforeQuery, items: items)))
+                                identity: identity(scheme: scheme, beforeQuery: beforeQuery, items: items.filter { $0.0 != "remarks" })))
     }
 
     /// What the core accepts as an AnyTLS `hpkp` (`parsePin` in `V2/outbound/pin.go`): a SHA-256 as 64 hex digits, colons allowed;
@@ -819,6 +898,89 @@ private struct ParsedLink: Equatable, Sendable {
             items.append((k, v))
         }
         return items
+    }
+
+    /// Shadowrocket's private VMess form: `vmess://base64(cipher:uuid@host:port)?remarks=…&obfs=websocket&tls=1&peer=…`.
+    /// Returns nil when `body` is not that form (so `urlForm` reads standard `vmess://uuid@host:port` links).
+    private static func shadowrocketVMess(_ body: String) -> Reading? {
+        let (main, fragment) = splitOnce(body, at: "#")
+        let (beforeQuery, queryText) = splitOnce(main, at: "?")
+        let authority = beforeQuery.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        guard !authority.contains("@"), let decoded = decodeBase64(authority) else { return nil }
+        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.hasPrefix("{"), let at = trimmed.lastIndex(of: "@") else { return nil }
+
+        let userinfo = trimmed[..<at]
+        let uuid = userinfo.firstIndex(of: ":").map { String(userinfo[userinfo.index(after: $0)...]) } ?? String(userinfo)
+        let hostPort = String(trimmed[trimmed.index(after: at)...])
+        guard !uuid.isEmpty, let (host, portText) = splitHostPort(hostPort), !host.isEmpty,
+              let port = Int(portText), (1...65535).contains(port) else { return .unreadable }
+        guard let items = queryItems(queryText, strict: true) else { return .unreadable }
+        let query = Query(items)
+
+        var sec = query.get("security").lowercased()
+        if query.has("tls") {
+            let rawTLS = query.get("tls").lowercased()
+            let want: String
+            switch rawTLS {
+            case "1", "true": want = "tls"
+            case "", "0", "false": want = "none"
+            default: return .unreadable
+            }
+            if !sec.isEmpty, sec != want { return .unreadable }
+            sec = want
+        }
+        guard ["", "none", "tls"].contains(sec) else { return .unreadable }
+
+        var sni = query.get("sni")
+        let peer = query.get("peer")
+        if !peer.isEmpty {
+            if !sni.isEmpty, sni != peer { return .unreadable }
+            sni = peer
+        }
+        let fp = query.get("fp")
+        let srFP = query.get("fingerprint")
+        if !fp.isEmpty, !srFP.isEmpty, fp != srFP { return .unreadable }
+
+        var network = query.get("type").lowercased()
+        let obfs = query.get("obfs").lowercased()
+        var wsHost = query.get("host")
+        switch obfs {
+        case "", "none": break
+        case "websocket", "ws":
+            if !network.isEmpty, network != "ws" { return .unreadable }
+            network = "ws"
+            var param = query.get("obfsParam")
+            if param.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") {
+                guard let data = param.data(using: .utf8),
+                      let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], !obj.isEmpty else { return .unreadable }
+                var extracted = ""
+                for (k, v) in obj {
+                    guard let s = v as? String else { return .unreadable }
+                    if k.lowercased() == "host" { extracted = s } else if !s.isEmpty { return .unreadable }
+                }
+                param = extracted
+            }
+            if !param.isEmpty {
+                if !wsHost.isEmpty, wsHost != param { return .unreadable }
+                wsHost = param
+            }
+        default:
+            if !network.isEmpty, network != obfs { return .unreadable }
+            network = obfs
+        }
+        if network == "ws", let ed = query.first["ed"], !ed.isEmpty, Int(ed) == nil { return .unreadable }
+        let aid = query.get("alterId").isEmpty ? query.get("aid") : query.get("alterId")
+        if !aid.isEmpty, Int(aid) == nil { return .unreadable }
+
+        let name = fragment.flatMap { $0.isEmpty ? nil : ($0.removingPercentEncoding ?? $0) }
+            ?? (query.get("remarks").isEmpty ? nil : query.get("remarks"))
+        let transport = NodeConnectionFacts.transportLabel(network.isEmpty ? "tcp" : network)
+        let security = sec == "tls" ? NodeConnectionFacts.tls : nil
+        let effectiveSNI = sni.isEmpty ? (network == "ws" && !wsHost.isEmpty ? wsHost : nil) : sni
+        return .link(ParsedLink(scheme: "vmess", form: .fragment, name: name, server: host, port: port,
+                                transport: transport, security: security, sni: effectiveSNI, flow: nil,
+                                identity: identity(scheme: "vmess", beforeQuery: beforeQuery, items: items.filter { $0.0 != "remarks" })))
     }
 
     private static func vmessJSON(_ body: String) -> ParsedLink? {
@@ -1034,4 +1196,8 @@ private enum VLESSRule {
         default: return nil
         }
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

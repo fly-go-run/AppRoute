@@ -602,4 +602,104 @@ final class NodeListTests: XCTestCase {
             }
         }
     }
+
+    // MARK: Shadowrocket & Base64 paste improvements
+
+    func testBase64BlockPasteAutoExpandsShareLinks() {
+        let plain = [NodeFixtures.vless, NodeFixtures.trojan, NodeFixtures.ssSIP002].joined(separator: "\n")
+        let encoded = Data(plain.utf8).base64EncodedString()
+        // Wrapped across lines (as some subscriptions / editors wrap base64) and unpadded URL-safe both work.
+        let wrapped = String(encoded.prefix(40)) + "\n" + String(encoded.dropFirst(40))
+        let unpaddedURLSafe = encoded.replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        for blob in [encoded, wrapped, unpaddedURLSafe] {
+            let draft = NodePasteDraft(blob)
+            let rows = NodeList(text: "").previewAdding(draft.text)
+            XCTAssertEqual(rows.map(\.status), [.new, .new, .new])
+            XCTAssertEqual(rows.map(\.name), ["香港 Reality", "Trojan 示例", "美国 SS"])
+        }
+
+        // Plain base64 that does not contain links is not mangled.
+        let nonLinks = Data("hello world".utf8).base64EncodedString()
+        XCTAssertEqual(NodePasteDraft(nonLinks).text, nonLinks)
+    }
+
+    func testShadowrocketSubLinkIsRecognisedAsSubscriptionWithoutLeakingSecret() {
+        let rawURL = "https://sub.example.com/api/v1/client/subscribe?token=SUPERSECRET"
+        let b64 = Data(rawURL.utf8).base64EncodedString()
+        let subFrag = "sub://\(b64)#%E6%9C%BA%E5%9C%BA%20A"
+        let subRemarks = "sub://\(b64)?remarks=%E6%9C%BA%E5%9C%BA%20B"
+
+        let draft = NodePasteDraft(subFrag + "\n" + subRemarks)
+        XCTAssertEqual(draft.subscriptionAddress(at: 0), rawURL)
+        XCTAssertEqual(draft.subscriptionName(at: 0), "机场 A")
+        XCTAssertEqual(draft.subscriptionAddress(at: 1), rawURL)
+        XCTAssertEqual(draft.subscriptionName(at: 1), "机场 B")
+        XCTAssertEqual(draft.excerpt(at: 0), "sub://")
+        XCTAssertFalse(draft.description.contains("SUPERSECRET"))
+        XCTAssertFalse(draft.debugDescription.contains("SUPERSECRET"))
+    }
+
+    func testShadowrocketVMessPreviewsDeduplicatesRenamesAndHidesSecrets() throws {
+        let payload = Data("auto:\(NodeFixtures.uuid)@sr-vm.example.com:443".utf8).base64EncodedString()
+        let link = "vmess://\(payload)?remarks=%E5%B0%8F%E7%81%AB%E7%AE%AD%20VMess&obfs=websocket&path=%2Fws&obfsParam=ws.example.com&tls=1&peer=sni.example.com&alterId=0"
+
+        let rows = NodeList(text: "").previewAdding(link)
+        XCTAssertEqual(rows.map(\.status), [.new])
+        XCTAssertEqual(rows[0].name, "小火箭 VMess")
+        XCTAssertEqual(rows[0].protocolLabel, "VMess")
+        XCTAssertEqual(rows[0].hostPort, "sr-vm.example.com:443")
+
+        let entry = try XCTUnwrap(NodeList(text: link).nodes.first)
+        XCTAssertEqual(entry.transport, "WebSocket")
+        XCTAssertEqual(entry.security, "TLS")
+        XCTAssertEqual(entry.sni, "sni.example.com")
+
+        // Same link with different remarks is detected as duplicate.
+        let otherRemarks = "vmess://\(payload)?remarks=Other&obfs=websocket&path=%2Fws&obfsParam=ws.example.com&tls=1&peer=sni.example.com&alterId=0"
+        XCTAssertEqual(NodeList(text: link).previewAdding(otherRemarks).map(\.status), [.duplicate])
+
+        // Rename appends fragment and preserves link.
+        guard case let .success(renamed) = NodeList(text: link).rename("小火箭 VMess", to: "日本 VMess") else {
+            return XCTFail("rename failed")
+        }
+        XCTAssertEqual(NodeList(text: renamed).nodes.first?.name, "日本 VMess")
+
+        // Never leaks UUID or base64 payload.
+        for text in [rows[0].description, rows[0].debugDescription, entry.description] {
+            XCTAssertFalse(text.contains(NodeFixtures.uuid))
+            XCTAssertFalse(text.contains(payload))
+        }
+
+        // Conflicting params are refused as unparsable.
+        let bad = "vmess://\(payload)?tls=1&security=none"
+        XCTAssertEqual(NodeList(text: "").previewAdding(bad).map(\.status), [.unparsable])
+    }
+
+    func testShadowrocketRemarksAndFullBase64SocksPreview() {
+        let fullSocks = Data("alice:sample-password@socks.example.com:1080".utf8).base64EncodedString()
+        let noAuthSocks = Data("[2001:db8::5]:1080".utf8).base64EncodedString()
+        let lines = [
+            "ss://YWVzLTI1Ni1nY206c2FtcGxl@us.example.com:8388?remarks=SR%20SS",
+            "trojan://sample-password@tj.example.com:443?peer=tj.example.com&remarks=SR%20Trojan",
+            "hysteria2://sample-password@jp.example.com:443?peer=jp.example.com&remarks=SR%20Hy2",
+            "tuic://\(NodeFixtures.uuid):sample-password@tu.example.com:443?remarks=SR%20TUIC",
+            "anytls://sample-password@an.example.com:8443?remarks=SR%20AnyTLS",
+            "socks://\(fullSocks)?remarks=SR%20Socks&tls=1",
+            "socks://\(noAuthSocks)#NoAuth%20Socks",
+        ]
+        let rows = NodeList(text: "").previewAdding(lines.joined(separator: "\n"))
+        XCTAssertEqual(rows.map(\.status), Array(repeating: .new, count: lines.count))
+        XCTAssertEqual(rows.map(\.name), ["SR SS", "SR Trojan", "SR Hy2", "SR TUIC", "SR AnyTLS", "SR Socks", "NoAuth Socks"])
+        XCTAssertEqual(rows[5].protocolLabel, "SOCKS5")
+        XCTAssertEqual(rows[5].hostPort, "socks.example.com:1080")
+        XCTAssertEqual(rows[6].hostPort, "[2001:db8::5]:1080")
+
+        let socksEntry = NodeList(text: lines[5]).nodes[0]
+        XCTAssertEqual(socksEntry.security, "TLS")
+        XCTAssertFalse(socksEntry.description.contains("sample-password"))
+        XCTAssertFalse(socksEntry.description.contains("alice"))
+    }
 }

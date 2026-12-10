@@ -45,8 +45,12 @@ func linkShadowsocks(line string) (map[string]any, error) {
 		return nil, err
 	}
 
+	name := unescape(fragment)
+	if name == "" {
+		name = q.Get("remarks")
+	}
 	m := map[string]any{
-		"type": TypeShadowsocks, "name": displayName(unescape(fragment), host, port), "server": host, "port": port,
+		"type": TypeShadowsocks, "name": displayName(name, host, port), "server": host, "port": port,
 		"cipher": lower(method), "password": password, "udp": true,
 	}
 	if plugin := q.Get("plugin"); plugin != "" {

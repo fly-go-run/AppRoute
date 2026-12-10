@@ -3,7 +3,12 @@ package node
 import (
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
+
+	V2O "github.com/fly-go-run/AppRoute/V2/outbound"
+	"github.com/fly-go-run/AppRoute/V2/outbound/socks5"
+	"github.com/fly-go-run/AppRoute/V2/outbound/vmess"
 )
 
 // Fake credentials only: documentation IPs, made-up UUID and key.
@@ -125,5 +130,98 @@ func TestRealityOnlyWithTransportsThatUseIt(t *testing.T) {
 		if got := reasonOf(t, line); got != "" {
 			t.Errorf("%s: refused with %q", name, got)
 		}
+	}
+}
+
+func TestShadowrocketVMessLinks(t *testing.T) {
+	// Standard Shadowrocket VMess with WebSocket + TLS + peer + remarks.
+	body := base64.StdEncoding.EncodeToString([]byte("auto:" + srUUID + "@192.0.2.20:443"))
+	d := mustLink(t, "vmess://"+body+"?remarks=SR%20VMess&obfs=websocket&path=%2Fws&obfsParam=ws.example.com&tls=1&peer=sni.example.com&fingerprint=chrome&alterId=0")
+	cfg, ok := d.Config.(vmess.Config)
+	if !ok || d.Name != "SR VMess" || d.Server != "192.0.2.20" || d.Port != 443 || !d.UDP {
+		t.Fatalf("got %+v", d)
+	}
+	if !cfg.TLS || cfg.ServerName != "sni.example.com" || cfg.Fingerprint != "chrome" || cfg.WebSocket == nil || cfg.WebSocket.Path != "/ws" || cfg.WebSocket.Headers["Host"] != "ws.example.com" {
+		t.Fatalf("cfg %+v", cfg)
+	}
+
+	// JSON Host obfsParam is accepted when only Host is set.
+	d2 := mustLink(t, "vmess://"+body+"?remarks=JSONHost&obfs=websocket&path=%2Fchat&obfsParam=%7B%22Host%22%3A%22cdn.example.com%22%7D&tls=1")
+	cfg2, ok := d2.Config.(vmess.Config)
+	if !ok || cfg2.WebSocket == nil || cfg2.WebSocket.Headers["Host"] != "cdn.example.com" || cfg2.ServerName != "cdn.example.com" {
+		t.Fatalf("json host cfg %+v", d2)
+	}
+
+	// Fragment takes precedence over remarks; plain TCP without TLS works; IPv6 host works.
+	v6 := base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:" + srUUID + "@[2001:db8::2]:8443"))
+	d3 := mustLink(t, "vmess://"+v6+"?remarks=Ignored&udp=0#FragName")
+	cfg3, ok := d3.Config.(vmess.Config)
+	if !ok || d3.Name != "FragName" || d3.Server != "2001:db8::2" || d3.Port != 8443 || cfg3.TLS || d3.UDP || cfg3.Security != "aes-128-gcm" {
+		t.Fatalf("v6 cfg %+v", d3)
+	}
+
+	// Non-zero alterId and unsupported obfs are reported in Unsupported instead of silently dropped.
+	dAid := mustLink(t, "vmess://"+body+"?remarks=Old&alterId=64")
+	if dAid.Supported() || strings.Join(dAid.Unsupported, " ") != "alterId" {
+		t.Errorf("alterId: %+v", dAid)
+	}
+	dHTTP := mustLink(t, "vmess://"+body+"?remarks=HTTP&obfs=http")
+	if dHTTP.Supported() || strings.Join(dHTTP.Unsupported, " ") != "network" {
+		t.Errorf("obfs=http: %+v", dHTTP)
+	}
+
+	// Conflicting or invalid params are rejected without leaking credentials.
+	for _, badLine := range []string{
+		"vmess://" + body + "?tls=maybe",
+		"vmess://" + body + "?tls=1&security=none",
+		"vmess://" + body + "?tls=1&peer=a.example&sni=b.example",
+		"vmess://" + body + "?obfs=websocket&obfsParam=%7B%22Host%22%3A%22a%22%2C%22X-Custom%22%3A%22b%22%7D",
+	} {
+		_, err := ParseLink(badLine)
+		if err == nil {
+			t.Errorf("accepted bad Shadowrocket VMess: %s", badLine)
+		} else if strings.Contains(err.Error(), srUUID) || strings.Contains(err.Error(), "192.0.2.20") {
+			t.Errorf("error leaked secret: %v", err)
+		}
+	}
+}
+
+func TestShadowrocketRemarksAndFullBase64Socks(t *testing.T) {
+	// Shadowrocket ?remarks= fallback across protocols.
+	ss := mustLink(t, "ss://"+base64.RawURLEncoding.EncodeToString([]byte("aes-256-gcm:pw"))+"@192.0.2.11:8388?remarks=SR%20SS")
+	if ss.Name != "SR SS" {
+		t.Errorf("ss remarks: %q", ss.Name)
+	}
+	tr := mustLink(t, "trojan://pw@192.0.2.12:443?peer=s.example.com&remarks=SR%20Trojan")
+	if tr.Name != "SR Trojan" {
+		t.Errorf("trojan remarks: %q", tr.Name)
+	}
+	hy := mustLink(t, "hysteria2://pw@192.0.2.13:443?peer=s.example.com&remarks=SR%20Hy2")
+	if hy.Name != "SR Hy2" || hy.Config.(V2O.Hysteria2Config).ServerName != "s.example.com" {
+		t.Errorf("hy2 remarks: %+v", hy)
+	}
+	tu := mustLink(t, "tuic://"+srUUID+":pw@192.0.2.14:443?remarks=SR%20TUIC")
+	if tu.Name != "SR TUIC" {
+		t.Errorf("tuic remarks: %q", tu.Name)
+	}
+	an := mustLink(t, "anytls://pw@192.0.2.15:8443?remarks=SR%20AnyTLS")
+	if an.Name != "SR AnyTLS" {
+		t.Errorf("anytls remarks: %q", an.Name)
+	}
+
+	// Shadowrocket full-base64 socks://base64(user:pass@host:port)?remarks=...
+	full := base64.StdEncoding.EncodeToString([]byte("alice:secretpw@192.0.2.30:1080"))
+	sk := mustLink(t, "socks://"+full+"?remarks=SR%20Socks&tls=1")
+	cfg, ok := sk.Config.(socks5.Config)
+	if !ok || sk.Name != "SR Socks" || sk.Server != "192.0.2.30" || sk.Port != 1080 || cfg.Username != "alice" || cfg.Password != "secretpw" || !cfg.TLS {
+		t.Fatalf("full-base64 socks: %+v", sk)
+	}
+
+	// Shadowrocket full-base64 socks without auth: socks://base64(host:port)#Name
+	noAuth := base64.RawURLEncoding.EncodeToString([]byte("[2001:db8::5]:1080"))
+	sk2 := mustLink(t, "socks://"+noAuth+"#NoAuth")
+	cfg2, ok := sk2.Config.(socks5.Config)
+	if !ok || sk2.Name != "NoAuth" || sk2.Server != "2001:db8::5" || sk2.Port != 1080 || cfg2.Username != "" || cfg2.Password != "" {
+		t.Fatalf("no-auth base64 socks: %+v", sk2)
 	}
 }

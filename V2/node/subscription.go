@@ -85,10 +85,11 @@ func clashDoc(data []byte) (proxies []any, providers, ok bool) {
 	return doc.Proxies, doc.Providers != nil, true
 }
 
-// ParseSubscription reads a downloaded subscription body: a Clash file with `proxies:`, or share links (plain or
-// base64). A file that only has `proxy-providers` is refused (ErrProvidersOnly). Entries that are not proxy servers
-// (direct, reject, ...), have no name or type, name a `dialer-proxy`, or are not valid nodes are counted in Skipped; the
-// names of the nodes are trimmed and kept as the source gives them (duplicates are the caller's to settle).
+// ParseSubscription reads a downloaded subscription body: a Clash file with `proxies:`, a sing-box JSON configuration
+// with `outbounds`, or share links (plain or base64). A file that only has `proxy-providers` is refused
+// (ErrProvidersOnly). Entries that are not proxy servers (direct, reject, ...), have no name or type, name a
+// `dialer-proxy`, or are not valid nodes are counted in Skipped; the names of the nodes are trimmed and kept as the
+// source gives them (duplicates are the caller's to settle).
 func ParseSubscription(body []byte) (Result, error) {
 	body = bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
 	if len(body) == 0 {
@@ -118,6 +119,8 @@ func ParseSubscription(body []byte) (Result, error) {
 			}
 			res.Nodes = append(res.Nodes, d)
 		}
+	} else if outbounds, ok := singboxDoc(body); ok {
+		res = parseSingBoxOutbounds(outbounds, true)
 	} else {
 		text := string(body)
 		if raw, ok := decodeBase64(strings.TrimSpace(text)); ok {

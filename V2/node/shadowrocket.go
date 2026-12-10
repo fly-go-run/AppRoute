@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/json"
 	"net"
 	"net/url"
 	"strconv"
@@ -244,4 +245,155 @@ func vlessTransportReason(q url.Values) error {
 		}
 	}
 	return nil
+}
+
+// linkVMessShadowrocket reads Shadowrocket's private VMess share-link form:
+//
+//	vmess://<base64(cipher:uuid@host:port)>?remarks=…&obfs=websocket&path=/ws&obfsParam=host&tls=1&peer=sni&alterId=0
+//
+// It returns a Clash-schema mapping like linkVMess / linkVMessJSON. Errors name only the field, never a value.
+func linkVMessShadowrocket(decoded, rawQuery, fragment string) (map[string]any, error) {
+	at := strings.LastIndex(decoded, "@")
+	if at < 0 {
+		return nil, bad("link", reasonMalformed)
+	}
+	userinfo, hp := decoded[:at], decoded[at+1:]
+	cipher, id := "auto", userinfo
+	if i := strings.Index(userinfo, ":"); i >= 0 {
+		cipher, id = userinfo[:i], userinfo[i+1:]
+		if cipher == "" {
+			cipher = "auto"
+		}
+	}
+	host, portText, err := net.SplitHostPort(hp)
+	if err != nil || host == "" || id == "" {
+		return nil, bad("link", reasonMalformed)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, bad("port", reasonMalformed)
+	}
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return nil, bad("query", reasonMalformed)
+	}
+
+	security := lower(q.Get("security"))
+	if q.Has("tls") {
+		on, ok := parseBoolFlag(q.Get("tls"))
+		if !ok {
+			return nil, bad("tls", reasonMalformed)
+		}
+		want := "none"
+		if on {
+			want = "tls"
+		}
+		if security != "" && security != want {
+			return nil, bad("security", reasonConflict)
+		}
+		security = want
+	}
+	if security != "" && security != "none" && security != "tls" {
+		return nil, bad("tls", reasonSecurity)
+	}
+
+	sni := q.Get("sni")
+	if peer := q.Get("peer"); peer != "" {
+		if sni != "" && sni != peer {
+			return nil, bad("sni", reasonConflict)
+		}
+		sni = peer
+	}
+	fp := q.Get("fp")
+	if srFP := q.Get("fingerprint"); srFP != "" {
+		if fp != "" && fp != srFP {
+			return nil, bad("fp", reasonConflict)
+		}
+		fp = srFP
+	}
+
+	network := lower(q.Get("type"))
+	wsHost := q.Get("host")
+	switch obfs := lower(q.Get("obfs")); obfs {
+	case "", "none":
+	case "websocket", "ws":
+		if network != "" && network != "ws" {
+			return nil, bad("type", reasonConflict)
+		}
+		network = "ws"
+		param := q.Get("obfsParam")
+		if strings.HasPrefix(strings.TrimSpace(param), "{") {
+			extracted, ok := shadowrocketHostJSON(param)
+			if !ok {
+				return nil, bad("obfsParam", reasonTransport)
+			}
+			param = extracted
+		}
+		if param != "" {
+			if wsHost != "" && wsHost != param {
+				return nil, bad("host", reasonConflict)
+			}
+			wsHost = param
+		}
+	default:
+		if network != "" && network != obfs {
+			return nil, bad("type", reasonConflict)
+		}
+		network = obfs
+	}
+
+	name := unescape(fragment)
+	if name == "" {
+		name = q.Get("remarks")
+	}
+	m := vmessNode(name, host, port, id, cipher)
+	if q.Has("udp") {
+		if on, ok := parseBoolFlag(q.Get("udp")); ok && !on {
+			m["udp"] = false
+		}
+	}
+	aid := q.Get("alterId")
+	if aid == "" {
+		aid = q.Get("aid")
+	}
+	if aid != "" {
+		n, err := strconv.Atoi(aid)
+		if err != nil {
+			return nil, bad("aid", "not a number")
+		}
+		m["alterid"] = n
+	}
+
+	s := streamLink{
+		network: network, header: lower(q.Get("headerType")), host: wsHost, path: q.Get("path"),
+		earlyData: q.Get("ed"), earlyHdr: q.Get("eh"),
+		security: security, sni: sni, fp: fp, alpn: splitList(q.Get("alpn")),
+		insecure: skipVerify(q), pin: q.Get("pcs"), certName: q.Get("vcn"), ech: q.Get("ech"),
+	}
+	if err := s.apply(m, ""); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// shadowrocketHostJSON extracts a plain Host header from a Shadowrocket JSON obfsParam like `{"Host":"example.com"}`.
+// Any other non-empty header returns false so custom header maps are never silently dropped.
+func shadowrocketHostJSON(raw string) (string, bool) {
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil || len(obj) == 0 {
+		return "", false
+	}
+	var host string
+	for k, v := range obj {
+		s, ok := v.(string)
+		if !ok {
+			return "", false
+		}
+		if strings.EqualFold(k, "host") {
+			host = s
+		} else if s != "" {
+			return "", false
+		}
+	}
+	return host, true
 }
