@@ -7,13 +7,24 @@
 A native SwiftUI macOS proxy client built on `NETransparentProxyProvider` that identifies the originating app and code signature of every connection at the OS layer — paired with a **Linux / OpenWrt router daemon (`approuted`)** and an **iOS companion app** sharing the same clean-room, GPL-free Go core and encrypted `.approute` configuration format.
 
 <p align="center">
-  <img src="docs/images/overview-light.png" alt="AppRoute Overview" width="49%" />
-  <img src="docs/images/apps-light.png" alt="AppRoute Per-App Policies & Strict Mode" width="49%" />
+  <img src="docs/images/overview-light.png" alt="AppRoute Overview" width="100%" />
 </p>
-<p align="center">
-  <img src="docs/images/connections-light.png" alt="AppRoute Live Connections & Explainable Decision Chain" width="49%" />
-  <img src="docs/images/nodes-light.png" alt="AppRoute Nodes & Subscriptions" width="49%" />
-</p>
+
+<details>
+<summary>More screenshots (Per-App Policies / Live Connections & Decision Chain / Nodes)</summary>
+
+<br />
+
+**Per-App Policies & Fail-Closed Strict Mode**
+<img src="docs/images/apps-light.png" alt="AppRoute Per-App Policies & Strict Mode" width="100%" />
+
+**Live Connections & Explainable Decision Chain**
+<img src="docs/images/connections-light.png" alt="AppRoute Live Connections & Explainable Decision Chain" width="100%" />
+
+**Nodes & Subscriptions**
+<img src="docs/images/nodes-light.png" alt="AppRoute Nodes & Subscriptions" width="100%" />
+
+</details>
 
 ## Download & Install
 

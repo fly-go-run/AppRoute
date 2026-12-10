@@ -7,13 +7,24 @@
 原生 SwiftUI 编写的 macOS 代理客户端，依托系统透明代理扩展在连接层直接识别每个流量的来源应用与签名；配套共享同一套无 GPL 原生 Go 内核与 `.approute` 配置格式的 **Linux / OpenWrt 软路由（`approuted`）** 与 **iOS 客户端**。
 
 <p align="center">
-  <img src="docs/images/overview-light.png" alt="AppRoute 概览页" width="49%" />
-  <img src="docs/images/apps-light.png" alt="AppRoute 按应用分流与严格模式" width="49%" />
+  <img src="docs/images/overview-light.png" alt="AppRoute 概览页" width="100%" />
 </p>
-<p align="center">
-  <img src="docs/images/connections-light.png" alt="AppRoute 实时连接与可解释决策链" width="49%" />
-  <img src="docs/images/nodes-light.png" alt="AppRoute 节点磁贴与订阅管理" width="49%" />
-</p>
+
+<details>
+<summary>更多界面截图（按应用分流 / 实时连接与决策链 / 节点管理）</summary>
+
+<br />
+
+**按应用分流与严格模式**
+<img src="docs/images/apps-light.png" alt="AppRoute 按应用分流与严格模式" width="100%" />
+
+**实时连接与可解释决策链**
+<img src="docs/images/connections-light.png" alt="AppRoute 实时连接与可解释决策链" width="100%" />
+
+**节点磁贴与订阅管理**
+<img src="docs/images/nodes-light.png" alt="AppRoute 节点磁贴与订阅管理" width="100%" />
+
+</details>
 
 ## 下载与安装
 
