@@ -545,8 +545,11 @@ func TestDefaultProfileRoutes(t *testing.T) {
 
 	resolve := map[string]string{"example.org": "93.184.216.34"} // not a CN address
 	cases := []struct{ host, rule, payload, target string }{
-		{"chat.openai.com", "RuleSet", "geosite-ai", "国外 AI"},
-		{"claude.ai", "RuleSet", "geosite-ai", "国外 AI"},
+		{"chat.openai.com", "RuleSet", "geosite-openai", "OpenAI"},
+		{"chatgpt.com", "RuleSet", "geosite-openai", "OpenAI"},
+		{"claude.ai", "RuleSet", "geosite-anthropic", "Claude"},
+		{"gemini.google.com", "RuleSet", "geosite-gemini", "Gemini"},
+		{"perplexity.ai", "RuleSet", "geosite-ai", "其他国外 AI"},
 		// Domestic AI is split off and checked first; it starts on DIRECT.
 		{"chat.deepseek.com", "RuleSet", "geosite-ai-cn", "国内 AI"},
 		{"kimi.com", "RuleSet", "geosite-ai-cn", "国内 AI"},
@@ -573,8 +576,14 @@ func TestDefaultProfileRoutes(t *testing.T) {
 	}
 	// NF1: no region groups. A service group holds 节点选择, 自动选择, DIRECT and every node (the match-all filter).
 	nodes := []string{"HK 01", "Tokyo 01", "US 01", "Russia 01"}
-	if got := groupMembers(t, "国外 AI"); !reflect.DeepEqual(got, append([]string{SelectGroup, AutoGroup, "DIRECT"}, nodes...)) {
-		t.Errorf("国外 AI = %v", got)
+	if got := groupMembers(t, "其他国外 AI"); !reflect.DeepEqual(got, append([]string{SelectGroup, AutoGroup, "DIRECT"}, nodes...)) {
+		t.Errorf("其他国外 AI = %v", got)
+	}
+	if got := groupMembers(t, "Claude"); !reflect.DeepEqual(got, append([]string{"其他国外 AI", SelectGroup, AutoGroup, "DIRECT"}, nodes...)) {
+		t.Errorf("Claude = %v", got)
+	}
+	if now := cur.Load().exits["Claude"].(interface{ Now() string }).Now(); now != "其他国外 AI" {
+		t.Errorf("Claude starts on %q, want 其他国外 AI", now)
 	}
 	if _, ok := cur.Load().exits["香港节点"]; ok {
 		t.Error("the default has a region group")
@@ -591,14 +600,14 @@ func TestDefaultProfileRoutes(t *testing.T) {
 	if now := cur.Load().exits["国内 AI"].(interface{ Now() string }).Now(); now != "DIRECT" {
 		t.Errorf("国内 AI starts on %q, want DIRECT", now)
 	}
-	if now := cur.Load().exits["国外 AI"].(interface{ Now() string }).Now(); now != SelectGroup {
-		t.Errorf("国外 AI starts on %q, want %s", now, SelectGroup)
+	if now := cur.Load().exits["其他国外 AI"].(interface{ Now() string }).Now(); now != SelectGroup {
+		t.Errorf("其他国外 AI starts on %q, want %s", now, SelectGroup)
 	}
 	var st struct {
 		RuleSets []RuleSetStatus `json:"ruleSets"`
 		Issues   []GroupIssue    `json:"groupIssues"`
 	}
-	if err := json.Unmarshal([]byte(Status()), &st); err != nil || len(st.RuleSets) != 19 {
+	if err := json.Unmarshal([]byte(Status()), &st); err != nil || len(st.RuleSets) != 22 {
 		t.Fatalf("status = %s", Status())
 	}
 	for _, s := range st.RuleSets {

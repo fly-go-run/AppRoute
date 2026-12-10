@@ -56,6 +56,7 @@ enum ServiceRouting {
         var byRegion: [String: [Option]] = [:]
         for member in group.rows {
             switch member.name {
+            case DefaultProfile.foreignAI: menu.specials.append(Option(id: member.name, label: followForeignAILabel))
             case CoreDefaults.selectGroup: menu.specials.append(Option(id: member.name, label: followLabel))
             case "DIRECT": menu.specials.append(Option(id: member.name, label: "直连"))
             case CoreDefaults.autoGroup: menu.specials.append(Option(id: member.name, label: CoreDefaults.autoGroup))
@@ -73,7 +74,8 @@ enum ServiceRouting {
             Self.label(for: member, menu: menu, isGroup: group.rows.first { $0.name == member }?.isGroup == true)
         } ?? "—"
         let resolved: String? = {
-            guard let current, current == CoreDefaults.selectGroup || current == CoreDefaults.autoGroup || group.rows.first(where: { $0.name == current })?.isGroup == true,
+            guard let current, current == DefaultProfile.foreignAI || current == CoreDefaults.selectGroup || current == CoreDefaults.autoGroup
+                    || group.rows.first(where: { $0.name == current })?.isGroup == true,
                   let node = group.currentNode, node != current else { return nil }
             return "当前节点：\(NodeFlag.prefixed(ProxyTypeLabel.displayName(node)))"
         }()
@@ -84,12 +86,16 @@ enum ServiceRouting {
     }
 
     static let followLabel = "跟随节点选择"
+    static let followForeignAILabel = "跟随\(DefaultProfile.foreignAI)"
+    /// Previous name of `DefaultProfile.foreignAI` before Claude / OpenAI / Gemini were split out.
+    static let legacyForeignAI = "国外 AI"
 
     private static func rank(_ name: String) -> Int {
         switch name {
-        case CoreDefaults.selectGroup: return 0
-        case "DIRECT": return 1
-        default: return 2
+        case DefaultProfile.foreignAI: return 0
+        case CoreDefaults.selectGroup: return 1
+        case "DIRECT": return 2
+        default: return 3
         }
     }
 
@@ -114,7 +120,8 @@ enum ServiceRouting {
         var changed = false
         for index in profile.groups.indices {
             let group = profile.groups[index]
-            guard DefaultProfile.serviceGroups.contains(group.name), group.type == .select, group.filter == nil, group.sources.isEmpty,
+            guard DefaultProfile.serviceGroups.contains(group.name) || group.name == legacyForeignAI,
+                  group.type == .select, group.filter == nil, group.sources.isEmpty,
                   group.excludeFilter == nil, Set(group.members).isSubset(of: usual) else { continue }
             profile.groups[index].filter = RoutingProfile.allNodesFilter
             for member in [CoreDefaults.autoGroup, "DIRECT"] where !group.members.contains(member) {
@@ -126,5 +133,83 @@ enum ServiceRouting {
         var migrated = configuration
         migrated.profile = profile
         return migrated
+    }
+
+    /// Splits a saved configuration's built-in 「国外 AI」 group into Claude, OpenAI, Gemini (each defaulting to
+    /// 「其他国外 AI」 so existing routing stays unchanged) plus 「其他国外 AI」. Idempotent: returns nil when the profile
+    /// already migrated, has no built-in 「国外 AI」 group, or a user node takes one of the new names.
+    static func migrateForeignAISplit(_ configuration: ProxyConfiguration) -> ProxyConfiguration? {
+        guard let profile = configuration.profile else { return nil }
+        let newNames = Set(DefaultProfile.specificForeignAIGroups + [DefaultProfile.foreignAI])
+        guard !newNames.contains(where: { ProfileMigration.hasNode(named: $0, in: configuration.shareLinks) }) else { return nil }
+        guard let result = splitForeignAI(profile: profile, rules: configuration.rules) else { return nil }
+
+        var migrated = configuration
+        migrated.profile = result.profile
+        migrated.rules = result.rules
+        for index in migrated.policies.indices {
+            guard case let .proxy(target) = migrated.policies[index].action else { continue }
+            switch target {
+            case legacyForeignAI:
+                migrated.policies[index].action = .proxy(target: DefaultProfile.foreignAI)
+            case legacyForeignAI + RoutingRules.fallbackSuffix:
+                migrated.policies[index].action = .proxy(target: DefaultProfile.foreignAI + RoutingRules.fallbackSuffix)
+            default: break
+            }
+        }
+        if let remembered = migrated.pendingSelections.removeValue(forKey: legacyForeignAI) {
+            migrated.pendingSelections[DefaultProfile.foreignAI] = remembered
+        }
+        if var last = migrated.lastGood, let lastProfile = last.profile,
+           let movedLast = splitForeignAI(profile: lastProfile, rules: last.rules) {
+            last.profile = movedLast.profile
+            last.rules = movedLast.rules
+            migrated.lastGood = last
+        }
+        return migrated
+    }
+
+    private static func splitForeignAI(profile: RoutingProfile, rules: String) -> (profile: RoutingProfile, rules: String)? {
+        guard let foreignIndex = profile.groups.firstIndex(where: { $0.name == legacyForeignAI && $0.type == .select }),
+              !profile.groups.contains(where: { $0.name == DefaultProfile.foreignAI }),
+              !profile.groups.contains(where: { DefaultProfile.specificForeignAIGroups.contains($0.name) }) else {
+            return nil
+        }
+        var profile = profile
+        profile.groups[foreignIndex].name = DefaultProfile.foreignAI
+        let specificGroups = DefaultProfile.specificForeignAIGroups.map { name in
+            RoutingProfile.Group(
+                name: name, type: .select,
+                members: [DefaultProfile.foreignAI, CoreDefaults.selectGroup, CoreDefaults.autoGroup, "DIRECT"],
+                initial: DefaultProfile.foreignAI,
+                filter: RoutingProfile.allNodesFilter
+            )
+        }
+        profile.groups.insert(contentsOf: specificGroups, at: foreignIndex)
+
+        // Insert the three specific rule sets right before `geosite-ai` (if present and not already added).
+        let existingSets = Set(profile.ruleSets.map(\.name))
+        let toAdd = DefaultProfile.specificForeignAIRuleSets.filter { !existingSets.contains($0.set.name) }
+        if !toAdd.isEmpty, let aiSetIndex = profile.ruleSets.firstIndex(where: { $0.name == "geosite-ai" }) {
+            profile.ruleSets.insert(contentsOf: toAdd.map(\.set), at: aiSetIndex)
+        }
+
+        // Rewrite `国外 AI` targets to `其他国外 AI` and insert the specific `RULE-SET` lines before `geosite-ai`.
+        let normalized = rules.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        var out: [String] = []
+        var insertedRuleLines = false
+        for line in lines {
+            let rewritten = ProfileMigration.renamingTarget(in: line, from: legacyForeignAI, to: DefaultProfile.foreignAI) ?? line
+            let trimmed = rewritten.trimmingCharacters(in: .whitespaces)
+            if !insertedRuleLines, !toAdd.isEmpty, trimmed.uppercased().hasPrefix("RULE-SET,GEOSITE-AI,") {
+                for entry in toAdd {
+                    out.append("RULE-SET,\(entry.set.name),\(entry.target)")
+                }
+                insertedRuleLines = true
+            }
+            out.append(rewritten)
+        }
+        return (profile, out.joined(separator: "\n"))
     }
 }

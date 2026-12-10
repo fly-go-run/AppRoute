@@ -138,7 +138,7 @@ final class ClashImportTests: XCTestCase {
         XCTAssertEqual(profile.groups.filter { $0.name == "流媒体" }.count, 1, "a name the profile has is redefined, not duplicated")
         XCTAssertEqual(profile.groups.first { $0.name == "流媒体" }?.members, ["节点选择（导入）", "JP · \(id)"])
         XCTAssertEqual(profile.groups.first { $0.name == "自动选择（导入）" }?.sources, [id + "-p1", id])
-        XCTAssertTrue(profile.groups.contains { $0.name == "国外 AI" }, "the default's other groups stay")
+        XCTAssertTrue(profile.groups.contains { $0.name == DefaultProfile.foreignAI }, "the default's other groups stay")
         // The rules area replaces the built-in default; the owner's own lines stay above.
         let document = RulesDocument(parsing: draft.candidate.rules)
         XCTAssertEqual(document.importedRules, ["RULE-SET,ads,REJECT", "DOMAIN-SUFFIX,corp.example.com,JP".replacingOccurrences(of: "JP", with: "HK · \(id)"),

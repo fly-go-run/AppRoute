@@ -114,10 +114,15 @@ final class DefaultProfileTests: XCTestCase {
     }
 
     func testDefaultShape() {
-        // NF1: the seven service groups only; the regions on the 节点 page come from node names.
+        // NF1: the ten service groups only; the regions on the 节点 page come from node names.
         let profile = DefaultProfile.make().profile
-        XCTAssertEqual(profile.groups.map(\.name), ["国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"])
-        for name in ["国外 AI", "流媒体", "Telegram", "谷歌服务"] {
+        XCTAssertEqual(profile.groups.map(\.name), ["Claude", "OpenAI", "Gemini", "其他国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"])
+        for name in ["Claude", "OpenAI", "Gemini"] {
+            let group = profile.groups.first { $0.name == name }
+            XCTAssertEqual(group?.members, ["其他国外 AI", "节点选择", "自动选择", "DIRECT"], name)
+            XCTAssertEqual(group?.initial, "其他国外 AI", name)
+        }
+        for name in ["其他国外 AI", "流媒体", "Telegram", "谷歌服务"] {
             let group = profile.groups.first { $0.name == name }
             XCTAssertEqual(group?.members, ["节点选择", "自动选择", "DIRECT"], name)
             XCTAssertEqual(group?.initial, "节点选择", name)
@@ -137,9 +142,12 @@ final class DefaultProfileTests: XCTestCase {
     func testRulesFollowTheSpecOrderAndHaveNoGeoLines() {
         XCTAssertEqual(ruleLines(), [
             "RULE-SET,geosite-private,DIRECT",
-            // Domestic AI before the foreign set; 国外 AI was 「AI」: ProfileMigration renames what names it.
+            // Domestic AI first, then specific foreign AI before the catch-all 其他国外 AI.
             "RULE-SET,geosite-ai-cn,国内 AI",
-            "RULE-SET,geosite-ai,国外 AI",
+            "RULE-SET,geosite-anthropic,Claude",
+            "RULE-SET,geosite-openai,OpenAI",
+            "RULE-SET,geosite-gemini,Gemini",
+            "RULE-SET,geosite-ai,其他国外 AI",
             "RULE-SET,geosite-youtube,流媒体", "RULE-SET,geosite-netflix,流媒体", "RULE-SET,geosite-disney,流媒体",
             "RULE-SET,geosite-hbo,流媒体", "RULE-SET,geosite-spotify,流媒体",
             "RULE-SET,geosite-telegram,Telegram",
@@ -183,10 +191,13 @@ final class DefaultProfileTests: XCTestCase {
             XCTAssertEqual(set.format, .text)
             XCTAssertEqual(set.interval, 86400)
         }
+        XCTAssertEqual(sets.first { $0.name == "geosite-anthropic" }?.url, prefix + "geosite/anthropic.txt")
+        XCTAssertEqual(sets.first { $0.name == "geosite-openai" }?.url, prefix + "geosite/openai.txt")
+        XCTAssertEqual(sets.first { $0.name == "geosite-gemini" }?.url, prefix + "geosite/google-deepmind.txt")
         XCTAssertEqual(sets.first { $0.name == "geosite-ai" }?.url, prefix + "geosite/category-ai-!cn.txt")
         XCTAssertEqual(sets.first { $0.name == "geosite-ai-cn" }?.url, prefix + "geosite/category-ai-cn.txt")
         XCTAssertEqual(sets.first { $0.name == "geosite-global" }?.url, prefix + "geosite/geolocation-!cn.txt")
-        XCTAssertEqual(sets.count, 19, "no Netflix IP set: there is no usable source")
+        XCTAssertEqual(sets.count, 22, "no Netflix IP set: there is no usable source")
         XCTAssertNil(sets.first { $0.name == "geoip-netflix" })
         XCTAssertNil(DefaultProfile.ruleSetTitles["geoip-netflix"])
         XCTAssertTrue(sets.allSatisfy { !$0.url.contains("MetaCubeX") }, "GPL-licensed data is not shipped")

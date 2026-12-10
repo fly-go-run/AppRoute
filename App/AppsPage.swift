@@ -580,6 +580,16 @@ struct AppDetailColumn: View {
                 .padding(.horizontal, 16)
                 .frame(minHeight: 46)
 
+                if entry.identity.isBrowser {
+                    Text(AppIdentity.browserFixedProxyNotice)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                }
+
                 if !entry.targetMissing {
                     CalmDivider(inset: 16)
                     HStack(alignment: .center, spacing: 12) {

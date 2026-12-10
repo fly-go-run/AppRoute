@@ -1,7 +1,10 @@
 # AppRoute 内置默认规则
 RULE-SET,geosite-private,DIRECT
 RULE-SET,geosite-ai-cn,国内 AI
-RULE-SET,geosite-ai,国外 AI
+RULE-SET,geosite-anthropic,Claude
+RULE-SET,geosite-openai,OpenAI
+RULE-SET,geosite-gemini,Gemini
+RULE-SET,geosite-ai,其他国外 AI
 RULE-SET,geosite-youtube,流媒体
 RULE-SET,geosite-netflix,流媒体
 RULE-SET,geosite-disney,流媒体

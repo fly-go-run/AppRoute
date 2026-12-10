@@ -168,7 +168,7 @@ final class NodeReferencesTests: XCTestCase {
     func testRenameToTheSameNameChangesNothingAndABadNameChangesNothing() throws {
         let config = configuration()
         XCTAssertEqual(try NodeEdit.renaming(node, to: node, in: config).get(), config)
-        for bad in ["", "香港 Reality", "国外 AI", "DIRECT", "A · 入口"] {
+        for bad in ["", "香港 Reality", "Claude", "其他国外 AI", "DIRECT", "A · 入口"] {
             guard case let .failure(problem) = NodeEdit.renaming(node, to: bad, in: config) else { return XCTFail("\(bad) was accepted") }
             XCTAssertNotNil(problem.text)
         }

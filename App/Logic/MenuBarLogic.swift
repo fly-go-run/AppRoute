@@ -59,12 +59,13 @@ enum MenuBarGroups {
         canShowMore(candidates(of: groups), chosen: chosen)
     }
 
-    /// The stored choice after the group 「AI」 became 「国外 AI」 (`ProfileMigration`); nil when it names no 「AI」.
+    /// The stored choice after the group 「AI」 or 「国外 AI」 became 「其他国外 AI」; nil when neither is named.
     static func renamingForeignAI(_ chosen: [String]) -> [String]? {
-        guard chosen.contains(ProfileMigration.oldForeignAI) else { return nil }
+        let oldNames: Set<String> = [ProfileMigration.oldForeignAI, ServiceRouting.legacyForeignAI]
+        guard chosen.contains(where: { oldNames.contains($0) }) else { return nil }
         var names: [String] = []
         for name in chosen {
-            let renamed = name == ProfileMigration.oldForeignAI ? DefaultProfile.foreignAI : name
+            let renamed = oldNames.contains(name) ? DefaultProfile.foreignAI : name
             if !names.contains(renamed) { names.append(renamed) }
         }
         return names
