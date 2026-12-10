@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -363,9 +364,29 @@ func TestConcurrentStreams(t *testing.T) {
 	peer := lab.StartPeer(t, c, "peer", "")
 	n := newNode(t, c, "", &logSink{})
 	running(t, n)
+
+	// Warm up one stream first so WireGuard key exchange and peer path settle before the 40-stream burst.
+	if warm, err := n.DialTCP(ctx30(t), peer.IP.String(), 7001); err != nil {
+		t.Fatalf("warmup dial: %v", err)
+	} else {
+		if _, err := warm.Write([]byte("ok")); err != nil {
+			warm.Close()
+			t.Fatalf("warmup write: %v", err)
+		}
+		var reply [2]byte
+		if _, err := io.ReadFull(warm, reply[:]); err != nil {
+			warm.Close()
+			t.Fatalf("warmup read: %v", err)
+		}
+		warm.Close()
+	}
+
 	errs := make(chan error, 40)
+	var wg sync.WaitGroup
 	for i := 0; i < 40; i++ {
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			cn, err := n.DialTCP(ctx30(t), peer.IP.String(), 7001)
 			if err != nil {
 				errs <- err
@@ -373,15 +394,26 @@ func TestConcurrentStreams(t *testing.T) {
 			}
 			defer cn.Close()
 			payload := bytes.Repeat([]byte("x"), 100_000)
-			go cn.Write(payload)
+			writeErr := make(chan error, 1)
+			go func() {
+				_, err := cn.Write(payload)
+				writeErr <- err
+			}()
 			buf := make([]byte, len(payload))
-			_, err = io.ReadFull(cn, buf)
-			errs <- err
+			_, rerr := io.ReadFull(cn, buf)
+			werr := <-writeErr
+			if rerr != nil {
+				errs <- rerr
+			} else {
+				errs <- werr
+			}
 		}()
 	}
-	for i := 0; i < 40; i++ {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
 		}
 	}
 }
