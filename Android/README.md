@@ -2,6 +2,24 @@
 
 面向 ARM64、Android 10 及以上。界面用 Kotlin 和 Jetpack Compose，数据流经过 Android VpnService 和 [Rust 内核](../rust-core/README.md)（JNI 调用），与 macOS 和 iOS 相同。无需 root。Android 不再构建 Go 内核。
 
+## 安装正式版
+
+[下载 Android 0.3.7（ARM64）](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk.sha256)
+
+已安装调试版或其他签名的自编译版时，请先从右上角选择「导出配置…」，包含节点和订阅并设置密码。确认文件保存在应用外且记得密码后，卸载旧包，再安装正式版并导入。卸载会清除应用数据，Tailscale 需要重新登录。
+
+包名为 `org.approute.android`。通过 `apksigner verify --print-certs` 核对发布证书的 SHA-256 指纹。
+
+```text
+2ea70dcba72562b95015485e49c9c591439e69fe76bfcc01a3c1f102cc2853e4
+```
+
+<p>
+  <img src="../docs/images/android-light.png" width="30%" alt="Android · 概览" />
+  <img src="../docs/images/android-nodes-light.png" width="30%" alt="Android · 节点" />
+  <img src="../docs/images/android-apps-light.png" width="30%" alt="Android · 应用" />
+</p>
+
 ## 自定义模块
 
 添加节点后，点首页「自定义模块」。可导入、绑定和排序分流模块，并运行脚本、改写、定时任务和面板。详见[使用说明与示例](../docs/route-modules.md)。
@@ -10,7 +28,7 @@
 
 ## 内核
 
-构建时先由 `scripts/build-rust-android.sh` 编译 Rust 内核和 JNI 桥，需要 Rust 的 aarch64-linux-android 目标和项目 NDK。内置 Tailscale 另打包独立的 `libapproute_tailnet.so`，由 [rust-tailnet](../rust-tailnet/README.md) 构建，需要 Rust 1.96.1 工具链。APK 不含 Go。内置规则集编进内核。从 Go 版覆盖安装时沿用同一包名和签名，保留加密配置和应用策略。Go 版保存的手动节点选择不迁移，需重新选择。订阅可用 HTTPS 或 HTTP。参见[协议、管理接口和限制](../rust-core/README.md)。
+构建时先由 `scripts/build-rust-android.sh` 编译 Rust 内核和 JNI 桥，需要 Rust 的 aarch64-linux-android 目标和项目 NDK。内置 Tailscale 另打包独立的 `libapproute_tailnet.so`，由 [rust-tailnet](../rust-tailnet/README.md) 构建，需要 Rust 1.96.1 工具链。APK 不含 Go。内置规则集编进内核。仅当包名、签名一致且版本号允许升级时，覆盖安装才会保留加密配置和应用策略。Go 版保存的手动节点选择不迁移，需重新选择。订阅可用 HTTPS 或 HTTP。参见[协议、管理接口和限制](../rust-core/README.md)。
 
 ### 内置 Tailscale
 

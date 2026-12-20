@@ -8,12 +8,14 @@
 
 | 平台 | 适合的用法 | 获取方式 |
 | --- | --- | --- |
-| macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG](https://github.com/fly-go-run/AppRoute/releases/latest) 或 Homebrew |
+| macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG 0.1.2](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-0.1.2-arm64.dmg) 或 Homebrew |
 | iOS 18+ | 在 iPhone 上用域名和 IP 规则分流，支持按需连接 | [自行签名与安装](docs/ios-sideload.md) |
-| Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [从源码构建 APK](Android/README.md) |
-| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | [下载 Go 版或构建 Rust 版](deploy/linux/README.md) |
+| Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [APK 0.3.7](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [安装说明](Android/README.md) |
+| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) <br> Go [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-amd64) |
 
-**版本说明**　[v0.1.1](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.1) 提供 Mac 安装包和 Go 路由器程序。下文介绍当前 `main` 分支的功能。macOS、iOS、Android 默认使用 [Rust 内核](rust-core/README.md)，Linux 路由器也提供 Rust 源码构建。移动端需要自行构建。
+[v0.1.2 发布说明与 SHA-256 校验文件](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) · [路由器部署指南](deploy/linux/README.md)
+
+**Android 升级提醒**　旧调试包与正式包签名不同。请先导出加密配置并保存到应用外，再卸载调试包、安装正式 APK 并导入配置。
 
 <p align="center">
   <img src="docs/images/overview-light.png" alt="AppRoute 概览页" width="100%" />
@@ -34,6 +36,14 @@
 <img src="docs/images/nodes-light.png" alt="AppRoute 节点磁贴与订阅管理" width="100%" />
 
 </details>
+
+### Android · 概览、节点与应用策略
+
+<p>
+  <img src="docs/images/android-light.png" width="30%" alt="Android · 概览" />
+  <img src="docs/images/android-nodes-light.png" width="30%" alt="Android · 节点" />
+  <img src="docs/images/android-apps-light.png" width="30%" alt="Android · 应用" />
+</p>
 
 ## 在 Mac 上安装
 

@@ -1,6 +1,6 @@
 # Linux / OpenWrt 软路由部署指南（`approuted`）
 
-`approuted` 是零依赖的静态 Linux 守护进程（支持 `linux/amd64` 与 `linux/arm64`）。Releases 和 `scripts/build-router.sh` 提供 Go V2 版，源码树也可构建与客户端共用 Rust 内核的版本（见第 5 节）。两者提供：
+`approuted` 是零依赖的静态 Linux 守护进程（支持 `linux/amd64` 与 `linux/arm64`）。从 v0.1.2 起，Releases 同时提供 Rust 和 Go V2 两种版本。两者均支持以下功能。
 
 - TCP `REDIRECT` + UDP `TPROXY`（`nftables`）透明代理
 - 可选局域网 `SOCKS5` 入口
@@ -12,10 +12,12 @@
 
 ## 1. 获取二进制
 
-推荐直接从 [GitHub Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载对应架构的静态二进制：
+| 版本 | ARM64（R66S、树莓派等） | AMD64（x86_64） |
+| --- | --- | --- |
+| Rust | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) | [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) |
+| Go V2 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-arm64) | [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-amd64) |
 
-- `approuted-linux-amd64`（x86_64 软路由 / Linux 主机）
-- `approuted-linux-arm64`（ARM64 软路由，如 NanoPi / 树莓派 / ARM64 OpenWrt）
+从 [v0.1.2 发布页](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) 下载同名 `.sha256` 文件，在下载目录执行 `sha256sum -c 文件名.sha256`。Rust 文件名含 `-rs-`，本版修复了高并发流量过后分配器保留大量空闲内存的问题。安装前请准备节点和控制器密钥，按第 5 节验证配置。下文的服务文件以 `approuted` 为程序名。
 
 如需从源码自行交叉编译（例如启用内置 Tailscale），在仓库根目录执行：
 
@@ -78,7 +80,7 @@ install -m 755 deploy/linux/openwrt/approuted.init /etc/init.d/approuted
 
 ## 5. Rust 路由器内核
 
-目前的预编译下载使用 Go/V2。要使用 Rust 版，请安装 Rust 对应的 musl 目标。跨平台构建还需 Zig，ARM64 栈检查需要 Python 3 和 LLVM 工具。在仓库根目录执行以下命令。
+已下载 Rust 二进制可跳过编译。自行构建时，请安装 Rust 对应的 musl 目标。跨平台构建还需 Zig，ARM64 栈检查需要 Python 3 和 LLVM 工具。在仓库根目录执行以下命令。
 
 ```sh
 rustup target add aarch64-unknown-linux-musl
