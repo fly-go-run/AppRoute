@@ -8,12 +8,14 @@
 
 | Platform | What you can do | Get AppRoute |
 | --- | --- | --- |
-| macOS 15+ · Apple Silicon | Route by app identity or executable path and inspect decisions | [Notarized DMG](https://github.com/fly-go-run/AppRoute/releases/latest) or Homebrew |
+| macOS 15+ · Apple Silicon | Route by app identity or executable path and inspect decisions | [Notarized DMG 0.1.2](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-0.1.2-arm64.dmg) or Homebrew |
 | iOS 18+ | Route by domain or IP and connect on demand | [Build, sign and install](docs/ios-sideload.md) |
-| Android 10+ · ARM64 | Route by app with VpnService, no root required | [Build the APK](Android/README.md) |
-| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | [Download Go binaries or build Rust](deploy/linux/README.md) |
+| Android 10+ · ARM64 | Route by app with VpnService, no root required | [APK 0.3.7](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [Install guide](Android/README.md) |
+| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) <br> Go [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-amd64) |
 
-**Release status**　[v0.1.1](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.1) includes the Mac installer and Go router binaries. The features below describe `main`, where macOS, iOS and Android default to the [Rust engine](rust-core/README.md). The Rust router and mobile clients are available as source builds.
+[Release notes and SHA-256 files](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) · [Router setup](deploy/linux/README.md)
+
+**Android upgrades** — Export your encrypted configuration before uninstalling a debug build. Its signing key differs from the official APK. Install the new APK and import your backup.
 
 <p align="center">
   <img src="docs/images/overview-light.png" alt="AppRoute Overview" width="100%" />
@@ -34,6 +36,14 @@
 <img src="docs/images/nodes-light.png" alt="AppRoute Nodes & Subscriptions" width="100%" />
 
 </details>
+
+### Android · Overview, nodes and app policies
+
+<p>
+  <img src="docs/images/android-light.png" width="30%" alt="Android · Overview" />
+  <img src="docs/images/android-nodes-light.png" width="30%" alt="Android · Nodes" />
+  <img src="docs/images/android-apps-light.png" width="30%" alt="Android · Apps" />
+</p>
 
 ## Install on Mac
 
