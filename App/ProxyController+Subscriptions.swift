@@ -8,8 +8,21 @@ extension ProxyController {
 
     /// 全部节点's sections: one per subscription that has nodes (from the core's last report, kept for while it is off).
     var subscriptionSections: [SubscriptionNodeSection] {
-        SubscriptionNodeSection.sections(subscriptions: subscriptions, states: subscriptionStates,
-                                         localSources: configuration.profile?.localSources ?? [])
+        let locals = configuration.profile?.localSources ?? []
+        let sections = SubscriptionNodeSection.sections(subscriptions: subscriptions, states: subscriptionStates, localSources: locals)
+        guard !isFixture, !isTunnelUp, !locals.isEmpty else { return sections }
+        let names = savedLocalNames()
+        let ids = Set(locals.map(\.id))
+        return sections.filter { !ids.contains($0.id) } + locals.compactMap { source in
+            let suffix = " · " + source.id
+            let cached = sections.first { $0.id == source.id }
+            let byID = Dictionary((cached?.nodes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let nodes = names.filter { $0.hasSuffix(suffix) }.map { name in
+                byID[name] ?? SubscriptionNodeSection.Node(
+                    id: name, name: String(name.dropLast(suffix.count)), protocolLabel: "", hostPort: "")
+            }
+            return nodes.isEmpty ? cached : SubscriptionNodeSection(id: source.id, name: source.name, nodes: nodes)
+        }
     }
 
     var subscriptionRows: [SubscriptionRow] {
@@ -40,17 +53,10 @@ extension ProxyController {
         }
     }
 
-    func renameSubscription(_ id: String, to name: String) async -> String? {
-        switch SubscriptionEdit.renaming(id, to: name, in: configuration) {
-        case .failure(let problem): return problem.text
-        case .success(let updated): return await saveNodeEdit(updated)
-        }
-    }
-
-    /// 编辑地址…: a new address (nil keeps the stored one) and interval. The core fetches from a new address at once; whether
-    /// that worked shows in the row.
-    func updateSubscription(_ id: String, url: String?, interval: Int) async -> String? {
-        switch SubscriptionEdit.updating(id, url: url, interval: interval, in: configuration) {
+    /// 编辑…: the name, a new address (nil keeps the stored one) and the interval, as one save. The core fetches from a new address
+    /// at once; whether that worked shows in the row.
+    func editSubscription(_ id: String, name: String, url: String?, interval: Int) async -> String? {
+        switch SubscriptionEdit.editing(id, name: name, url: url, interval: interval, in: configuration) {
         case .failure(let problem): return problem.text
         case .success(let updated): return await saveNodeEdit(updated)
         }

@@ -36,7 +36,8 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The menu bar extra's panel (`.window` style, system material): the 开关, the groups the owner chose, and the way into the app.
+/// The menu bar extra's panel (`.window` style, system material), MB2: the 开关, problems, the mode, the exit and the groups the
+/// owner chose, rate and today's traffic, and three menu items. A group opens its node page inside the panel.
 struct MenuBarPanel: View {
     @EnvironmentObject private var controller: ProxyController
     @EnvironmentObject private var nodes: NodeStore
@@ -45,54 +46,69 @@ struct MenuBarPanel: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
-    /// One group is open at a time; `--show menubar --select <group>` opens one for design review.
-    @State private var expanded: String? = LaunchOptions.show == "menubar" ? LaunchOptions.select : nil
     @State private var isVisible = false
     /// Why the last mode change was not applied (the control is back on the mode in force).
     @State private var modeError: String?
+    /// The group whose node page is open; nil on the home page.
+    @State private var nodePage: String?
+    /// The node page's search; here, so Esc can clear it before it leaves the page (`MenuBarKey`).
+    @State private var pageSearch = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            if controller.isRoutingOn { modeRow }
-            problemRows
-            // Only while the switch is on and the node is not up; it leads to the Tailscale tab (登录 is there).
-            if let line = TailscaleText.menuBarLine(enabled: controller.tailscaleEnabled, status: controller.tailscale,
-                                                    coreRunning: controller.isCoreServing) {
-                MenuBarItem(TailscaleText.menuBarItem(line)) {
-                    SettingsNavigation.shared.tab = .tailscale
-                    showSettings()
+        let page = pageGroup
+        // The home page stays laid out under the node page, which is drawn over it at its size: the panel keeps its height when
+        // the page changes, and a short (stopped) home page grows to the node page's minimum.
+        home
+            .padding(EdgeInsets(top: 12, leading: Self.margin, bottom: 8, trailing: Self.margin))
+            .frame(minHeight: page == nil ? nil : MenuBarNodePage.minimumHeight, alignment: .top)
+            .opacity(page == nil ? 1 : 0)
+            .disabled(page != nil)
+            .allowsHitTesting(page == nil)
+            .accessibilityHidden(page != nil)
+            .overlay(alignment: .top) {
+                if let page {
+                    MenuBarNodePageView(group: page, groups: availableGroups, isLive: groupSource == .live, search: $pageSearch,
+                                        back: { nodePage = nil }, open: openNodePage, opens: opensNodePage)
+                        // Another group's page (a member group's 打开策略组) starts afresh: its own focus and scroll position.
+                        .id(page.name)
+                        .padding(Self.margin)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
-            // First use: the switch above is disabled until there is a node.
-            if controller.isExtensionReady, controller.needsNodes, !controller.isRoutingOn {
-                MenuBarItem("添加节点…") { showAddNodes() }
+            .animation(.easeOut(duration: 0.15), value: page?.name)
+            .frame(width: 336)
+            .background(PanelKeyMonitor(handle: handleKey))
+            .background(WindowVisibility {
+                isVisible = $0
+                controller.setSurface("menubar", visible: $0)
+                // The reason belongs to the last change, and a panel opened again starts on its home page.
+                if !$0 {
+                    nodePage = nil
+                    modeError = nil
+                }
+            })
+            // The controller is only asked while the panel is open and routing is on, like the 节点 page; also on the node page.
+            .task(id: PollKey(active: pollsControllerWhenVisible && isVisible)) {
+                guard pollsControllerWhenVisible, isVisible else { return }
+                await nodes.poll(api: controller.controllerAPI)
             }
-            if showsSurface { surfaceGroup }
-            CalmDivider(inset: Self.inset)
-                .padding(.vertical, 8)
-            footer
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(width: 336)
-        .background(WindowVisibility {
-            isVisible = $0
-            controller.setSurface("menubar", visible: $0)
-            // The reason belongs to the last change; a panel opened later starts clean.
-            if !$0 {
-                modeError = nil
+            .onChange(of: nodePage) { pageSearch = "" }
+            // A group that is gone closes its page, so the page does not open by itself when the group comes back.
+            .onChange(of: availableGroups.map(\.name)) { _, names in
+                if let nodePage, !names.contains(nodePage) { self.nodePage = nil }
             }
-        })
-        // The controller is only asked while the panel is open and routing is on, like the 节点 page.
-        .task(id: PollKey(active: pollsControllerWhenVisible && isVisible)) {
-            guard pollsControllerWhenVisible, isVisible else { return }
-            await nodes.poll(api: controller.controllerAPI)
-        }
+            .task {
+                // Design review (`--show menubar --select <group>`): the node page, opened as a click on the group would.
+                guard LaunchOptions.isFixture, LaunchOptions.show == "menubar", let name = LaunchOptions.select else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                nodePage = name
+                try? await Task.sleep(for: .milliseconds(100))
+                if let search = LaunchOptions.menuBarSearch { pageSearch = search }
+            }
     }
 
-    /// The surface's inset from the panel's padding; the mode control, divider and footer share it.
-    private static let inset: CGFloat = 2
+    private static let margin: CGFloat = 12
 
     private struct PollKey: Hashable { var active: Bool }
 
@@ -110,72 +126,167 @@ struct MenuBarPanel: View {
 
     private var selectGroup: GroupSnapshot? { availableGroups.first { $0.name == CoreDefaults.selectGroup } }
 
-    private var exit: MenuBarExit? {
-        MenuBarExit.resolve(mode: controller.outboundMode, isOn: controller.isRoutingOn, isLive: groupSource == .live, selectGroup: selectGroup)
+    /// The open node page's group, while the core (or the memory of it) still has it as a select group.
+    private var pageGroup: GroupSnapshot? {
+        guard let nodePage else { return nil }
+        return availableGroups.first { $0.name == nodePage && $0.kind.isManual }
     }
 
-    private var showsSurface: Bool { exit != nil || !listedGroups.isEmpty }
+    private var card: MenuBarCard.Layout {
+        let exit = MenuBarExit.resolve(mode: controller.outboundMode, isOn: controller.isRoutingOn, isLive: groupSource == .live,
+                                       selectGroup: selectGroup)
+        return MenuBarCard.layout(exit: exit, mode: controller.outboundMode, isOn: controller.isRoutingOn, listed: listedGroups,
+                                  selectGroup: selectGroup)
+    }
+
+    private func opensNodePage(_ name: String) -> Bool {
+        availableGroups.contains { $0.name == name && $0.kind.isManual }
+    }
+
+    private func openNodePage(_ name: String) {
+        guard opensNodePage(name) else { return }
+        nodePage = name
+    }
+
+    // MARK: Home
+
+    private var home: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            problemRows
+            modeRow
+            cardView
+            figures
+            footer
+        }
+    }
 
     // MARK: Header
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                // The switch beside it says on or off; a status dot would say it a second time.
-                Text("AppRoute")
-                    .font(.system(size: 14, weight: .semibold))
-                Spacer()
-                // The switch exists once the extension is usable; before that the problem row says what is needed.
-                if controller.isExtensionReady {
-                    Toggle("AppRoute 开关", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .disabled(!RoutingSwitch.isEnabled(needsNodes: controller.needsNodes, isOn: controller.isRoutingOn))
-                }
-            }
-            // The line keeps its height from the moment the core serves, so the panel does not jump when the first sample lands.
-            if pollsControllerWhenVisible {
-                MenuBarLiveRatesView(api: controller.controllerAPI, isActive: isVisible)
-            }
-            // Only when something other than a plain running state needs saying, as in the sidebar; 已停止 is said once, by the exit row.
-            if controller.isExtensionReady, controller.statusLines.title != RoutingStatus.runningTitle, !(exit != nil && controller.statusLines.title == RoutingStatus.stoppedTitle) {
-                Text(controller.statusLines.title).font(.caption).foregroundStyle(.secondary)
+    /// The status word beside the switch, only while AppRoute is not simply running (已停止, 正在启动…, 内核未运行…).
+    private var statusWord: String? {
+        guard controller.isExtensionReady, controller.statusLines.title != RoutingStatus.runningTitle else { return nil }
+        return controller.statusLines.title
+    }
+
+    @ViewBuilder private var header: some View {
+        HStack(spacing: 8) {
+            Text("AppRoute").font(.headline)
+                .accessibilityHidden(controller.isExtensionReady)
+            Spacer(minLength: 8)
+            if let statusWord {
+                Text(statusWord).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     .help(controller.statusLines.help ?? "")
+            }
+            // The switch exists once the extension is usable; before that the problem row says what is needed.
+            if controller.isExtensionReady {
+                Toggle("AppRoute", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.regular)
+                    .disabled(!RoutingSwitch.isEnabled(needsNodes: controller.needsNodes, isOn: controller.isRoutingOn))
+            }
+        }
+        .frame(minHeight: 26)
+        .padding(.leading, 6)
+        .padding(.trailing, 4)
+        // The core is preparing or down: what that means for the other apps, and 重试 where a failure can be retried.
+        if statusWord != nil, controller.statusLines.note != nil || controller.canRetryCore {
+            HStack(spacing: 8) {
                 if let note = controller.statusLines.note {
-                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 8)
                 if controller.canRetryCore {
                     Button("重试") { Task { await controller.retryCore() } }
                         .controlSize(.small)
-                        .padding(.top, 2)
                 }
             }
+            .frame(minHeight: 24)
+            .padding(.leading, 6)
+            .padding(.trailing, 4)
         }
-        .padding(.horizontal, Self.inset + 4)
-        .padding(.bottom, 8)
+    }
+
+    // MARK: Problems
+
+    /// The problems the owner can act on, one row each: the fact and its action. Past `maxProblemRows` the rest sit in one menu,
+    /// each entry performing its action. Then the Tailscale line and, on first use, 粘贴链接….
+    @ViewBuilder private var problemRows: some View {
+        let list = problems.problems
+        ForEach(list.prefix(Self.maxProblemRows)) { problemRow($0) }
+        if list.count > Self.maxProblemRows {
+            Menu {
+                ForEach(list.dropFirst(Self.maxProblemRows)) { problem in
+                    Button(problem.text) { problems.perform(problem.action ?? .openWindow) { showWindow(MainWindow.id) } }
+                }
+            } label: {
+                Text("另有 \(list.count - Self.maxProblemRows) 个问题")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            // The borderless menu already insets its label by about 4 pt; the rest brings it to the title's column.
+            .padding(.leading, 2)
+            .frame(minHeight: 30)
+        }
+        // Only while the switch is on and the node is not up; it leads to the Tailscale tab (登录 is there).
+        if let line = TailscaleText.menuBarLine(enabled: controller.tailscaleEnabled, status: controller.tailscale,
+                                                coreRunning: controller.isCoreServing) {
+            MenuBarItem(TailscaleText.menuBarItem(line)) {
+                SettingsNavigation.shared.tab = .tailscale
+                showSettings()
+            }
+            .padding(.top, 4)
+        }
+        // First use: the switch above is disabled until there is a node.
+        if controller.isExtensionReady, controller.needsNodes, !controller.isRoutingOn {
+            MenuBarItem("粘贴链接…") { showAddNodes() }
+                .padding(.top, 4)
+        }
+    }
+
+    private static let maxProblemRows = 3
+
+    private func problemRow(_ problem: Problem) -> some View {
+        HStack(spacing: 8) {
+            Text(problem.text)
+                .lineLimit(2)
+                .help(problem.help ?? "")
+            Spacer(minLength: 8)
+            actionButton(problem).controlSize(.small)
+        }
+        .frame(minHeight: 30)
+        .padding(.leading, 6)
+        .padding(.trailing, 4)
+        .padding(.top, 4)
+    }
+
+    private func actionButton(_ problem: Problem) -> some View {
+        let action = problem.action ?? .openWindow
+        return Button(action.title) { problems.perform(action) { showWindow(MainWindow.id) } }
     }
 
     // MARK: Mode
 
-    /// The outbound mode, only while routing is on (when it is off the panel keeps just the switch and the window rows).
     private var modeRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            CalmSegmentedPill(
-                items: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
+            NeutralSegmentedControl(
+                segments: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
                 selection: Binding(get: { controller.outboundMode }, set: { setMode($0) }),
-                fillsWidth: true
+                accessibilityLabel: "出站模式",
+                // The panel uses the window's sizes (13 / 12 / 11 pt), no half sizes.
+                fontSize: 12
             )
-            .disabled(!controller.canEditPolicies)
+            .disabled(!controller.isRoutingOn || !controller.isExtensionReady || !controller.canEditPolicies || !controller.isCoreServing)
             .help(OutboundMode.controlHelp)
-            .accessibilityLabel("出站模式")
             if let modeError {
                 Text(modeError).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true).help(modeError)
+                    .padding(.horizontal, 6)
             }
         }
-        .padding(.horizontal, Self.inset)
-        .padding(.bottom, 10)
+        .padding(.top, 8)
     }
 
     private func setMode(_ mode: OutboundMode) {
@@ -183,7 +294,176 @@ struct MenuBarPanel: View {
         Task { modeError = await controller.setOutboundMode(mode) }
     }
 
-    /// 添加节点…: the main window on 全部节点 with the add sheet.
+    // MARK: Exit and groups
+
+    @ViewBuilder private var cardView: some View {
+        let layout = card
+        let rows = layout.rows.compactMap { name in listedGroups.first { $0.name == name } }
+        if layout.exit != nil || !rows.isEmpty {
+            VStack(spacing: 0) {
+                if let exit = layout.exit {
+                    exitBlock(exit, opens: layout.exitGroup)
+                }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, group in
+                    if index > 0 || layout.exit != nil { CardDivider() }
+                    groupRow(group)
+                }
+            }
+            .padding(3)
+            .background(NodeTileSelection.compactFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.top, 8)
+        }
+        if let error = nodes.actionError {
+            Text(error).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+        }
+    }
+
+    /// Where traffic leaves now: the node 节点选择 uses, large, with its delay while AppRoute runs. Opens 节点选择's node page.
+    @ViewBuilder private func exitBlock(_ exit: MenuBarExit, opens group: String?) -> some View {
+        let content = VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                Text(CoreDefaults.selectGroup)
+                if group != nil {
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(exitTitle(exit))
+                    .font(.system(size: 17, weight: .semibold))
+                    // Grey while it carries no traffic (off, starting, the core down): the header's status word says why.
+                    .foregroundStyle(exitCarriesTraffic ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if let delay = exitDelay(exit) {
+                    DelayText(state: delay).font(.system(size: 13))
+                }
+            }
+            .frame(minHeight: 24)
+        }
+        .padding(EdgeInsets(top: 7, leading: 9, bottom: 8, trailing: 9))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if let group {
+            Button { openNodePage(group) } label: { content }
+                .buttonStyle(PanelRowStyle(radius: 11))
+                .help(selectGroup?.currentText ?? "")
+                .accessibilityLabel(CoreDefaults.selectGroup)
+                .accessibilityValue(exitAccessibilityValue(exit))
+                .accessibilityHint("选择节点")
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(CoreDefaults.selectGroup)
+                .accessibilityValue(exitAccessibilityValue(exit))
+        }
+    }
+
+    private func exitTitle(_ exit: MenuBarExit) -> String {
+        switch exit {
+        case .direct: return "直连"
+        // The same flag as the node tiles and the overview; a name that carries one is shown as it is.
+        case .node(let name): return NodeFlag.prefixed(name)
+        }
+    }
+
+    private var exitCarriesTraffic: Bool { controller.isRoutingOn && groupSource == .live }
+
+    /// The exit's delay, only while the core serves (a remembered one would be old) and only when there is one.
+    private func exitDelay(_ exit: MenuBarExit) -> DelayState? {
+        guard exitCarriesTraffic, case .node = exit, let delay = selectGroup?.currentDelay, delay != .unknown else { return nil }
+        return delay
+    }
+
+    /// The chain (`自动选择 → 香港 Reality`), so VoiceOver also says what the large name goes through.
+    private func exitAccessibilityValue(_ exit: MenuBarExit) -> String {
+        var parts = [selectGroup.map(\.currentText) ?? exitTitle(exit)]
+        if let text = exitDelay(exit)?.text { parts.append(text) }
+        return parts.joined(separator: "，")
+    }
+
+    /// A group: its name, and trailing the member it uses with `超时` when that member is down. A select group opens its node page;
+    /// an automatic one (chosen in Settings) is information only.
+    @ViewBuilder private func groupRow(_ group: GroupSnapshot) -> some View {
+        let member = MenuBarMemberText.of(group)
+        let failure = groupSource == .live ? group.listFailure : nil
+        let content = HStack(spacing: 6) {
+            Text(group.name).lineLimit(1).layoutPriority(1)
+            Spacer(minLength: 8)
+            if let member {
+                Text(member.isNode ? NodeFlag.prefixed(member.text) : member.text)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(member.help)
+            }
+            if let failure { DelayText(state: failure) }
+            // An automatic group does not open, but keeps the chevron's width so the values line up.
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .opacity(group.kind.isManual ? 1 : 0)
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 8)
+        .frame(minHeight: 30)
+        let value = [member?.text, failure?.text].compactMap { $0 }.joined(separator: "，")
+        if group.kind.isManual {
+            Button { openNodePage(group.name) } label: { content }
+                .buttonStyle(PanelRowStyle(radius: 9))
+                .accessibilityLabel(group.name)
+                .accessibilityValue(value)
+                .accessibilityHint("选择节点")
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(group.name)
+                .accessibilityValue(value)
+        }
+    }
+
+    // MARK: Rate and today
+
+    /// Only while AppRoute runs and its core serves: the rate the panel samples while open, and today's proxied bytes when known.
+    @ViewBuilder private var figures: some View {
+        if controller.isRoutingOn, controller.isConnected, controller.isCoreServing {
+            HStack(spacing: 6) {
+                MenuBarRatesTile(api: controller.controllerAPI, isActive: isVisible)
+                if let today = controller.todayTrafficShown {
+                    MenuBarFigureTile(label: "今日代理") {
+                        let figure = MenuBarFigure.split(ByteText.format(today.proxy))
+                        MenuBarFigureText(number: figure.number, unit: figure.unit, size: 15)
+                    }
+                    .frame(width: Self.todayTileWidth)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("今日代理")
+                    .accessibilityValue(ByteText.format(today.proxy))
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 6)
+        }
+    }
+
+    /// The rate tile takes the rest of the row: about 1.3 : 1, so a wide rate still fits on one line.
+    private static let todayTileWidth: CGFloat = 132
+
+    // MARK: Footer
+
+    private var footer: some View {
+        VStack(spacing: 0) {
+            CardDivider(inset: 0).padding(.horizontal, 2)
+            MenuBarItem("打开 AppRoute") { showWindow(MainWindow.id) }
+                .padding(.top, 5)
+            MenuBarItem("设置…", shortcut: ",", action: showSettings)
+            MenuBarItem("退出 AppRoute", shortcut: "Q", action: quit)
+        }
+        .padding(.top, 8)
+    }
+
+    // MARK: Actions
+
+    /// 粘贴链接…: the main window on 全部节点 with the add sheet.
     private func showAddNodes() {
         AddNodesLauncher.shared.isRequested = true
         showWindow(MainWindow.id)
@@ -199,174 +479,116 @@ struct MenuBarPanel: View {
         openSettings()
     }
 
-    // MARK: Problem
+    private func quit() { NSApp.terminate(nil) }
 
-    /// The problems the owner can act on, one row each: the fact and its action. Past `maxProblemRows` the rest sit in one menu,
-    /// each entry performing its action.
-    @ViewBuilder private var problemRows: some View {
-        let list = problems.problems
-        ForEach(list.prefix(Self.maxProblemRows)) { problemRow($0) }
-        if list.count > Self.maxProblemRows {
-            Menu {
-                ForEach(list.dropFirst(Self.maxProblemRows)) { problem in
-                    Button(problem.text) { problems.perform(problem.action ?? .openWindow) { showWindow(MainWindow.id) } }
-                }
-            } label: {
-                Text("另有 \(list.count - Self.maxProblemRows) 个问题")
-            }
-            .menuStyle(.borderlessButton)
-            // The borderless menu already insets its label by about 4 pt; the rest brings it to the rows' column.
-            .padding(.leading, 2)
-            .padding(.vertical, 4)
+    /// ⌘Q, ⌘, and Esc while the panel is the key window (`PanelKeyMonitor`).
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let composing = (event.window?.firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
+        let action = MenuBarKey.action(characters: event.charactersIgnoringModifiers, command: flags.contains(.command),
+                                       otherModifiers: !flags.isDisjoint(with: [.shift, .option, .control]),
+                                       isEscape: event.keyCode == 53, onNodePage: pageGroup != nil,
+                                       hasMarkedText: composing, searchHasText: !pageSearch.isEmpty)
+        switch action {
+        case .quit?: quit()
+        case .settings?: showSettings()
+        case .clearSearch?: pageSearch = ""
+        case .back?: nodePage = nil
+        case nil: return false
         }
-    }
-
-    private static let maxProblemRows = 3
-
-    private func problemRow(_ problem: Problem) -> some View {
-        HStack(spacing: 8) {
-            Text(problem.text)
-                .lineLimit(2)
-                .help(problem.help ?? "")
-            Spacer(minLength: 8)
-            actionButton(problem).controlSize(.small)
-        }
-        // The header's text column, so the facts line up with the title and the footer's items above and below.
-        .padding(.horizontal, Self.inset + 4)
-        .padding(.vertical, 4)
-    }
-
-    private func actionButton(_ problem: Problem) -> some View {
-        let action = problem.action ?? .openWindow
-        return Button(action.title) { problems.perform(action) { showWindow(MainWindow.id) } }
-    }
-
-    // MARK: Exit and groups
-
-    /// The 节点选择 group the exit row stands for: the exit is the node it uses, so the two are one row, which opens that group's
-    /// nodes. Not in 直连 mode (the exit is then not its node) and not when the owner hid the group from the panel.
-    private var mergedExitGroup: GroupSnapshot? {
-        guard exit != nil, !(controller.isRoutingOn && controller.outboundMode == .direct) else { return nil }
-        return listedGroups.first { $0.name == CoreDefaults.selectGroup && $0.kind.isManual }
-    }
-
-    /// One surface: the current exit (which is 节点选择 when that is listed), then the other groups the owner chose.
-    @ViewBuilder private var surfaceGroup: some View {
-        let merged = mergedExitGroup
-        let rest = listedGroups.filter { $0.name != merged?.name }
-        VStack(alignment: .leading, spacing: 0) {
-            if let exit {
-                if let merged {
-                    groupRow(merged, exit: exit)
-                } else {
-                    exitRow(exit)
-                }
-            }
-            ForEach(Array(rest.enumerated()), id: \.element.id) { index, group in
-                if exit != nil || index > 0 {
-                    CalmDivider(inset: 10)
-                        .padding(.vertical, 2)
-                }
-                groupRow(group, exit: nil)
-            }
-        }
-        .padding(5)
-        .surface()
-        .padding(.horizontal, Self.inset)
-        // Without the mode control the header sits right above.
-        .padding(.top, controller.isRoutingOn ? 0 : 4)
-        if let error = nodes.actionError {
-            Text(error).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
-        }
-    }
-
-    private func groupRow(_ group: GroupSnapshot, exit: MenuBarExit?) -> some View {
-        MenuBarGroupRow(group: group, groups: availableGroups, isLive: groupSource == .live, isExpanded: expanded == group.name,
-                        exit: exit.map { exit in AnyView(exitContent(exit)) }, exitLabel: exit.map(exitAccessibilityLabel)) {
-            withAnimation(.snappy(duration: 0.2)) { expanded = expanded == group.name ? nil : group.name }
-        }
-    }
-
-    /// Where traffic leaves now: the node 节点选择 uses and its delay, `已停止` while AppRoute is off. Not a button.
-    private func exitRow(_ exit: MenuBarExit) -> some View {
-        exitContent(exit)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 30)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(exitAccessibilityLabel(exit))
-    }
-
-    /// The exit's flag and name, and trailing its delay or `已停止`.
-    private func exitContent(_ exit: MenuBarExit) -> some View {
-        HStack(spacing: 8) {
-            switch exit {
-            case .direct:
-                Image(systemName: "globe").foregroundStyle(.secondary)
-                Text("直连").fontWeight(.medium)
-            case .node(let name):
-                // The same flag as the node tiles and the overview; a name that carries one is shown as it is.
-                if let flag = NodeFlag.emoji(for: name) { Text(flag) }
-                Text(name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            if !controller.isRoutingOn {
-                Text(RoutingStatus.stoppedTitle).foregroundStyle(.secondary)
-            } else if case .node = exit, groupSource == .live, let group = selectGroup {
-                DelayText(state: group.currentDelay).font(.callout)
-            }
-        }
-    }
-
-    private func exitAccessibilityLabel(_ exit: MenuBarExit) -> String {
-        var parts = ["当前出口"]
-        switch exit {
-        case .direct: parts.append("直连")
-        case .node(let name): parts.append(name)
-        }
-        if !controller.isRoutingOn {
-            parts.append(RoutingStatus.stoppedTitle)
-        } else if case .node = exit, groupSource == .live, let text = selectGroup?.currentDelay.text {
-            parts.append(text)
-        }
-        return parts.joined(separator: "，")
-    }
-
-    // MARK: Footer
-
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            MenuBarItem("打开 AppRoute") { showWindow(MainWindow.id) }
-            MenuBarItem("设置…", shortcut: "⌘,") { showSettings() }
-            // Quitting the app leaves the extension running; the switch is what stops it.
-            MenuBarItem("退出 AppRoute", shortcut: "⌘Q") { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
-        }
-        .padding(.horizontal, Self.inset)
+        return true
     }
 }
 
-/// Isolated subview owning the 1 s rate poll so ticking rates do not redraw the panel's group rows or expanded node tiles.
-private struct MenuBarLiveRatesView: View {
+/// A hairline between the card's rows, inset to their text.
+private struct CardDivider: View {
+    var inset: CGFloat = 9
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Rectangle()
+            .fill(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.1))
+            .frame(height: 0.5)
+            .padding(.horizontal, inset)
+            .accessibilityHidden(true)
+    }
+}
+
+/// One of the two tiles under the card: a small label over one value.
+private struct MenuBarFigureTile<Value: View>: View {
+    let label: String
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            value
+        }
+        // Inset like the card's rows (3 + 9), so the text inside every surface starts on one line.
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(NodeTileSelection.compactFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// A figure: the number large, its unit small and grey beside it.
+private struct MenuBarFigureText: View {
+    let number: String
+    let unit: String
+    var prefix = ""
+    let size: CGFloat
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(prefix + number).font(.system(size: size, weight: .semibold))
+            Text(unit).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+/// Isolated subview owning the 1 s rate poll so ticking rates do not redraw the panel's group rows or the node page.
+private struct MenuBarRatesTile: View {
     let api: any ControllerAPI
     let isActive: Bool
 
     @State private var liveRates: (down: Double, up: Double)?
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text("↓ \(RateText.format(liveRates?.down ?? 0))")
-            Text("↑ \(RateText.format(liveRates?.up ?? 0))")
+        let down = MenuBarFigure.split(RateText.format(liveRates?.down ?? 0))
+        let up = "↑ " + RateText.format(liveRates?.up ?? 0)
+        MenuBarFigureTile(label: "速率") {
+            // Down large and up small on one line; a wide pair takes a smaller size, then two lines, and is never cut.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    MenuBarFigureText(number: down.number, unit: down.unit, prefix: "↓ ", size: 15)
+                    upText(up)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    MenuBarFigureText(number: down.number, unit: down.unit, prefix: "↓ ", size: 13)
+                    upText(up)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    MenuBarFigureText(number: down.number, unit: down.unit, prefix: "↓ ", size: 15)
+                    upText(up)
+                }
+            }
+            .opacity(liveRates == nil ? 0 : 1)
         }
-        .font(.system(size: 11.5))
-        .foregroundStyle(.secondary)
-        .monospacedDigit()
-        .opacity(liveRates == nil ? 0 : 1)
-        .accessibilityElement(children: .combine)
-        .accessibilityHidden(liveRates == nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("速率")
+        .accessibilityValue(liveRates == nil ? "" : "下行 \(RateText.format(liveRates?.down ?? 0))，上行 \(RateText.format(liveRates?.up ?? 0))")
         .task(id: isActive) {
             guard isActive else { liveRates = nil; return }
             await sampleRates()
         }
+    }
+
+    private func upText(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
     }
 
     /// The core's rates while the panel is open, through the same tracker as 概览 (baseline, closed connections, a pause).
@@ -385,131 +607,9 @@ private struct MenuBarLiveRatesView: View {
     }
 }
 
-/// One group: `组名   当前节点  ›`; a selector opens in place into its members. An automatic group (url-test, fallback) chooses
-/// by itself, so it shows the node it uses and does not open. While AppRoute is off the choice is the next start's (UX10).
-private struct MenuBarGroupRow: View {
-    @EnvironmentObject private var controller: ProxyController
-    @EnvironmentObject private var nodes: NodeStore
-    let group: GroupSnapshot
-    /// Every group the panel knows, to say what a group member resolves to.
-    let groups: [GroupSnapshot]
-    let isLive: Bool
-    let isExpanded: Bool
-    /// The exit row's content when this row is also the exit: it replaces the group's name and node.
-    var exit: AnyView?
-    var exitLabel: String?
-    let toggle: () -> Void
-
-    private static let tilesMaxHeight: CGFloat = 232
-    @State private var tilesHeight: CGFloat = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if group.kind.isManual {
-                Button(action: toggle) { summary }
-                    .buttonStyle(MenuSurfaceRowStyle())
-                    .accessibilityLabel(exitLabel ?? group.name)
-                    .accessibilityValue(isExpanded ? "已展开" : "已折叠")
-            } else {
-                summary
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .accessibilityElement(children: .combine)
-            }
-            if isExpanded && group.kind.isManual { tiles }
-        }
-    }
-
-    /// The members as the node page's tiles in their compact size, two to a row: the specials first, then the nodes split by region
-    /// as on the page (NF1); past `tilesMaxHeight` they scroll, so a group with many nodes never pushes the footer off the screen.
-    /// Read-only (an automatic group) is not offered here: it does not open. Two to a row while the names fit a 140 pt tile, else one.
-    private var columnCount: Int { MenuBarTileLayout.columns(forNames: group.rows.filter { !$0.isGroup && ProxyTypeLabel.builtinName($0.name) == nil }.map(\.displayName)) }
-
-    private var tiles: some View {
-        let protocols = NodeProtocolIndex(manual: controller.nodeList, subscriptions: controller.subscriptionSections)
-        let context = NodeTileContext(group: group.name, isChoosable: true, isLive: isLive, isCompact: true)
-        let actions = NodeTileActions(choose: use, open: { _ in }, offersChain: { _ in false }, chain: { _ in })
-        let all = group.rows.map { NodeTile.make($0, groups: groups, protocols: protocols, showsDelay: isLive) }.map { tile -> NodeTile in
-            // Another group's choice of 节点选择 reads as what it does.
-            var tile = tile
-            if tile.id == CoreDefaults.selectGroup, group.name != CoreDefaults.selectGroup { tile.title = ServiceRouting.followLabel }
-            return tile
-        }
-        let two = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
-        let nodeColumns = Array(repeating: GridItem(.flexible(), spacing: 6), count: columnCount)
-        let sections = NodeTileSections.make(all: all, shown: all, bySource: false)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(sections) { section in
-                    if let title = section.title {
-                        Text(title).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 2).padding(.top, 8).padding(.bottom, 4)
-                    }
-                    // The specials are two across whatever the nodes' names need; the nodes follow in their own grid.
-                    let specials = section.tiles.filter { !$0.isNode }
-                    let nodes = section.tiles.filter(\.isNode)
-                    if !specials.isEmpty {
-                        LazyVGrid(columns: two, spacing: 6) {
-                            ForEach(specials) { NodeTileView(tile: $0, context: context, actions: actions).equatable() }
-                        }
-                    }
-                    if !nodes.isEmpty {
-                        LazyVGrid(columns: nodeColumns, spacing: 6) {
-                            ForEach(nodes) { NodeTileView(tile: $0, context: context, actions: actions).equatable() }
-                        }
-                        .padding(.top, specials.isEmpty ? 0 : 6)
-                    }
-                }
-            }
-            .padding(.top, 4)
-            .padding(.bottom, 6)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tilesHeight = $0 }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(tilesHeight, Self.tilesMaxHeight))
-        // Past the cap the last row fades out instead of being cut against the next row's divider: it reads as "scroll for more".
-        .mask {
-            if tilesHeight > Self.tilesMaxHeight {
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
-                }
-            } else {
-                Color.black
-            }
-        }
-    }
-
-    private func use(_ name: String) {
-        chooseMember(name, in: group.name, isLive: isLive, nodes: nodes, controller: controller)
-    }
-
-    private var summary: some View {
-        HStack(spacing: 8) {
-            if let exit {
-                exit.help(group.name)
-            } else {
-                Text(group.name).lineLimit(1)
-                Spacer(minLength: 8)
-                // The node that carries traffic, cut in the middle so its end stays readable; the chain is in the tooltip.
-                if !group.currentIsUnknown, let text = group.listText {
-                    Text(text).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(group.currentText)
-                    if isLive, let failure = group.listFailure { DelayText(state: failure).font(.callout) }
-                }
-            }
-            // An automatic group does not open, but keeps the chevron's width so the values line up.
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                .opacity(group.kind.isManual ? 1 : 0)
-                .accessibilityHidden(true)
-        }
-        .contentShape(Rectangle())
-    }
-}
-
-/// A plain menu-like row: text on the left, an optional shortcut hint on the right, a quiet fill on hover.
-private struct MenuBarItem: View {
+/// A full-width item that looks and behaves like a menu item: the accent fill with a white label under the pointer, the
+/// shortcut right-aligned in grey.
+struct MenuBarItem: View {
     let title: String
     var shortcut: String?
     let action: () -> Void
@@ -522,14 +622,34 @@ private struct MenuBarItem: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text(title)
-                Spacer()
-                if let shortcut { Text(shortcut).menuSecondary() }
-            }
-            .contentShape(Rectangle())
+            MenuBarItemLabel(title: title, shortcut: shortcut)
         }
         .buttonStyle(MenuRowStyle())
+    }
+}
+
+private struct MenuBarItemLabel: View {
+    let title: String
+    let shortcut: String?
+    @Environment(\.menuRowHighlighted) private var highlighted
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Spacer(minLength: 8)
+            if let shortcut {
+                // As a menu draws it: ⌘ in one column, the key left-aligned in a fixed column after it.
+                HStack(spacing: 1) {
+                    Text("⌘")
+                    Text(shortcut).frame(width: 11, alignment: .leading)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(highlighted ? Color.white.opacity(0.8) : Color.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Command \(shortcut)")
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -548,31 +668,36 @@ private struct MenuRowStyle: ButtonStyle {
             configuration.label
                 .environment(\.menuRowHighlighted, highlighted)
                 .foregroundStyle(highlighted ? Color.white : Color.primary)
+                // 12 + 6: the same left edge as the title and the problem rows.
                 .padding(.horizontal, 6)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.accentColor).opacity(highlighted ? 1 : 0))
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor).opacity(highlighted ? 1 : 0))
+                .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .onHover { hovering = $0 }
         }
     }
 }
 
-/// Rows on the panel's surface: a quiet grey fill on hover (the accent fill is the footer items').
-private struct MenuSurfaceRowStyle: ButtonStyle {
+/// The card's rows and the exit block: a quiet grey fill under the pointer (the accent fill is the footer items').
+private struct PanelRowStyle: ButtonStyle {
+    var radius: CGFloat
+
     func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration)
+        Row(configuration: configuration, radius: radius)
     }
 
     private struct Row: View {
         let configuration: ButtonStyleConfiguration
+        let radius: CGFloat
         @State private var hovering = false
 
         var body: some View {
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             configuration.label
-                .padding(.horizontal, 8)
-                .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.06)).opacity(hovering || configuration.isPressed ? 1 : 0))
+                .contentShape(shape)
+                .contentShape(.focusEffect, shape)
+                .background(shape.fill(Color.primary.opacity(configuration.isPressed ? 0.1 : 0.065)).opacity(hovering || configuration.isPressed ? 1 : 0))
                 .onHover { hovering = $0 }
         }
     }
@@ -583,16 +708,43 @@ extension EnvironmentValues {
     @Entry var menuRowHighlighted = false
 }
 
-private extension View {
-    /// Secondary label colour that stays readable on the accent selection fill.
-    func menuSecondary() -> some View { modifier(MenuSecondary()) }
-}
+/// The keys the panel answers itself (`MenuBarKey`), seen before the menu bar and the focused control. Only events of the window
+/// this view is in, and only while that window is key: every other window keeps its own shortcuts.
+private struct PanelKeyMonitor: NSViewRepresentable {
+    let handle: (NSEvent) -> Bool
 
-private struct MenuSecondary: ViewModifier {
-    @Environment(\.menuRowHighlighted) private var highlighted
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.handle = handle
+        return view
+    }
 
-    func body(content: Content) -> some View {
-        content.foregroundStyle(highlighted ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.secondary))
+    func updateNSView(_ nsView: MonitorView, context: Context) { nsView.handle = handle }
+
+    final class MonitorView: NSView {
+        var handle: ((NSEvent) -> Bool)?
+        nonisolated(unsafe) private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                // Local monitors run on the main thread.
+                nonisolated(unsafe) let event = event
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let window = self.window, event.window === window, window.isKeyWindow,
+                          let handle = self.handle else { return false }
+                    return handle(event)
+                }
+                return handled ? nil : event
+            }
+        }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
     }
 }
 
@@ -600,7 +752,9 @@ private struct MenuSecondary: ViewModifier {
 /// in an ordinary window that can be captured by window id.
 @MainActor
 func openMenuBarPanelForReview(controller: ProxyController, nodes: NodeStore, settings: MenuBarSettings, problems: ProblemCenter) async {
-    guard LaunchOptions.show == "menubar" else { return }
+    // Fixture only: the groups below go through `MenuBarSettings`, which writes the real defaults outside a fixture.
+    guard LaunchOptions.isFixture, LaunchOptions.show == "menubar" else { return }
+    if let names = LaunchOptions.menuBarGroups { settings.replace(chosen: names) }
     try? await Task.sleep(for: .milliseconds(800))
     let panel = MenuBarPanel()
         .background(Color(nsColor: .windowBackgroundColor))

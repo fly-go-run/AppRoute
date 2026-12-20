@@ -528,6 +528,16 @@ final class OverviewTests: XCTestCase {
         XCTAssertNil(card?.delay)
     }
 
+    func testOnButTheCoreNotServingShowsTheRememberedChoiceWithoutDelay() {
+        // Starting, reconnecting or crashed: what the core listed last is stale.
+        let stale = [group(CoreDefaults.selectGroup, current: "香港 Reality", node: "香港 Reality", delay: .milliseconds(86))]
+        let remembered = [group(CoreDefaults.selectGroup, current: "日本 Reality", node: "日本 Reality")]
+        let card = ExitCardContent.make(isRunning: true, isServing: false, mode: .rule, live: stale, remembered: remembered)
+        XCTAssertEqual(card?.name, "日本 Reality")
+        XCTAssertNil(card?.delay)
+        XCTAssertEqual(card?.isStopped, false, "AppRoute is on: not grey")
+    }
+
     // MARK: flags
 
     func testFlagsComeFromRegionWordsAndNeverDuplicateOne() {

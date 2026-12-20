@@ -7,6 +7,22 @@ final class NodeLinkFormTests: XCTestCase {
     private let key = "fKPnbtIiqMqqs2UQ0BZqAzP6mKSvG3ZZ2s1iMWwLDgM"
     private let pin = "b0c1d2e3f405162738495a6b7c8d9eaf00112233445566778899aabbccddeeff"
 
+    func testQueryPlusAndTransportSpecificParameters() throws {
+        let old = "hy2://pw@a.example:443?obfs=salamander&obfs-password=ab+cd&mport=443-445#s"
+        var hy = try XCTUnwrap(NodeLinkForm.parse(old))
+        XCTAssertEqual(hy.obfsPassword, "ab+cd")
+        hy.obfsPassword += "x"
+        hy.port = "555"
+        let edited = NodeLinkForm.link(from: hy, keeping: old)
+        XCTAssertFalse(edited.contains("mport="))
+        XCTAssertEqual(NodeLinkForm.parse(edited)?.obfsPassword, "ab+cdx")
+        let ws = "vless://\(uuid)@a.example:443?security=tls&type=ws&ed=256&eh=header#s"
+        var v = try XCTUnwrap(NodeLinkForm.parse(ws))
+        v.transport = .tcp
+        XCTAssertFalse(NodeLinkForm.link(from: v, keeping: ws).contains("ed="))
+        XCTAssertFalse(NodeLinkForm.link(from: v, keeping: ws).contains("eh="))
+    }
+
     /// Pairs of a link's query, order-insensitive.
     private func query(_ link: String) -> [String] {
         guard let mark = link.firstIndex(of: "?") else { return [] }
@@ -203,6 +219,17 @@ final class NodeLinkFormTests: XCTestCase {
         XCTAssertFalse(pairs.contains { $0.hasPrefix("pbk=") || $0.hasPrefix("sid=") })
         XCTAssertTrue(pairs.contains("pcs=abc%2Bdef"), "an unknown parameter outlives the switch")
         XCTAssertEqual(try parsed(edited).security, .tls)
+    }
+
+    func testHysteria2PinEditing() throws {
+        let old = "hy2://fixture@proxy.test:443?insecure=1&hpkp=AA#test"
+        var draft = try parsed(old)
+        XCTAssertNotNil(NodeLinkForm.problems(in: draft)[.certificatePin])
+        draft.certificatePin = String(repeating: "ab", count: 32)
+        draft.skipsCertificateCheck = false
+        let updated = NodeLinkForm.link(from: draft, keeping: old)
+        XCTAssertEqual(query(updated), ["pinSHA256=" + draft.certificatePin])
+        XCTAssertEqual(try parsed(updated).certificatePin, draft.certificatePin)
     }
 
     func testHysteria2KeepsItsPortSpecAndUnknownParameters() throws {
@@ -413,8 +440,9 @@ final class NodeLinkFormTests: XCTestCase {
         draft.transport = .tcp
         edited = NodeLinkForm.link(from: draft, keeping: storedVMess)
         XCTAssertEqual(edited, storedVMess.replacingOccurrences(of: "type=ws", with: "type=tcp")
-            .replacingOccurrences(of: "&path=%2Fws&host=cdn.example.com", with: ""), "the WebSocket path and host go with it")
-        for kept in ["alpn=h2%2Chttp%2F1.1", "packetEncoding=none", "aid=0", "pcs=abc%2Bdef", "ed=2048"] {
+            .replacingOccurrences(of: "&path=%2Fws&host=cdn.example.com", with: "")
+            .replacingOccurrences(of: "&ed=2048", with: ""), "remove WebSocket path, host and early data together")
+        for kept in ["alpn=h2%2Chttp%2F1.1", "packetEncoding=none", "aid=0", "pcs=abc%2Bdef"] {
             XCTAssertTrue(query(edited).contains(kept), kept)
         }
 

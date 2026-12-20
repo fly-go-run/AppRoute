@@ -1,0 +1,15 @@
+{
+  "note": [
+    "PL1 class C switches per profile: src/platform/defaults.rs (Platform::for_target, Resilience) must match this table; tests/conformance.rs resilience_under_every_profile checks every column on every host.",
+    "plain_dns_resend_under_every_profile and direct_lookup_after_servfail_under_every_profile run a core with each profile's Platform (Core::start_for) on this host: one lost UDP question, one SERVFAIL.",
+    "direct_lookup_across_a_network_event_under_every_profile: a direct dial's lookup answered after a network event (Interrupted) asks again only with directRetry. resilience_fields_alone_switch_the_behaviour runs every profile with each field the other way round (PL1-P5, docs/specs/PL1-P5-resilience-defaults.md).",
+    "src/ unit tests check the mechanisms: dns.rs (retry_direct_lookup bounds, a resend on the same socket), tun.rs (the SYN hold under the Android Platform, none under macOS; syn_hold_follows_the_platform_field: every target's default, and iOS with the field set).",
+    "memorySampling is Platform::memory (src/platform/host.rs Memory, os_proc_available_memory on iOS): memory_source_under_every_profile checks every profile on every host."
+  ],
+  "profiles": {
+    "macos":    {"directRetry": false, "servfailTransient": false, "udpResendMs": null, "synHoldMs": null, "memorySampling": false},
+    "ios":      {"directRetry": true,  "servfailTransient": false, "udpResendMs": null, "synHoldMs": null, "memorySampling": true},
+    "android":  {"directRetry": true, "servfailTransient": true, "udpResendMs": 450, "synHoldMs": 300, "memorySampling": false},
+    "router":   {"directRetry": false, "servfailTransient": false, "udpResendMs": null, "synHoldMs": null, "memorySampling": false}
+  }
+}

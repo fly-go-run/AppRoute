@@ -392,6 +392,31 @@ final class NodeTilesTests: XCTestCase {
         XCTAssertTrue(hy.help.contains(hy.protocolLabel))
     }
 
+    func testTheLeadingSideSaysOneFactGatewaySourceSpeedThenProtocol() {
+        var tile = tiles([row("Sub 1")])[0]
+        tile.protocolLabel = "VLESS Reality"
+        tile.help = "Sub 1\nVLESS Reality"
+        XCTAssertEqual(tile.leadingFact, .label("VLESS Reality"))
+        tile.downloadSpeed = "12.4 MB/s"
+        XCTAssertEqual(tile.leadingFact, .speed("12.4 MB/s"), "a measured speed pushes the protocol out")
+        tile.line = "网关接管"
+        XCTAssertEqual(tile.leadingFact, .warning("网关接管"), "the gateway warning wins over both")
+        XCTAssertTrue(tile.help.contains("VLESS Reality"), "what gives way stays in the tooltip")
+        // Two tiles of the section share the title: the source says which one, ahead of a measurement.
+        tile.source = "极光云"
+        tile.showsSource = true
+        XCTAssertEqual(tile.leadingFact, .warning("网关接管"))
+        tile.line = nil
+        XCTAssertEqual(tile.leadingFact, .source("极光云"), "the source is not pushed out by a speed")
+        tile.showsSource = false
+        tile.line = nil
+        tile.downloadSpeed = nil
+        tile.protocolLabel = ""
+        XCTAssertNil(tile.leadingFact)
+        let all = tiles([row("自动选择", group: true), row("DIRECT")])
+        XCTAssertEqual(all.map(\.leadingFact), [nil, nil])
+    }
+
     func testGroupsAndBuiltinsHaveNoProtocolLine() {
         let all = tiles([row("自动选择", group: true), row("DIRECT")])
         XCTAssertEqual(all.map(\.bottomLeading), [nil, nil])

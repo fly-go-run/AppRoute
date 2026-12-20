@@ -1,0 +1,584 @@
+{
+  "note": "PL2-M1 selection cases (docs/specs/PL2-control-plane-in-core.md). Every case runs under every profile through approute_rust's one selections component; a profile differs only in its store (Android seals it with its key) and its platform defaults. A step: start (a new core on the same store: a restart) or apply (a live update), each with the subscriptions {id: [\"name:port\"]} (socks5 on 127.0.0.1); groups: the select groups, each [DIRECT, every node] with initial DIRECT (default [pick]); then select (ar_core_select), rest (PUT /proxies/{group}) or pending (restoreSelections); then the expected selected member per group, the saved choices, the chains as status reports them and the moves nodeRenames reports. A case's profile (an AppRoute profile with groups and chains) replaces the generated groups in every start and apply, unchanged: a host that never saved new names.",
+  "owners": {
+    "macos": "core",
+    "ios": "core",
+    "android": "core",
+    "router": "core"
+  },
+  "cases": [
+    {
+      "name": "stale-choice-kept-and-restored",
+      "note": "D2: a choice whose member is missing (its subscription offline at a cold start) stays saved while the group uses its default, and applies again once the member is back, live or after a restart.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ],
+            "b": [
+              "b1:9002"
+            ]
+          },
+          "select": {
+            "pick": "b1 · b"
+          },
+          "selected": {
+            "pick": "b1 · b"
+          },
+          "saved": {
+            "pick": "b1 · b"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "pick": "DIRECT"
+          },
+          "saved": {
+            "pick": "b1 · b"
+          }
+        },
+        {
+          "apply": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ],
+            "b": [
+              "b1:9002"
+            ]
+          },
+          "selected": {
+            "pick": "b1 · b"
+          },
+          "saved": {
+            "pick": "b1 · b"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ],
+            "b": [
+              "b1:9002"
+            ]
+          },
+          "selected": {
+            "pick": "b1 · b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cold-start-follows-a-rename",
+      "note": "A node renamed while the core was off (same source, protocol, server and port) keeps its choice at the next start, under its new name.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "select": {
+            "pick": "a1 · a"
+          },
+          "saved": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1-new:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "pick": "a1-new · a"
+          },
+          "saved": {
+            "pick": "a1-new · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1-new:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "pick": "a1-new · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cold-start-never-guesses",
+      "note": "Two candidates with the same endpoint, a candidate in another source, or a node that already shared the chosen node's endpoint: nothing is followed; the choice stays saved for its own node.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "select": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "x:9000",
+              "y:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "pick": "DIRECT"
+          },
+          "saved": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a2:9001"
+            ],
+            "b": [
+              "a1-new:9000"
+            ]
+          },
+          "selected": {
+            "pick": "DIRECT"
+          },
+          "saved": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "twin:9000"
+            ]
+          },
+          "select": {
+            "pick": "a1 · a"
+          },
+          "selected": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "twin:9000"
+            ]
+          },
+          "selected": {
+            "pick": "DIRECT"
+          },
+          "saved": {
+            "pick": "a1 · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "hot-apply-follows-a-rename",
+      "note": "A live update that renames the chosen node moves the choice and saves the new name; a restart keeps it.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "select": {
+            "pick": "a2 · a"
+          }
+        },
+        {
+          "apply": {
+            "a": [
+              "a1:9000",
+              "a2-renamed:9001"
+            ]
+          },
+          "selected": {
+            "pick": "a2-renamed · a"
+          },
+          "saved": {
+            "pick": "a2-renamed · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2-renamed:9001"
+            ]
+          },
+          "selected": {
+            "pick": "a2-renamed · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "renamed-while-offline",
+      "note": "The chosen node's subscription was offline at the start and comes back with the node renamed: the live update follows it by the saved endpoint, since the policy before had no trace of it.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ],
+            "b": [
+              "b1:9002"
+            ]
+          },
+          "select": {
+            "pick": "b1 · b"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "pick": "DIRECT"
+          }
+        },
+        {
+          "apply": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ],
+            "b": [
+              "b1-new:9002"
+            ]
+          },
+          "selected": {
+            "pick": "b1-new · b"
+          },
+          "saved": {
+            "pick": "b1-new · b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "controller-choice-is-saved",
+      "note": "A choice made through the REST controller (PUT /proxies/{group}) is saved like one through ar_core_select.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "rest": {
+            "pick": "a2 · a"
+          },
+          "selected": {
+            "pick": "a2 · a"
+          },
+          "saved": {
+            "pick": "a2 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "pick": "a2 · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host-choices-merge-at-start",
+      "note": "restoreSelections (macOS pendingSelections, the iOS App Group table, Android's older store) applies what it can and keeps the rest (D2); a missing group's choice applies once the group is there.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "select": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "pending": {
+            "pick": "a2 · a",
+            "later": "a1 · a"
+          },
+          "selected": {
+            "pick": "a2 · a"
+          },
+          "saved": {
+            "pick": "a2 · a",
+            "later": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "groups": [
+            "pick",
+            "later"
+          ],
+          "selected": {
+            "pick": "a2 · a",
+            "later": "a1 · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cold-start-follows-renames-in-groups-and-chains",
+      "note": "A node a group or chain of the profile names, renamed while the core was off, is followed before the groups and chains are built: the group keeps it as member and initial choice, the chain keeps its landing and entry, and nodeRenames reports the moves for the host to save.",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "mine",
+            "type": "select",
+            "members": [
+              "a1 · a",
+              "DIRECT"
+            ],
+            "initial": "a1 · a"
+          }
+        ],
+        "chains": [
+          {
+            "node": "a2 · a",
+            "via": "a1 · a"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "mine": "a1 · a"
+          },
+          "chains": [
+            {
+              "node": "a2 · a",
+              "via": "a1 · a"
+            }
+          ],
+          "moves": {}
+        },
+        {
+          "start": {
+            "a": [
+              "a1-new:9000",
+              "a2-new:9001"
+            ]
+          },
+          "selected": {
+            "mine": "a1-new · a"
+          },
+          "chains": [
+            {
+              "node": "a2-new · a",
+              "via": "a1-new · a"
+            }
+          ],
+          "moves": {
+            "a1 · a": "a1-new · a",
+            "a2 · a": "a2-new · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsaved-live-rename-followed-at-the-next-start",
+      "note": "A live update (a host's apply, or the core's own background refresh) renames a node the profile names and the host never saves the new name: every later start still follows it, by the endpoint remembered for the profile's name.",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "mine",
+            "type": "select",
+            "members": [
+              "a1 · a",
+              "DIRECT"
+            ],
+            "initial": "a1 · a"
+          }
+        ],
+        "chains": [
+          {
+            "node": "a2 · a",
+            "via": "a1 · a"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "mine": "a1 · a"
+          }
+        },
+        {
+          "apply": {
+            "a": [
+              "a1-new:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "mine": "a1-new · a"
+          },
+          "chains": [
+            {
+              "node": "a2 · a",
+              "via": "a1-new · a"
+            }
+          ],
+          "moves": {
+            "a1 · a": "a1-new · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1-new:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "mine": "a1-new · a"
+          },
+          "chains": [
+            {
+              "node": "a2 · a",
+              "via": "a1-new · a"
+            }
+          ],
+          "moves": {
+            "a1 · a": "a1-new · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1-new:9000",
+              "a2:9001"
+            ]
+          },
+          "selected": {
+            "mine": "a1-new · a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "missing-pending-choice-leaves-the-default",
+      "note": "D2: a host's choice made while the core was off whose member is missing replaces the saved one; the group uses its default meanwhile, not the older choice, and the new choice applies once its member is back.",
+      "steps": [
+        {
+          "start": {
+            "a": [
+              "a1:9000"
+            ],
+            "b": [
+              "b1:9002"
+            ]
+          },
+          "select": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "start": {
+            "a": [
+              "a1:9000"
+            ]
+          },
+          "selected": {
+            "pick": "a1 · a"
+          }
+        },
+        {
+          "pending": {
+            "pick": "b1 · b"
+          },
+          "selected": {
+            "pick": "DIRECT"
+          },
+          "saved": {
+            "pick": "b1 · b"
+          }
+        },
+        {
+          "apply": {
+            "a": [
+              "a1:9000"
+            ],
+            "b": [
+              "b1:9002"
+            ]
+          },
+          "selected": {
+            "pick": "b1 · b"
+          }
+        }
+      ]
+    }
+  ]
+}

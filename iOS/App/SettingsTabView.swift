@@ -37,6 +37,12 @@ struct SettingsTabView: View {
 
                 Section {
                     NavigationLink {
+                        IOSModulesView(manager: manager)
+                    } label: {
+                        LabeledContent("自定义模块", value: String(manager.state.modules.filter(\.enabled).count))
+                    }
+
+                    NavigationLink {
                         RuleSetsSettingsView(manager: manager)
                     } label: {
                         LabeledContent("规则集") {
@@ -70,6 +76,7 @@ struct SettingsTabView: View {
                     }
                 }
             }
+            .iosTabContentTop()
             .navigationTitle("设置")
         }
     }
@@ -104,11 +111,23 @@ struct TailscaleSettingsView: View {
                         set: { manager.tailscaleOnly = $0 }
                     ))
                 }
+            } footer: {
+                if manager.isRunning || manager.isTransitioning {
+                    Text("请先断开 AppRoute，再修改设备名或连接模式。")
+                } else if manager.tailscaleEnabled {
+                    Text("回到概览连接 AppRoute，再到这里登录。仅 Tailscale 模式下不加载代理节点和订阅，其他流量直连，严格目的地仍受限制。")
+                }
             }
+            .disabled(manager.isRunning || manager.isTransitioning)
 
             if manager.tailscaleEnabled && manager.isRunning, let ts = manager.tailscaleStatus {
                 Section {
                     LabeledContent("状态", value: IOSDisplay.tailscale(ts.state))
+                    if ts.problem == "tailnet-lock" {
+                        Text("Tailnet Lock 验证未通过。请让管理员确认设备签名后重新连接。").foregroundStyle(.secondary)
+                    } else if ts.problem != nil {
+                        Text("Tailscale 启动失败，请断开 AppRoute 后重新连接。").foregroundStyle(.secondary)
+                    }
                     if let tailnet = ts.tailnet, !tailnet.isEmpty {
                         LabeledContent("Tailnet", value: tailnet)
                     }
@@ -123,7 +142,7 @@ struct TailscaleSettingsView: View {
                     }
                 }
 
-                if ts.state == .needsLogin || ts.state == .expired {
+                if ts.state == .needsLogin || ts.state == .expired || (ts.state == .stopped && ts.problem == nil) {
                     Section {
                         Button {
                             Task {
@@ -506,6 +525,7 @@ private struct CustomRulesEditorView: View {
 private struct CloudSyncSettingsView: View {
     @Bindable var manager: IOSProxyManager
     @State private var confirmPull = false
+    @State private var confirmPush = false
 
     var body: some View {
         List {
@@ -515,17 +535,17 @@ private struct CloudSyncSettingsView: View {
                     set: {
                         manager.state.iCloudAutoSync = $0
                         manager.persistState()
-                        manager.refreshCloudAvailabilityText()
+                        manager.scheduleCloudSync()
                     }
                 ))
                 LabeledContent("状态", value: manager.iCloudStatusText)
             } footer: {
-                Text("节点、订阅、规则和严格目的地端到端加密同步。")
+                Text("首次同步请在来源设备上传，另一台设备下载。应用在前台时自动同步节点、订阅、规则和出站模式。严格目的地仅在 iPhone 生效。")
             }
 
             Section {
                 Button("立即上传") {
-                    Task { await manager.pushToCloud() }
+                    confirmPush = true
                 }
                 .disabled(manager.isSyncingCloud)
 
@@ -540,9 +560,12 @@ private struct CloudSyncSettingsView: View {
         .onAppear {
             manager.refreshCloudAvailabilityText()
         }
+        .confirmationDialog("覆盖云端配置", isPresented: $confirmPush, titleVisibility: .visible) {
+            Button("立即上传", role: .destructive) { Task { await manager.syncCloud(.upload) } }
+        }
         .confirmationDialog("从 iCloud 下载配置", isPresented: $confirmPull, titleVisibility: .visible) {
             Button("覆盖本机配置", role: .destructive) {
-                Task { await manager.pullFromCloud() }
+                Task { await manager.syncCloud(.download) }
             }
         } message: {
             Text("将用云端配置替换本机的节点、订阅、规则和严格目的地（保留本机 Tailscale 身份）。")
@@ -559,6 +582,19 @@ private struct MobileTelemetryView: View {
         List {
             if manager.isRunning, let rt = manager.runtimeSnapshot {
                 Section("内存") {
+                    #if APPROUTE_RUST_CORE
+                    value("隧道内存", IOSByteFormat.megabytes(rt.physFootprintBytes))
+                    value("进程峰值", IOSByteFormat.megabytes(rt.peakFootprintBytes))
+                    value("常驻内存", IOSByteFormat.megabytes(rt.residentBytes))
+                    if let available = rt.capacityDrops?["availableBytes"] {
+                        value("可用余量", IOSByteFormat.megabytes(available))
+                        let level = rt.capacityDrops?["tunPressure"] ?? 0
+                        value("内存压力", level == 2 ? "高" : level == 1 ? "偏高" : "正常")
+                    }
+                    Button("清理内核缓存") {
+                        Task { await manager.triggerFreeOSMemory() }
+                    }
+                    #else
                     LabeledContent("隧道内存") {
                         Text("\(IOSByteFormat.megabytes(rt.physFootprintBytes)) / 50 MiB")
                             .monospacedDigit()
@@ -572,21 +608,57 @@ private struct MobileTelemetryView: View {
                     Button("释放空闲内存") {
                         Task { await manager.triggerFreeOSMemory() }
                     }
+                    #endif
                 }
 
                 Section("流量") {
+                    #if !APPROUTE_RUST_CORE
                     value("网卡", rt.defaultIface ?? "—")
+                    #endif
                     value("TCP 连接", "\(rt.activeTCP)")
                     value("UDP 连接", "\(rt.activeUDP)")
                     value("入站包", "\(rt.packetsIn)")
                     value("出站包", "\(rt.packetsOut)")
                     value("DNS 查询", "\(rt.dnsQueries)")
                 }
+                if let drops = rt.capacityDrops {
+                    if drops["tunTcpCurrent"] != nil {
+                        Section("隧道会话") {
+                            value("TCP 占用 / 峰值", "\(drops["tunTcpCurrent", default: 0]) / \(drops["tunTcpPeak", default: 0])")
+                            value("其中 TCP 握手中", String(drops["tunTcpHalfOpen", default: 0]))
+                            value("UDP 占用 / 峰值", "\(drops["tunUdpCurrent", default: 0]) / \(drops["tunUdpPeak", default: 0])")
+                            value("UDP 目标端口", String(drops["tunUdpPorts", default: 0]))
+                            value("DNS 处理中", String(drops["tunDnsCurrent", default: 0]))
+                            value("满载回收 TCP / UDP", "\(drops["tunTcpEvicted", default: 0]) / \(drops["tunUdpEvicted", default: 0])")
+                            value("入站 / 出站队列满", "\(drops["tunInputFull", default: 0]) / \(drops["tunOutputFull", default: 0])")
+                            value("UDP 拒绝或转发失败", String(drops["tunUdpFailed", default: 0]))
+                        }
+                    }
+                    Section {
+                        value("DNS 查询", String(drops["tunDnsBusy", default: 0]))
+                        if drops["tunUdpFlowFull"] != nil {
+                            value("UDP 端口 / 会话 / 上游", "\(drops["tunUdpPortFull", default: 0]) / \(drops["tunUdpFlowFull", default: 0]) / \(drops["tunUdpRouteFull", default: 0])")
+                            value("UDP 发送 / 回包队列", "\(drops["tunUdpSendFull", default: 0]) / \(drops["tunUdpReplyFull", default: 0])")
+                            if let inputLost = drops["tunInputDropped"], let outputLost = drops["tunOutputDropped"] {
+                                value("隧道入站 / 出站丢包", "\(inputLost) / \(outputLost)")
+                            }
+                        } else {
+                            value("UDP 数据包", String(drops["tunUdpFull", default: 0]))
+                        }
+                        value("TCP 连接请求", String(drops["tunTcpFull", default: 0]))
+                    } header: {
+                        Text("隧道丢弃统计")
+                    } footer: {
+                        Text("队列满时会等待或重试。丢弃统计包含未能送达的请求和数据包，重传可能重复计数。重连后清零。")
+                    }
+                }
             }
 
             Section {
+                #if !APPROUTE_RUST_CORE
                 tuningStepper("Go 内存上限", value: \.memLimitMiB, range: IOSMobileTuningBounds.memLimitRange, step: 2) { "\($0) MiB" }
                 tuningStepper("GOGC", value: \.gogc, range: IOSMobileTuningBounds.gogcRange, step: 5) { "\($0)%" }
+                #endif
                 tuningStepper("TCP 保活", value: \.keepAliveIdleSec, range: IOSMobileTuningBounds.keepAliveRange, step: 60) { "\($0) 秒" }
                 Toggle("Fake-IP", isOn: tuningBinding(\.fakeIP))
                 Toggle("过滤 AAAA", isOn: tuningBinding(\.filterAAAA))

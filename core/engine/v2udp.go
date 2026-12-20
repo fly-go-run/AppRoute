@@ -3,6 +3,7 @@ package engine
 import (
 	"net"
 	"net/netip"
+	"strconv"
 	"time"
 
 	V2D "github.com/fly-go-run/AppRoute/V2/dispatch"
@@ -95,6 +96,7 @@ func (o *v2UDPObserver) event(fl *V2D.Flow, addr V2D.UDPAddr, r V2D.UDPRouteInfo
 	ev := Event{Token: o.f.token, Port: o.f.port, HasDecision: r.HasExit, Chain: r.Chain, Rule: r.Rule.Type, RulePayload: r.Rule.Payload}
 	ev.Mode = modeOf(ev.Rule, ev.Chain)
 	ev.Host, ev.DstIP = udpSniffed(flw.md, udpAddr{ip: addr.IP})
+	ev.Target = udpTarget(addr)
 	return ev
 }
 
@@ -184,6 +186,7 @@ func (o *v2UDPObserver) Associated(fl *V2D.Flow, addr V2D.UDPAddr, a *V2D.UDPAss
 	ev := Event{Token: f.token, Port: f.port, HasDecision: true, Rule: a.Rule.Type, RulePayload: a.Rule.Payload, Chain: a.Chain}
 	ev.Mode = modeOf(ev.Rule, ev.Chain)
 	ev.Host, ev.DstIP = udpSniffed(md, udpAddr{ip: addr.IP})
+	ev.Target = udpTarget(addr)
 	ev.At = time.Now()
 	f.mu.Lock()
 	if f.closed {
@@ -195,4 +198,16 @@ func (o *v2UDPObserver) Associated(fl *V2D.Flow, addr V2D.UDPAddr, a *V2D.UDPAss
 	f.mu.Unlock()
 	emit(ev)
 	return t
+}
+
+// udpTarget is the destination of one UDP datagram path (Event.Target): its name, or its address, and port.
+func udpTarget(a V2D.UDPAddr) string {
+	h := a.Host
+	if h == "" && a.IP.IsValid() {
+		h = a.IP.String()
+	}
+	if h == "" {
+		return ""
+	}
+	return net.JoinHostPort(h, strconv.Itoa(int(a.Port)))
 }

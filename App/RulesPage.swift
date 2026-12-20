@@ -1,10 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 规则: Apple Calm Studio 3-segment focused workspace —
-/// 1. 分流策略 (airy 2×2 core proxy service cards + quiet inline domain route tester + calm secondary/fallback strip)
-/// 2. 自定义规则 (focused rule workbench with inline List / Raw text toggle)
-/// 3. 规则集与内置 (system direct rules, user rule sets, and all 19 built-in rule sets organized cleanly).
+/// 规则: service routing and route previews, custom rules, and rule sets.
 struct RulesPage: View {
     @EnvironmentObject private var controller: ProxyController
     @Environment(\.pageIsActive) private var pageIsActive
@@ -14,12 +11,6 @@ struct RulesPage: View {
     @Environment(\.colorScheme) private var scheme
     @StateObject private var sets = RuleSetStore()
     let isActive: Bool
-
-    private enum FocusTab: Hashable {
-        case services
-        case custom
-        case sets
-    }
 
     private enum CustomEditorMode: Hashable {
         case list
@@ -71,7 +62,6 @@ struct RulesPage: View {
         case failed(String)
     }
 
-    @State private var tab: FocusTab = LaunchOptions.show == "rule-sets" ? .sets : .services
     @State private var customMode: CustomEditorMode = .list
     @State private var inlineRawText = ""
     @State private var inlineRawError: String?
@@ -135,6 +125,7 @@ struct RulesPage: View {
         .onChange(of: isActive, initial: true) {
             guard isActive, !launchActionDone else { return }
             launchActionDone = true
+            if ["modules", "module-editor", "http-editor"].contains(LaunchOptions.show ?? "") { nav.rulesTab = .modules }
             if LaunchOptions.show == "rules-generated" { sheet = .generated }
             if LaunchOptions.show == "add-rule" { sheet = .add }
             if LaunchOptions.show == "add-rule-set" { sheet = .addRuleSet }
@@ -150,6 +141,7 @@ struct RulesPage: View {
                 inlineRawError = nil
             }
         }
+        .onChange(of: controller.configuration.modules) { testGeneration += 1; testState = .idle }
         .onChange(of: controller.configuration.rules) {
             if customMode == .raw && !inlineRawSaving {
                 inlineRawText = document.customSource
@@ -171,11 +163,11 @@ struct RulesPage: View {
                 RawRuleSheet(text: rawText(at: id)) { text in commit { $0.replaceCustom(at: id, text: text) } }
             case .generated:
                 GeneratedConfigSheet(rules: BuiltinDirect.composed(policies: controller.configuration.policies,
-                                                                   rules: controller.configuration.rules,
+                                                                   rules: controller.configuration.runtimeCopy.rules,
                                                                    tailscale: controller.configuration.profile?.tailscale?.enabled == true,
                                                                    mode: controller.outboundMode,
                                                                    intranetDomains: intranetDomains),
-                                     profile: ProfileText.pretty(controller.configuration.profile))
+                                     profile: ProfileText.pretty(controller.configuration.runtimeCopy.profile))
             case .ruleText:
                 RuleTextSheet(initialText: ruleTextSource, context: ruleTextContext,
                               targets: { targetState.targets(visible: true) }, editingExternally: $editingExternally,
@@ -301,7 +293,7 @@ struct RulesPage: View {
 
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     if !isSearching {
                         topFocusBar(customCount: document.customRows.count, setsCount: ownRuleSets.count + builtinRuleSets.count)
                     }
@@ -315,7 +307,6 @@ struct RulesPage: View {
                         ServiceRoutingSection(
                             query: query,
                             scopes: serviceScopes(document),
-                            matchTarget: matchTarget,
                             matchLabel: matchLabel,
                             matchProblem: matchProblem,
                             matchMenuContent: matchMenuContent
@@ -326,13 +317,12 @@ struct RulesPage: View {
                         }
                         builtinRulesSection(document, policies: policies, builtin: builtinRuleSets)
                     } else {
-                        switch tab {
+                        switch nav.rulesTab {
                         case .services:
                             quickRouteTester
                             emptyGroupsSection(policies: policies)
                             ServiceRoutingSection(
                                 scopes: serviceScopes(document),
-                                matchTarget: matchTarget,
                                 matchLabel: matchLabel,
                                 matchProblem: matchProblem,
                                 matchMenuContent: matchMenuContent
@@ -344,7 +334,18 @@ struct RulesPage: View {
                                 importedSection(document, count: imported.count)
                             }
                         case .custom:
-                            customRulesWorkbench(document)
+                            VStack(alignment: .leading, spacing: 8) {
+                                customRulesWorkbench(document)
+                                // 添加… under its list (UX4); the empty list has its own button.
+                                if customMode == .list, !document.customRows.isEmpty, controller.canEditPolicies && !editingExternally {
+                                    Button("添加…") { sheet = .add }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                }
+                            }
+                        case .modules:
+                            quickRouteTester
+                            RouteModulesView()
                         case .sets:
                             systemDirectCard(policies: policies)
                             if document.hasDefault {
@@ -357,41 +358,56 @@ struct RulesPage: View {
                     }
                 }
                 .frame(maxWidth: 820, alignment: .leading)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
             }
             .background(CalmTheme.canvas(scheme))
             .scrollBounceBehavior(.basedOnSize)
-            .task { if LaunchOptions.isFixture && LaunchOptions.show == "rule-sets" { proxy.scrollTo("rule-sets", anchor: .top) } }
+            .task {
+                guard LaunchOptions.isFixture else { return }
+                if LaunchOptions.show == "rule-sets" { proxy.scrollTo("rule-sets", anchor: .top) }
+                if LaunchOptions.show == "rule-sets-end" {
+                    // The rows lay out first; then the 内置规则集 footer is brought to the bottom edge.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    proxy.scrollTo("rule-sets-end", anchor: .bottom)
+                }
+            }
+            // A row of 概览's 常用分流: its service row into view, marked for a moment (`ServiceRow`), then the mark is cleared.
+            .task(id: ServiceFocus(name: nav.serviceRoutingFocus, isActive: isActive)) {
+                guard isActive, let name = nav.serviceRoutingFocus else { return }
+                // The page may have been built by this very switch: let its rows lay out first.
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(ServiceRoutingSection.rowID(name), anchor: .center) }
+                try? await Task.sleep(for: .seconds(1.6))
+                guard !Task.isCancelled, nav.serviceRoutingFocus == name else { return }
+                withAnimation(.easeOut(duration: 0.4)) { nav.serviceRoutingFocus = nil }
+            }
+            // Leaving the page drops a request still pending, so the mark does not stay and the next visit does not scroll.
+            .onChange(of: isActive) { if !isActive { nav.serviceRoutingFocus = nil } }
         }
     }
 
+    private struct ServiceFocus: Equatable {
+        var name: String?
+        var isActive: Bool
+    }
+
     private func topFocusBar(customCount: Int, setsCount: Int) -> some View {
-        HStack(spacing: 12) {
+        @Bindable var nav = nav
+        return HStack(spacing: 12) {
             CalmSegmentedPill(
                 items: [
-                    .init(value: FocusTab.services, label: "分流策略"),
-                    .init(value: FocusTab.custom, label: "自定义规则", count: customCount),
-                    .init(value: FocusTab.sets, label: "规则集与内置", count: setsCount),
+                    .init(value: NavigationModel.RulesTab.services, label: "分流策略"),
+                    .init(value: NavigationModel.RulesTab.custom, label: "自定义规则", count: customCount),
+                    .init(value: NavigationModel.RulesTab.sets, label: "规则集与内置", count: setsCount),
+                    .init(value: NavigationModel.RulesTab.modules, label: "模块", count: controller.configuration.modules.count),
                 ],
-                selection: $tab
+                selection: $nav.rulesTab
             )
+            // Adding is the toolbar's + and each list's 添加… (UX4), not a blue word here.
             Spacer(minLength: 8)
-            if controller.canEditPolicies && !editingExternally && tab != .services {
-                Button {
-                    sheet = tab == .sets && document.hasDefault ? .addRuleSet : .add
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(tab == .sets && document.hasDefault ? "添加规则集" : "添加规则")
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .foregroundStyle(Color.accentColor)
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 
@@ -401,28 +417,35 @@ struct RulesPage: View {
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
             Text(help)
-                .font(.system(size: 12.5))
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             Spacer()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .surface(radius: CalmRadius.control)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .surface()
     }
 
     // MARK: Inline Domain Route Tester
 
     private var quickRouteTester: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField("试算域名或 IP", text: $testInput)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .onSubmit { runRouteTest() }
+                    .task {
+                        // Design review (`--route-test <text>`): that text, tried once the core state has settled.
+                        guard LaunchOptions.isFixture, let text = LaunchOptions.routeTest, testInput.isEmpty else { return }
+                        try? await Task.sleep(for: .seconds(1))
+                        testInput = text
+                        runRouteTest()
+                    }
                 if !testInput.isEmpty {
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) {
@@ -438,7 +461,7 @@ struct RulesPage: View {
                     .accessibilityLabel("清除测试输入")
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(height: 42)
 
             if testState != .idle {
@@ -456,12 +479,12 @@ struct RulesPage: View {
         case .idle:
             EmptyView()
         case .invalid:
-            Text("请输入有效的域名或 IP 地址（例如 claude.ai 或 10.0.0.1）")
+            Text("域名或 IP 格式无效")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
         case .offline:
-            Text("启动代理后可实时试算域名命中规则与最终出口。")
+            Text("已停止")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
@@ -469,62 +492,53 @@ struct RulesPage: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("正在试算 \(host)…")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(CalmTheme.elevatedFill(scheme), in: RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous))
-        case let .failed(host):
-            Text("无法试算 \(host)，请确认代理内核正在运行。")
+            .background(CalmTheme.elevatedFill(scheme), in: RoundedRectangle(cornerRadius: Surface.cornerRadius, style: .continuous))
+        case .failed:
+            Text("内核没有响应")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
         case let .done(host, result):
             let summary = Self.formatPreviewSummary(result)
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text(host)
-                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
-                Text(summary.rule)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(summary.tint)
+                Text(controller.configuration.moduleLabel(for: result.moduleSource) ?? summary.rule)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
                 Text(summary.exit)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
                 if controller.canEditPolicies && !editingExternally {
-                    Button {
-                        sheet = .addHost(host)
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text("覆盖此域名")
-                            Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold))
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
+                    Button(result.moduleSource == nil ? "覆盖此域名…" : "查看模块") {
+                        if result.moduleSource != nil { nav.rulesTab = .modules }
+                        else { sheet = .addHost(host) }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(CalmTheme.elevatedFill(scheme), in: RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous)
-                    .strokeBorder(CalmTheme.accentBorder(scheme), lineWidth: 0.5)
-            )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(CalmTheme.elevatedFill(scheme), in: RoundedRectangle(cornerRadius: Surface.cornerRadius, style: .continuous))
         }
     }
 
@@ -538,9 +552,9 @@ struct RulesPage: View {
             withAnimation(.easeOut(duration: 0.15)) { testState = .invalid }
             return
         }
-        let serving = controller.isCoreServing(visible: pageIsActive)
-        guard serving || LaunchOptions.isFixture else {
-            withAnimation(.easeOut(duration: 0.15)) { testState = .offline }
+        // Only the core answers: switched off says 已停止; switched on with no core answering is the core's failure, not a stop.
+        guard controller.isCoreServing(visible: pageIsActive) else {
+            withAnimation(.easeOut(duration: 0.15)) { testState = controller.isRoutingOn ? .failed(parsed.host) : .offline }
             return
         }
         testGeneration += 1
@@ -562,10 +576,11 @@ struct RulesPage: View {
         }
     }
 
-    private static func formatPreviewSummary(_ result: RoutePreviewResult) -> (rule: String, exit: String, tint: Color) {
+    /// The matched rule and the exit, in the text colours: only delay is coloured (MW1).
+    private static func formatPreviewSummary(_ result: RoutePreviewResult) -> (rule: String, exit: String) {
         if result.handling == .direct {
             let reason = result.reason == FlowReason.localNetwork ? "内置本地网络直连" : "系统直连"
-            return (reason, "直连", CalmTheme.positive)
+            return (reason, "直连")
         }
         let ruleText: String = {
             let kind = result.rule ?? ""
@@ -589,12 +604,7 @@ struct RulesPage: View {
                 return NodeFlag.prefixed(SubscriptionNodeNames.displayName(lastHop))
             }
         }()
-        let tint: Color = {
-            if result.outcome == "reject" || lastHop == RoutingRules.reject { return CalmTheme.caution }
-            if result.outcome == "direct" || lastHop == RoutingRules.direct { return CalmTheme.positive }
-            return .accentColor
-        }()
-        return (ruleText, exitText, tint)
+        return (ruleText, exitText)
     }
 
     // MARK: Empty Groups & Imported
@@ -605,17 +615,15 @@ struct RulesPage: View {
         if !groups.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("没有节点的策略组")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
                 VStack(spacing: 0) {
                     ForEach(Array(groups.enumerated()), id: \.element) { index, name in
-                        if index > 0 { CalmDivider(inset: 16) }
-                        ChevronRow(action: { nav.showGroup(name) }, trailing: {
+                        if index > 0 { CalmDivider(inset: 12) }
+                        ChevronRow(inset: 12, minHeight: 42, action: { nav.showGroup(name) }, trailing: {
                             StatusBadge(word: "没有节点", help: "「\(name)」没有节点，流量会被拦截", blocksTraffic: true)
-                        }, label: { Text(name).font(.system(size: 13.5)) })
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 42)
+                        }, label: { Text(name).font(.system(size: 13)) })
                     }
                 }
                 .surface()
@@ -629,26 +637,26 @@ struct RulesPage: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     RuleRowIcon(systemName: "doc.plaintext")
-                    Text("规则").font(.system(size: 13.5, weight: .medium))
+                    Text("规则").font(.system(size: 13))
                     Spacer(minLength: 8)
                     if let problem, problem.owner == .imported { invalidBadge(problem.message) }
                     Text("\(count) 条").font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit()
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 if let match = document.importedMatchTarget {
-                    CalmDivider(inset: 46)
+                    CalmDivider(inset: 44)
                     HStack(spacing: 12) {
                         RuleRowIcon(systemName: "arrow.triangle.branch")
-                        Text("未命中任何规则时").font(.system(size: 13.5, weight: .medium))
+                        Text("未命中任何规则时").font(.system(size: 13))
                         Spacer(minLength: 8)
                         Text(Self.targetText(match)).font(.system(size: 13)).foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                 }
             }
-            .surface(radius: CalmRadius.hero)
+            .surface()
         }
     }
 
@@ -659,7 +667,7 @@ struct RulesPage: View {
         let isDirty = inlineRawText != document.customSource
         return VStack(alignment: .leading, spacing: 0) {
             // Workbench Header Strip
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 CalmSegmentedPill(
                     items: [
                         .init(value: CustomEditorMode.list, label: "列表"),
@@ -674,43 +682,35 @@ struct RulesPage: View {
                             inlineRawText = document.customSource
                             inlineRawError = nil
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    Button {
+                    // The system's prominent button: no drawn shape with a radius of its own (MW1).
+                    Button(inlineRawSaving ? "应用中…" : "应用") {
                         saveInlineRawText()
-                    } label: {
-                        Text(inlineRawSaving ? "应用中…" : "应用")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(isDirty ? Color.white : Color.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(isDirty ? Color.accentColor : CalmTheme.pillTrack(scheme),
-                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(!isDirty || inlineRawSaving || !controller.canEditPolicies || editingExternally)
                 } else if controller.canEditPolicies && !editingExternally {
                     Button("在外部编辑器打开…") { sheet = .ruleText }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.vertical, 12)
 
             CalmDivider(inset: 0)
 
             if customMode == .list {
                 if rows.isEmpty {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 8) {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                             .font(.system(size: 26, weight: .light))
                             .foregroundStyle(.tertiary)
                         Text("还没有自定义规则")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
                         Text("自定义规则优先级高于内置分流，可针对特定域名、IP 或进程单独指定出口。")
                             .font(.system(size: 12))
@@ -718,7 +718,7 @@ struct RulesPage: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 360)
                         if controller.canEditPolicies && !editingExternally {
-                            HStack(spacing: 10) {
+                            HStack(spacing: 8) {
                                 Button("添加自定义规则…") { sheet = .add }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.regular)
@@ -735,21 +735,21 @@ struct RulesPage: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            if index > 0 { CalmDivider(inset: 16) }
+                            if index > 0 { CalmDivider(inset: 12) }
                             customRow(row, rows: rows, position: index)
                         }
                     }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     TextEditor(text: $inlineRawText)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .font(.system(size: 12, design: .monospaced))
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 240)
                         .padding(12)
-                        .background(CalmTheme.elevatedFill(scheme), in: RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous))
+                        .background(CalmTheme.elevatedFill(scheme), in: RoundedRectangle(cornerRadius: Surface.cornerRadius, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous)
+                            RoundedRectangle(cornerRadius: Surface.cornerRadius, style: .continuous)
                                 .strokeBorder(CalmTheme.cardBorder(scheme), lineWidth: 0.5)
                         )
                         .disabled(!controller.canEditPolicies || editingExternally)
@@ -758,23 +758,22 @@ struct RulesPage: View {
                         if let inlineRawError {
                             Text(inlineRawError)
                                 .font(.system(size: 12))
-                                .foregroundStyle(CalmTheme.caution)
+                                .foregroundStyle(.secondary)
                         } else {
-                            Text("每行一条规则，如 DOMAIN-SUFFIX,example.com,DIRECT · 支持 ⌘Z 撤销")
-                                .font(.system(size: 11.5))
+                            Text("每行一条规则，如 DOMAIN-SUFFIX,example.com,DIRECT")
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("在独立窗口编辑…") { sheet = .ruleText }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.accentColor)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                     }
                 }
-                .padding(16)
+                .padding(12)
             }
         }
-        .surface(radius: CalmRadius.hero)
+        .surface()
     }
 
     private func saveInlineRawText() {
@@ -811,11 +810,11 @@ struct RulesPage: View {
                     }
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            if index > 0 { CalmDivider(inset: 16) }
+                            if index > 0 { CalmDivider(inset: 12) }
                             customRow(row, rows: document.customRows)
                         }
                     }
-                    .surface(radius: CalmRadius.hero)
+                    .surface()
                 }
             }
         }
@@ -826,7 +825,7 @@ struct RulesPage: View {
     private func systemDirectCard(policies: [AppPolicy]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("应用与内置直连")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
             VStack(spacing: 0) {
@@ -834,21 +833,21 @@ struct RulesPage: View {
                     RuleActionRow(title: "应用策略", subtitle: "按应用单独指定的联网方式优先级最高", icon: "app.badge", value: "\(policies.count) 个应用") {
                         nav.page = .apps
                     }
-                    CalmDivider(inset: 48)
+                    CalmDivider(inset: 44)
                 }
                 RuleActionRow(title: "登录页检测与系统服务", subtitle: "Wi-Fi 认证页与 macOS 必要系统服务", icon: "wifi", value: "\(BuiltinDirect.count) 条") {
                     sheet = .systemDirect
                 }
-                CalmDivider(inset: 48)
+                CalmDivider(inset: 44)
                 RuleActionRow(title: "本地网络", subtitle: "局域网与保留网段直接连通", icon: "network", value: "\(BuiltinDirect.localNetworkRanges.count) 条") {
                     sheet = .localNetwork
                 }
-                CalmDivider(inset: 48)
+                CalmDivider(inset: 44)
                 RuleActionRow(title: "内网域名", subtitle: "公司或私有域名后缀直连", icon: "building.2", value: IntranetDomainList.countText(user: intranetDomains)) {
                     sheet = .intranet
                 }
             }
-            .surface(radius: CalmRadius.hero)
+            .surface()
         }
     }
 
@@ -861,23 +860,9 @@ struct RulesPage: View {
                         modeHeader("我的规则集").id("rule-sets")
                         if !own.isEmpty {
                             Text("\(filtered.count) 个")
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.tertiary)
                                 .monospacedDigit()
-                        }
-                        Spacer(minLength: 8)
-                        if controller.canEditPolicies {
-                            Button {
-                                sheet = .addRuleSet
-                            } label: {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                                    Text("添加")
-                                }
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Color.accentColor)
-                            }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 4)
@@ -886,15 +871,21 @@ struct RulesPage: View {
                         RuleActionRow(title: "添加远程规则集…", subtitle: "支持 mihomo / Surge / Clash 规则集 URL", icon: "tray.and.arrow.down") {
                             sheet = .addRuleSet
                         }
-                        .surface(radius: CalmRadius.hero)
+                        .surface()
                     } else {
                         VStack(spacing: 0) {
                             ForEach(Array(filtered.enumerated()), id: \.element.id) { index, row in
-                                if index > 0 { CalmDivider(inset: 16) }
+                                if index > 0 { CalmDivider(inset: 12) }
                                 ruleSetRow(row, ownPosition: own.firstIndex(where: { $0.id == row.id }), ownCount: own.count)
                             }
                         }
-                        .surface(radius: CalmRadius.hero)
+                        .surface()
+                        // 添加… under its list (UX4).
+                        if controller.canEditPolicies {
+                            Button("添加…") { sheet = .addRuleSet }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
                     }
                 }
             }
@@ -905,47 +896,38 @@ struct RulesPage: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("内置规则集")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("\(builtin.count) 个")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
+                // Updating them all is the toolbar's ↻.
                 Spacer(minLength: 8)
-                if !failed.isEmpty {
-                    Text("\(failed.count) 个更新失败")
-                        .font(.system(size: 12))
-                        .foregroundStyle(CalmTheme.caution)
-                    Button("重试") { retry(failed.map(\.name)) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                        .disabled(sets.isUpdating || !connected)
-                }
-                if connected {
-                    Button {
-                        updateAll()
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
-                            Text(sets.isUpdating ? "更新中…" : "更新全部")
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(sets.isUpdating || updatableSets(document).isEmpty)
-                }
             }
             .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
                 ForEach(Array(builtin.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { CalmDivider(inset: 16) }
+                    if index > 0 { CalmDivider(inset: 12) }
                     ruleSetRow(row, ownPosition: nil, ownCount: 0)
                 }
             }
-            .surface(radius: CalmRadius.hero)
+            .surface()
+            // The section says once, in its footer, what failed, with 重试 beside it (UX4).
+            if !failed.isEmpty {
+                HStack(spacing: 8) {
+                    Text("\(failed.count) 个无法更新")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Button("重试") { retry(failed.map(\.name)) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(sets.isUpdating || !connected)
+                }
+                .padding(.horizontal, 4)
+            }
+            Color.clear.frame(height: 0).id("rule-sets-end")
         }
     }
 
@@ -954,16 +936,15 @@ struct RulesPage: View {
             modeHeader("规则集").padding(.horizontal, 4)
             HStack(spacing: 12) {
                 RuleRowIcon(systemName: "arrow.uturn.backward.circle")
-                Text("没有找到默认规则集").font(.system(size: 13.5)).foregroundStyle(.secondary)
+                Text("没有找到默认规则集").font(.system(size: 13)).foregroundStyle(.secondary)
                 Spacer()
                 Button("恢复默认规则…") { askReset = true }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .frame(minHeight: 46)
-            .surface(radius: CalmRadius.hero)
+            .surface()
         }
     }
 
@@ -978,10 +959,10 @@ struct RulesPage: View {
     private func modeHeader(_ title: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             if let help = controller.outboundMode.rulesBadgeHelp {
-                StatusBadge(word: "不生效", help: help).font(.caption).fontWeight(.regular)
+                StatusBadge(word: "不生效", help: help).font(.subheadline).fontWeight(.regular)
             }
         }
     }
@@ -1027,28 +1008,28 @@ struct RulesPage: View {
             Group {
                 switch row.entry {
                 case let .rule(rule):
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(Self.cleanMatchValue(rule))
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(.system(size: 13))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(rule.type)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        Text(RuleTypeWord.word(for: rule.type))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     .help([rule.note, rule.line].compactMap { $0 }.joined(separator: "\n"))
                 case let .raw(text), let .blank(text):
                     let summary = RawRuleSummary(line: text)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(summary?.match ?? text)
-                            .font(summary == nil ? .system(.callout, design: .monospaced) : .system(size: 13.5, weight: .medium))
+                            .font(summary == nil ? .system(.callout, design: .monospaced) : .system(size: 13))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(Self.rawRuleType(text))
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        Text(RuleTypeWord.word(for: Self.rawRuleType(text)))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -1075,15 +1056,15 @@ struct RulesPage: View {
             case let .raw(text):
                 if let summary = RawRuleSummary(line: text) {
                     Text(Self.targetText(summary.target))
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13))
                         .foregroundStyle(Self.targetColor(summary.target))
-                        .padding(.trailing, 14)
+                        .padding(.trailing, 12)
                 }
             case .blank:
                 EmptyView()
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .frame(minHeight: 50)
         .disabled(editingExternally)
         .help(editingExternally ? "编辑期间只读" : "")
@@ -1101,7 +1082,7 @@ struct RulesPage: View {
         return false
     }
 
-    /// Each service group's line under its name, from the rule sets pointed at it: the services they name (流媒体: YouTube ·
+    /// Each service group's searchable tooltip, from the rule sets pointed at it: the services they name (流媒体: YouTube ·
     /// Netflix …), or, when the only set is the group's own namesake, how many rules route there.
     private func serviceScopes(_ document: RulesDocument) -> [String: String] {
         var byTarget: [String: [RulesDocument.RuleSetLine]] = [:]
@@ -1123,7 +1104,7 @@ struct RulesPage: View {
     }
 
     @ViewBuilder private func ruleSetRow(_ row: RuleSetRow, ownPosition: Int?, ownCount: Int) -> some View {
-        let trailing = HStack(spacing: 6) {
+        let trailing = HStack(spacing: 8) {
             if let problem, problem.owner == .ruleSet(name: row.name) {
                 invalidBadge(problem.message)
             } else if let status = row.problemHelp {
@@ -1133,23 +1114,21 @@ struct RulesPage: View {
             }
             targetPicker(row.target, label: "\(row.title) 的目标") { target in commit { $0.setRuleSetTarget(name: row.name, to: target) } }
         }
-        let subtitle: String = {
-            if let help = row.help {
-                return ownPosition != nil ? help : "\(row.name) · \(help)"
-            }
-            return ownPosition != nil ? "RULE-SET" : row.name
-        }()
-        let titleBlock = VStack(alignment: .leading, spacing: 2) {
+        // One grey fact under the title, the count; the set's own name and its age are the tooltip (MW1: no `·` or comma chains).
+        let titleBlock = VStack(alignment: .leading, spacing: 4) {
             Text(row.title)
-                .font(.system(size: 13.5, weight: .medium))
+                .font(.system(size: 13))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-            Text(subtitle)
-                .font(.system(size: 11, design: row.help == nil ? .monospaced : .default))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            if let count = row.countText {
+                Text(count)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
         }
-        .help(row.help ?? "")
+        .help([ownPosition == nil && row.title != row.name ? row.name : nil, row.help].compactMap { $0 }.joined(separator: "\n"))
 
         if let position = ownPosition {
             let edit = { sheet = .editRuleSet(row.name) }
@@ -1160,7 +1139,7 @@ struct RulesPage: View {
                     .onTapGesture(count: 2, perform: edit)
                 trailing
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .frame(minHeight: 50)
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: "编辑…", edit)
@@ -1178,7 +1157,7 @@ struct RulesPage: View {
                 Spacer(minLength: 8)
                 trailing
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .frame(minHeight: 48)
             .accessibilityElement(children: .contain)
         }
@@ -1200,7 +1179,8 @@ struct RulesPage: View {
     private static func targetColor(_ target: String) -> Color {
         switch target {
         case RoutingRules.direct: return .secondary
-        case RoutingRules.reject: return CalmTheme.caution
+        // 拦截 is a target like the others, not a warning (MW1).
+        case RoutingRules.reject: return .primary
         default: return .primary
         }
     }
@@ -1246,9 +1226,9 @@ struct RulesPage: View {
             Menu {
                 picker.pickerStyle(.inline).labelsHidden()
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text(targetState.targets(visible: pageIsActive).closedLabel(for: target))
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13))
                         .foregroundStyle(Self.targetColor(target))
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
                 }

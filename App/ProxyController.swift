@@ -16,6 +16,7 @@ final class ProxyController: NSObject, ObservableObject {
     /// Fires after every change of `run` for the observers that are not views (`ProblemCenter`).
     let runChanges = PassthroughSubject<Void, Never>()
     /// Fires when `save` has stored an edit, applied to the core or not (NF2); the node lists re-read the core at once.
+    let cloud = MacCloudSync()
     let configurationEdits = PassthroughSubject<Void, Never>()
     private(set) var proxyStatus: NEVPNStatus {
         get { run.proxyStatus }
@@ -51,7 +52,7 @@ final class ProxyController: NSObject, ObservableObject {
             return RenameMover.Inputs(canEdit: !isFixture && canEditPolicies, moves: NodeRenames.moves(from: subscriptionStates),
                                       configuration: configuration, existing: existing)
         },
-        save: { [unowned self] in await saveNodeEdit($0) },
+        save: { [unowned self] build in await savePendingRenames(build) },
         log: { [unowned self] result, failed in
             if failed {
                 logger.warning("subscription node renames could not be applied to the configuration")
@@ -59,6 +60,16 @@ final class ProxyController: NSObject, ObservableObject {
                 logger.info("subscription update renamed \(result.nodes.count, privacy: .public) node(s): \(result.policies, privacy: .public) app polic(ies), \(result.chains, privacy: .public) chain(s) and \(result.groupMembers, privacy: .public) group member(s) moved to the new names; \(result.nodes.map { "\($0.key) -> \($0.value)" }.sorted().joined(separator: ", "), privacy: .private)")
             }
         })
+    private func savePendingRenames(_ build: @escaping RenameMover.Build) async -> String? {
+        // Build the edit only after any queued configuration change has committed.
+        await policySync.serial { [self] in
+            guard canEditPolicies else { return "配置尚未读取" }
+            guard let latest = build() else { return nil }
+            do { return try await commitNow(latest) }
+            catch { return "保存失败" }
+        }
+    }
+
     /// A Clash import or a configuration import (MIG1) is being applied: the core may download rule sets first, so the message waits longer (`ConfigurationCommit.importTimeout`).
     /// A count, not a flag: overlapping imports must not clear each other's longer wait.
     @Published var importsInProgress = 0
@@ -131,6 +142,17 @@ final class ProxyController: NSObject, ObservableObject {
     let isFixture: Bool
 
     private var manager: NETransparentProxyManager?
+
+    func cachedNode(_ name: String) async -> String? {
+        guard let manager, isTunnelUp,
+              let request = try? JSONEncoder().encode(SubscriptionNodeRequest(subscriptionNode: name)),
+              let data = try? await Self.send(request, over: manager) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private let localIndex = LocalNodeIndex()
+    func savedLocalNames() -> [String] { localIndex.names(in: configuration) }
+
     private var statusObserver: NSObjectProtocol?
     /// start() and save() wait for it: writing `configuration` before the stored one was read would overwrite it.
     private var loadTask: Task<Void, Never>?
@@ -242,6 +264,7 @@ final class ProxyController: NSObject, ObservableObject {
             sessionEvents.start()
             loadTask = Task {
                 await loadManager()
+                cloud.configure(cloud.enabled, controller: self)
                 // A status poll may have confirmed the build while preferences were still loading.
                 if policyDelivery == .now { policySync.connected() }
                 await refreshStatus()
@@ -258,6 +281,7 @@ final class ProxyController: NSObject, ObservableObject {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    self.cloud.edited(self)
                     switch self.extensionState {
                     case .awaitingApproval, .failed, .notActivated, .disabled: self.refreshExtensionState()
                     // The owner may have switched it off in System Settings meanwhile.
@@ -345,6 +369,14 @@ final class ProxyController: NSObject, ObservableObject {
     }
 
     /// Reused while the port and secret stay the same: every `ControllerClient` owns a `URLSession`.
+    func moduleWeb(_ id: Int, _ payload: Data) async throws -> Data {
+        try await realController.moduleWeb(id, payload)
+    }
+
+    func modulePanels(_ run: Int?) async throws -> [ModulePanel] {
+        try await realController.modulePanels(run: run)
+    }
+
     private var realController: ControllerClient {
         controllerClients.client(port: configuration.controllerPort, secret: configuration.controllerSecret)
     }
@@ -390,6 +422,20 @@ final class ProxyController: NSObject, ObservableObject {
         return try outcome.get()
     }
 
+    /// The module editor never sends its own copy of unrelated app settings.
+    func saveModules(_ modules: [RouteModule], replacing original: [RouteModule]) async -> String? {
+        guard canEditPolicies else { return "配置尚未读取" }
+        return await policySync.serial { [self] in
+            guard configuration.modules == original else { return "模块列表已变化，请重新打开" }
+            var draft = configuration
+            draft.modules = modules
+            if let problem = draft.moduleProjection.problem { return problem }
+            if isFixture { configuration = draft; return nil }
+            do { return try await commitNow(draft) }
+            catch { return "无法保存模块，请检查系统代理配置" }
+        }
+    }
+
     /// `save`'s work, on the queue.
     private func commitNow(_ new: ProxyConfiguration) async throws -> String? {
         // Port and secret always come from the loaded configuration, never from the editor's copy.
@@ -416,27 +462,27 @@ final class ProxyController: NSObject, ObservableObject {
             delivered = applied
         }
         // After the delivery below, whichever way this returns.
-        defer { configurationEdits.send() }
+        defer { configurationEdits.send(); cloud.edited(self) }
         if updated.rules != previous.rules { rulesFellBack = false }
         fallbackTried = false
         confirmTried = false
         let policiesChanged = updated.policies != previous.policies
         if policiesChanged {
             // The policies went into the NE preferences with the rest: the queue must deliver and later save these, not the old ones.
-            policySync.resetPersisted(updated.policies, paused: policySync.persistedPaused, rules: updated.rules)
+            policySync.resetPersisted(updated.policies, paused: policySync.persistedPaused, rules: updated.runtimeCopy.rules)
             let used = Set(updated.policies.compactMap { policy -> String? in
                 if case let .proxy(target) = policy.action { return target }
                 return nil
             })
             missingTargets = missingTargets.filter(used.contains)
         } else {
-            policySync.resetPersistedRules(updated.rules)
+            policySync.resetPersistedRules(updated.runtimeCopy.rules)
         }
         // A mode change goes out like a rules change: the extension composes the core's rules text from both.
-        let rulesChanged = updated.rules != previous.rules || updated.outboundMode != previous.outboundMode
+        let rulesChanged = updated.modules != previous.modules || updated.rules != previous.rules || updated.outboundMode != previous.outboundMode
         let nodesChanged = updated.shareLinks != previous.shareLinks
         // A new subscription address goes with a full apply (the core fetches from it at once); the profile itself may not change.
-        let profileChanged = updated.profile != previous.profile || updated.secretURLs != previous.secretURLs
+        let profileChanged = updated.modules != previous.modules || updated.profile != previous.profile || updated.secretURLs != previous.secretURLs
             || updated.localSources != previous.localSources
         pruneSubscriptionStates()
         guard rulesChanged || nodesChanged || profileChanged || policiesChanged else { return nil }
@@ -468,7 +514,8 @@ final class ProxyController: NSObject, ObservableObject {
     /// the message, never from the stored copy, which is written only after the core accepted). Only a serving core is asked;
     /// while AppRoute is off, starting, or when the extension does not answer, the result is `.notApplied`. A refusal is the core's
     /// own, with the rule line or the failed source; the core keeps what it had.
-    private func applyToCore(_ candidate: ProxyConfiguration) async -> ConfigurationCommit.CoreVerdict {
+    private func applyToCore(_ source: ProxyConfiguration) async -> ConfigurationCommit.CoreVerdict {
+        let candidate = source.runtimeCopy
         guard policyDelivery == .now, runtimeStatus?.coreRunning == true, runtimeStatus?.coreStarting != true, let manager,
               let data = try? ProviderExchange.configurationRequest(
                 shareLinks: candidate.shareLinks, rules: candidate.rules, profile: candidate.profile, policies: candidate.policies,
@@ -476,7 +523,7 @@ final class ProxyController: NSObject, ObservableObject {
         // A new subscription or an import is downloaded before anything is applied.
         // A rule set that is new or points somewhere else is downloaded before the apply too (up to the core's 25 s).
         let pending = (candidate.profile?.subscriptions ?? []).contains { subscriptionStates[$0.id]?.updatedAt == nil }
-            || UserRuleSets.needsDownload(candidate, replacing: configuration)
+            || UserRuleSets.needsDownload(candidate, replacing: configuration.runtimeCopy)
         guard let reply = try? await Self.send(data, over: manager, timeout: ConfigurationCommit.applyTimeout(isImporting: isImporting, fetchPending: pending)),
               (try? JSONDecoder().decode(ProviderReply.self, from: reply)) != nil else { return .notApplied }
         let outcome = ProviderExchange.interpret(reply)
@@ -490,7 +537,7 @@ final class ProxyController: NSObject, ObservableObject {
         if outcome.cannotApply { return .notApplied }
         let names = Dictionary(((candidate.profile?.subscriptions ?? []).map { ($0.id, $0.name) })
                                + ((candidate.profile?.localSources ?? []).map { ($0.id, $0.name) }), uniquingKeysWith: { first, _ in first })
-        return .refused(SubscriptionFailure.localized(error, names: names))
+        return .refused(source.moduleAdjustedError(SubscriptionFailure.localized(error, names: names)))
     }
 
     /// A start refused the stored rules (the status carries a rule error) and the last version a core took is on file: put it back
@@ -512,7 +559,7 @@ final class ProxyController: NSObject, ObservableObject {
             logger.error("rules fell back to the last good version, but the configuration could not be saved")
             return
         }
-        policySync.resetPersistedRules(restored.rules)
+        policySync.resetPersistedRules(restored.runtimeCopy.rules)
         rulesFellBack = true
         logger.warning("stored rules were refused at the start; the last version the core took is back in force")
         await retryCore()
@@ -581,7 +628,7 @@ final class ProxyController: NSObject, ObservableObject {
     /// (`commitNow`: the app's check, the core's apply, then the stored copy and the backup), so the core takes all of it or none and a
     /// refusal changes nothing. `previous` is what was replaced, for 撤销导入. A message with the configuration stored is the extension
     /// not applying it yet (`warning`); a message without is a refusal.
-    func replaceConfiguration(with candidate: ProxyConfiguration) async -> ConfigurationReplaceResult {
+    func replaceConfiguration(with candidate: ProxyConfiguration, expecting original: ProxyConfiguration? = nil) async -> ConfigurationReplaceResult {
         guard canEditPolicies else { return .refused("配置尚未读取") }
         await loadTask?.value
         // A policy the core cannot express would be left out of the rules: for a strict or 拦截 app that is a way out to DIRECT.
@@ -602,6 +649,7 @@ final class ProxyController: NSObject, ObservableObject {
         importsInProgress += 1
         defer { importsInProgress -= 1 }
         return await policySync.serial { [self] in
+            if let original, configuration != original { return .refused("同步期间本机配置已更改，请重试") }
             let previous = configuration
             do {
                 guard let message = try await commitNow(candidate) else { return .replaced(previous: previous, warning: nil) }
@@ -913,10 +961,10 @@ final class ProxyController: NSObject, ObservableObject {
             config.policies = policies
             config.routingPaused = paused
             _ = try await configuredManager(config)
-            return config.rules
+            return config.runtimeCopy.rules
         },
         delivery: { [unowned self] in policyDelivery },
-        currentRules: { [unowned self] in configuration.rules },
+        currentRules: { [unowned self] in configuration.runtimeCopy.rules },
         send: { [unowned self] policies, rules in
             guard let manager else { throw PolicyMessageError.noSession }
             return try await Self.send(try ProviderExchange.request(policies: policies, rules: rules, mode: configuration.outboundMode), over: manager)
@@ -937,12 +985,12 @@ final class ProxyController: NSObject, ObservableObject {
         sendConfiguration: { [unowned self] policies, links, rules, profile in
             guard let manager else { throw PolicyMessageError.noSession }
             return try await Self.send(try ProviderExchange.configurationRequest(shareLinks: links, rules: rules, profile: profile,
-                                                                                 policies: policies, secretURLs: configuration.transportSecrets,
+                                                                                 policies: policies, secretURLs: configuration.runtimeCopy.transportSecrets,
                                                                                  mode: configuration.outboundMode),
                                        over: manager,
                                        timeout: ConfigurationCommit.applyTimeout(isImporting: isImporting, fetchPending: subscriptionFetchPending))
         },
-        currentProfile: { [unowned self] in configuration.profile },
+        currentProfile: { [unowned self] in configuration.runtimeCopy.profile },
         statusReported: { [unowned self] in apply(status: $0) },
         requestRestart: { [unowned self] policies in Task { await restartAfterConfirmation(policies) } }))
 
@@ -1440,7 +1488,7 @@ final class ProxyController: NSObject, ObservableObject {
             // A pause saved by an older build is the switch being off; nothing runs here yet, so it is just cleared.
             _ = restored.releaseLegacyPause()
             configuration = restored
-            policySync.resetPersisted(restored.policies, paused: false, rules: restored.rules)
+            policySync.resetPersisted(restored.policies, paused: false, rules: restored.runtimeCopy.rules)
             do {
                 // Writing the preferences may show the system's configuration prompt.
                 _ = try await configuredManager(restored, backUp: false)
@@ -1462,7 +1510,7 @@ final class ProxyController: NSObject, ObservableObject {
         let savedAsPaused = configuration.releaseLegacyPause()
         // An extension that is running counts as on even if an older build never turned on-demand on.
         onDemandWanted = existing.isOnDemandEnabled || isRunning
-        policySync.resetPersisted(configuration.policies, paused: false, rules: configuration.rules)
+        policySync.resetPersisted(configuration.policies, paused: false, rules: configuration.runtimeCopy.rules)
         if savedAsPaused {
             // The switch reads off (正在停止…) while the stop runs; never 运行中 while the extension is still paused.
             legacyReleasePending = true
@@ -1548,7 +1596,7 @@ final class ProxyController: NSObject, ObservableObject {
             .load().groups.first(where: { $0.name == ServiceRouting.legacyForeignAI })?.current
         if let split = ServiceRouting.migrateForeignAISplit(configuration, rememberedForeignAI: rememberedForeignAI) {
             configuration = split
-            MenuBarSettings.migrateForeignAI()
+            MenuBarSettings.migrateForeignAI(from: [DefaultProfile.legacyForeignAI])
             logger.info("configuration: split built-in foreign-AI group into Claude, OpenAI, Gemini and 其他国外 AI")
         }
         // V2-R1: the built-in rule sets move from the MetaCubeX `.mrs` files to our own `text` sets.
@@ -1557,7 +1605,9 @@ final class ProxyController: NSObject, ObservableObject {
             logger.info("configuration: \(moved.moved, privacy: .public) built-in rule set(s) moved to the approute-rules data, \(moved.removed, privacy: .public) removed")
         }
         guard let outcome = ProfileMigration.migrate(configuration) else { return configuration }
-        MenuBarSettings.migrateForeignAI()
+        if outcome.configuration.profile?.groups.contains(where: { $0.name == DefaultProfile.foreignAI }) == true {
+            MenuBarSettings.migrateForeignAI(from: [ProfileMigration.oldForeignAI, DefaultProfile.legacyForeignAI])
+        }
         logger.info("configuration: built-in default profile turned on, \(outcome.keptLines, privacy: .public) own rule line(s) kept above the default rules (\(outcome.movedMatch, privacy: .public) own MATCH moved to the end), \(outcome.renamedPolicies, privacy: .public) app polic(ies) and \(outcome.renamedRuleLines, privacy: .public) rule line(s) moved from the group AI to 国外 AI")
         return outcome.configuration
     }

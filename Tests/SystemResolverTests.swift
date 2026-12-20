@@ -173,6 +173,19 @@ final class SystemResolverTests: XCTestCase {
         AppPolicy(match: .bundle(identifier: "com.dns", path: "/Applications/Dns.app"), displayName: "Dns", action: action, strict: strict)
     }
 
+    func testDNSOpenFailureNeverHandsSelectedCoreFlowToSystem() {
+        enum Failure: Error { case unavailable }
+        for policies in [[], [policy(proxy)], [policy(proxy, strict: true)]] {
+            let state = RoutingState(policies: policies, coreRunning: true)
+            let outcome: UDPFlowOutcome<Int> = UDPFlowDecider.decide(
+                snapshot: state.snapshot, identity: app, hostname: nil, fakeIP: false, tailnet: false,
+                failClosedOnOpenError: true, open: { _, _, _ in throw Failure.unavailable })
+            guard case let .other(verdict) = outcome else { return XCTFail("unexpected open") }
+            XCTAssertEqual(verdict.action, .close)
+            XCTAssertEqual(verdict.handling, .failed)
+        }
+    }
+
     func testUDPDeciderHandsTheFlowBackWithoutOpeningTheCore() {
         let state = RoutingState(coreRunning: true)
         var opened = 0

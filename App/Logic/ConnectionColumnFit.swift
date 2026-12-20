@@ -43,4 +43,16 @@ enum ConnectionColumnFit {
         }
         return widths
     }
+
+    /// The columns to hide so the rest fit at their minimums: `dropOrder` in order, as few as needed, never partly. `room` is
+    /// the width left for the columns when that many are shown (spacing grows with the count).
+    static func hidden(minimums: [(id: String, min: CGFloat)], dropOrder: [String], room: (Int) -> CGFloat) -> Set<String> {
+        var hidden: Set<String> = []
+        func fits() -> Bool {
+            let shown = minimums.filter { !hidden.contains($0.id) }
+            return shown.reduce(0) { $0 + $1.min } <= room(shown.count)
+        }
+        for id in dropOrder where !fits() && minimums.contains(where: { $0.id == id }) { hidden.insert(id) }
+        return hidden
+    }
 }

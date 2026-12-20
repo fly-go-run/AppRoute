@@ -78,7 +78,6 @@ actor SampleController: ControllerAPI {
         if LaunchOptions.oneSubscription, !LaunchOptions.singleSource { keepOnlyFirstSubscription(in: &sample) }
         reshapeServiceGroups(of: &sample)
         if LaunchOptions.legacyProfile { addLegacyRegionGroups(to: &sample) }
-        if LaunchOptions.show == "menubar" { addLargeGroup(to: &sample) }
         if ProcessInfo.processInfo.arguments.contains("--unsupported-node") {
             sample.proxies["香港 Reality"]?.unsupported = ["network", "tfo"]
             sample.proxies["香港 Reality"]?.udp = false
@@ -175,10 +174,15 @@ actor SampleController: ControllerAPI {
     private static func reshapeServiceGroups(of response: inout ProxiesResponse) {
         let nodes = response.proxies["节点选择"]?.all?.filter { $0 != "自动选择" && $0 != "DIRECT" } ?? []
         let regions = LaunchOptions.legacyProfile ? legacyRegionGroups.map(\.0) : []
-        for name in DefaultProfile.serviceGroups {
+        // Use the same membership as the default profile, including the parent of each AI service.
+        for service in DefaultProfile.make().profile.groups {
+            let name = service.name
             guard var group = response.proxies[name] else { continue }
-            group.all = (DefaultProfile.directServiceGroups.contains(name) ? ["DIRECT"] : []) + [CoreDefaults.selectGroup] + regions
-                + [CoreDefaults.autoGroup] + (DefaultProfile.directServiceGroups.contains(name) ? [] : ["DIRECT"]) + nodes
+            var members = service.members
+            if let index = members.firstIndex(of: CoreDefaults.selectGroup) {
+                members.insert(contentsOf: regions, at: index + 1)
+            }
+            group.all = members + nodes
             if name == "谷歌服务" { group.now = CoreDefaults.selectGroup }
             response.proxies[name] = group
         }
@@ -201,17 +205,6 @@ actor SampleController: ControllerAPI {
         response.proxies["GLOBAL"]?.all?.append(contentsOf: legacyRegionGroups.map(\.0))
     }
 
-    /// Menu bar review only: a selector with many nodes, listed second so the panel shows it by default.
-    private static func addLargeGroup(to response: inout ProxiesResponse) {
-        let names = (1...60).map { String(format: "订阅节点 %02d", $0) }
-        for (index, name) in names.enumerated() {
-            let sample = ProxyEntry.Sample(time: "2026-10-07T10:00:00Z", delay: 40 + index * 7)
-            response.proxies[name] = ProxyEntry(name: name, type: "Vless", history: [sample])
-        }
-        response.proxies["大型订阅"] = ProxyEntry(name: "大型订阅", type: "Selector", now: names[0], all: names, history: [])
-        response.proxies["GLOBAL"]?.all?.insert("大型订阅", at: 2)
-    }
-
     func proxies() async throws -> ProxiesResponse { response }
 
     func select(group: String, node: String) async throws {
@@ -219,6 +212,8 @@ actor SampleController: ControllerAPI {
     }
 
     func delay(of node: String) async throws -> DelayResult {
+        // `--menubar-testing`: the test never ends, so the panel's node page can be reviewed while it runs.
+        if LaunchOptions.menuBarTesting { try await Task.sleep(for: .seconds(600)) }
         try await Task.sleep(for: .milliseconds(Int.random(in: 150...700)))
         return Self.testedDelays[node] ?? .failed
     }
@@ -293,6 +288,18 @@ actor SampleController: ControllerAPI {
     func trafficMinute() async throws -> TrafficMinute? {
         if LaunchOptions.overview == "unavailable" { throw URLError(.cannotConnectToHost) }
         return SampleFlows.trafficMinute(endingAt: MinuteFetchSchedule.boundary(of: Date()))
+    }
+
+    /// The counters the rate tiles sample; `--menubar-rates wide` makes them grow at 12.4 MB/s down and 980 KB/s up.
+    func trafficSummary() async throws -> TrafficSummaryResponse {
+        if LaunchOptions.menuBarRates == "wide" {
+            let seconds = Date().timeIntervalSince(SampleFlows.launch)
+            return TrafficSummaryResponse(uploadTotal: Int64(seconds * 980_000), downloadTotal: Int64(seconds * 12_400_000), count: 1)
+        }
+        let response = try await connections()
+        let up = response.uploadTotal ?? response.connections.reduce(0) { $0 + $1.upload }
+        let down = response.downloadTotal ?? response.connections.reduce(0) { $0 + $1.download }
+        return TrafficSummaryResponse(uploadTotal: up, downloadTotal: down, count: response.connections.count)
     }
 
     func ruleProviders() async throws -> RuleProvidersResponse { SampleConfiguration.ruleProviders() }

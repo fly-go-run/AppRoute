@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
+	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	V2X "github.com/fly-go-run/AppRoute/V2/exit"
@@ -409,9 +412,134 @@ func targetText(t *V2X.Dest) string {
 	return net.JoinHostPort(host, fmt.Sprint(t.Port))
 }
 
+// ErrDirectUDPSocketLimit is returned when the configured cap on concurrent DIRECT upstream UDP sockets is reached.
+var ErrDirectUDPSocketLimit = errors.New("direct udp socket limit reached")
+
+// DirectUDPSocketStatsSnapshot reports active, peak, limit, and rejected counts for DIRECT upstream UDP sockets.
+type DirectUDPSocketStatsSnapshot struct {
+	Active   int64 `json:"active"`
+	Limit    int64 `json:"limit"`
+	Peak     int64 `json:"peak"`
+	Rejected int64 `json:"rejected"`
+}
+
+var (
+	directUDPSocketLimit    atomic.Int64 // 0 disables the cap (default for desktop/mobile; router daemon sets a bound)
+	directUDPSocketActive   atomic.Int64
+	directUDPSocketPeak     atomic.Int64
+	directUDPSocketRejected atomic.Int64
+)
+
+var directUDPPorts struct {
+	mu     sync.RWMutex
+	counts map[uint16]int
+}
+
+func trackDirectUDPPort(pc net.PacketConn) uint16 {
+	if pc == nil {
+		return 0
+	}
+	ua, ok := pc.LocalAddr().(*net.UDPAddr)
+	if !ok || ua == nil || ua.Port <= 0 || ua.Port > 65535 {
+		return 0
+	}
+	port := uint16(ua.Port)
+	directUDPPorts.mu.Lock()
+	if directUDPPorts.counts == nil {
+		directUDPPorts.counts = make(map[uint16]int)
+	}
+	directUDPPorts.counts[port]++
+	directUDPPorts.mu.Unlock()
+	return port
+}
+
+func untrackDirectUDPPort(port uint16) {
+	if port == 0 {
+		return
+	}
+	directUDPPorts.mu.Lock()
+	if n := directUDPPorts.counts[port]; n <= 1 {
+		delete(directUDPPorts.counts, port)
+	} else {
+		directUDPPorts.counts[port] = n - 1
+	}
+	directUDPPorts.mu.Unlock()
+}
+
+// IsDirectUDPOutboundPort reports whether port is currently bound by an active DIRECT upstream UDP socket.
+// Combined with a router-local source IP check, this detects transparent-proxy UDP loopback without false positives on LAN clients.
+func IsDirectUDPOutboundPort(port uint16) bool {
+	if port == 0 {
+		return false
+	}
+	directUDPPorts.mu.RLock()
+	ok := directUDPPorts.counts[port] > 0
+	directUDPPorts.mu.RUnlock()
+	return ok
+}
+
+// SetDirectUDPSocketLimit sets the maximum number of concurrent DIRECT upstream UDP sockets (<= 0 disables).
+func SetDirectUDPSocketLimit(limit int) {
+	if limit <= 0 {
+		directUDPSocketLimit.Store(0)
+		return
+	}
+	directUDPSocketLimit.Store(int64(limit))
+}
+
+// DirectUDPSocketStats returns current and cumulative telemetry for DIRECT upstream UDP sockets.
+func DirectUDPSocketStats() DirectUDPSocketStatsSnapshot {
+	return DirectUDPSocketStatsSnapshot{
+		Active:   directUDPSocketActive.Load(),
+		Limit:    directUDPSocketLimit.Load(),
+		Peak:     directUDPSocketPeak.Load(),
+		Rejected: directUDPSocketRejected.Load(),
+	}
+}
+
+func acquireDirectUDPSocket() error {
+	limit := directUDPSocketLimit.Load()
+	for {
+		cur := directUDPSocketActive.Load()
+		if limit > 0 && cur >= limit {
+			directUDPSocketRejected.Add(1)
+			return ErrDirectUDPSocketLimit
+		}
+		next := cur + 1
+		if directUDPSocketActive.CompareAndSwap(cur, next) {
+			for {
+				peak := directUDPSocketPeak.Load()
+				if next <= peak || directUDPSocketPeak.CompareAndSwap(peak, next) {
+					break
+				}
+			}
+			return nil
+		}
+	}
+}
+
+func releaseDirectUDPSocket(n int64) {
+	if n <= 0 {
+		return
+	}
+	for {
+		cur := directUDPSocketActive.Load()
+		next := cur - n
+		if next < 0 {
+			next = 0
+		}
+		if directUDPSocketActive.CompareAndSwap(cur, next) {
+			return
+		}
+	}
+}
+
 func (x *direct) ListenUDP(ctx context.Context, d *V2X.Dial) (V2X.UDPResult, error) {
 	if err := x.refuse(&d.Dest); err != nil {
 		return V2X.UDPResult{}, err
+	}
+	if err := acquireDirectUDPSocket(); err != nil {
+		return V2X.UDPResult{}, x.fail(err, true)
 	}
 	// A UDP socket's family is its destination's, never a dual-stack wildcard: on macOS the kernel picks the ephemeral port
 	// of a dual-stack socket without looking at the IPv4 sockets, so it can collide with one, and the IPv4 replies then go
@@ -421,6 +549,7 @@ func (x *direct) ListenUDP(ctx context.Context, d *V2X.Dial) (V2X.UDPResult, err
 	is4 := !d.Dest.IP.IsValid() || unmapKeepZone(d.Dest.IP).Is4()
 	pc, err := x.o.socks.listen(ctx, udpNetwork(is4))
 	if err != nil {
+		releaseDirectUDPSocket(1)
 		return V2X.UDPResult{}, x.fail(err, false)
 	}
 	return V2X.UDPResult{Conn: newDirectPacketConn(x, pc, is4), Chain: x.chain(), Direct: true}, nil
@@ -433,16 +562,26 @@ func udpNetwork(is4 bool) string {
 	return "udp6"
 }
 
+// On mobile, a blocked native UDP read must not pin a maximum-size buffer for
+// the whole association lifetime. Tests exercise the same path on the host.
+var mobileUDPReads atomic.Bool
+
+func init() { mobileUDPReads.Store(runtime.GOOS == "ios") }
+
 // udpSlot is one socket of a directPacketConn and the family it serves.
 type udpSlot struct {
 	pc  net.PacketConn
-	udp *net.UDPConn // pc when it is one: the zero-allocation read and write paths
+	udp *net.UDPConn // native socket, when available
 	is4 bool
+	raw syscall.RawConn
 }
 
 func newUDPSlot(pc net.PacketConn, is4 bool) *udpSlot {
 	s := &udpSlot{pc: pc, is4: is4}
 	s.udp, _ = pc.(*net.UDPConn)
+	if mobileUDPReads.Load() && s.udp != nil {
+		s.raw, _ = s.udp.SyscallConn()
+	}
 	return s
 }
 
@@ -466,18 +605,106 @@ func (s *udpSlot) readFrom(buf []byte) (int, netip.AddrPort, error) {
 	return n, from, err
 }
 
+// The poller and framed transports both take callbacks. Cache their method
+// values with the scratch state instead of allocating closures on every read.
+// A blocked read owns only this small state, never a full packet buffer.
+type udpReadState struct {
+	attempt func(uintptr) bool
+	acquire func() []byte
+	bp      *[]byte
+	n       int
+	addr    syscall.Sockaddr
+	err     error
+}
+
+var udpReadStates = sync.Pool{New: func() any {
+	r := new(udpReadState)
+	r.attempt = r.recv
+	r.acquire = r.borrow
+	return r
+}}
+
+func (r *udpReadState) borrow() []byte {
+	r.bp = udpBufs.Get().(*[]byte)
+	return *r.bp
+}
+
+func (r *udpReadState) recycle() {
+	r.bp, r.n, r.addr, r.err = nil, 0, nil, nil
+	udpReadStates.Put(r)
+}
+
+func (r *udpReadState) recv(fd uintptr) bool {
+	buf := r.borrow()
+	for {
+		r.n, r.addr, r.err = syscall.Recvfrom(int(fd), buf, 0)
+		if r.err != syscall.EINTR {
+			break
+		}
+	}
+	if r.err == syscall.EAGAIN || r.err == syscall.EWOULDBLOCK {
+		udpBufs.Put(r.bp)
+		r.bp = nil
+		return false
+	}
+	return true
+}
+
+// readPacket transfers buffer ownership only on success. RawConn.Read parks
+// in Go's poller between attempts and observes the socket's deadline and Close.
+// Keep the normal PacketConn path for wrapped/test sockets and other platforms.
+func (s *udpSlot) readPacket() (*[]byte, int, netip.AddrPort, error) {
+	if s.raw == nil {
+		bp := udpBufs.Get().(*[]byte)
+		n, from, err := s.readFrom(*bp)
+		if err != nil {
+			udpBufs.Put(bp)
+			return nil, 0, netip.AddrPort{}, err
+		}
+		return bp, n, from, nil
+	}
+	r := udpReadStates.Get().(*udpReadState)
+	err := s.raw.Read(r.attempt)
+	if err == nil {
+		err = r.err
+	}
+	bp, n, addr := r.bp, r.n, r.addr
+	r.recycle()
+	if err != nil {
+		if bp != nil {
+			udpBufs.Put(bp)
+		}
+		return nil, 0, netip.AddrPort{}, err
+	}
+	switch a := addr.(type) {
+	case *syscall.SockaddrInet4:
+		return bp, n, netip.AddrPortFrom(netip.AddrFrom4(a.Addr), uint16(a.Port)), nil
+	case *syscall.SockaddrInet6:
+		ip := netip.AddrFrom16(a.Addr).Unmap()
+		if a.ZoneId != 0 && ip.Is6() {
+			ip = ip.WithZone(canonicalZone(strconv.Itoa(int(a.ZoneId))))
+		}
+		return bp, n, netip.AddrPortFrom(ip, uint16(a.Port)), nil
+	default:
+		udpBufs.Put(bp)
+		return nil, 0, netip.AddrPort{}, syscall.EAFNOSUPPORT
+	}
+}
+
 // directPacketConn is DIRECT's packet connection: unconnected sockets that serve every destination of the association, one
 // per address family. With one family in use, which is nearly always, ReadFrom reads that socket itself. When the second
 // socket opens, the connection switches (once) to one reader goroutine per socket feeding a channel, because a read cannot
 // wait on two sockets.
 type directPacketConn struct {
-	x     *direct
-	first *udpSlot
+	x         *direct
+	first     *udpSlot
+	firstPort uint16
 
-	mu     sync.Mutex // guards second, the switch to multi mode and the deadline hand-over
-	second *udpSlot
-	multi  atomic.Bool // set under mu, after second and the channels exist
-	closed atomic.Bool
+	mu         sync.Mutex // guards second, secondPort, the switch to multi mode and the deadline hand-over
+	second     *udpSlot
+	secondPort uint16
+	multi      atomic.Bool // set under mu, after second and the channels exist
+	closed     atomic.Bool
 
 	// Made when the second socket opens (before multi is set), so an association in one family pays for none of them.
 	in       chan udpDatagram // what the readers got
@@ -496,7 +723,11 @@ type udpDatagram struct {
 }
 
 func newDirectPacketConn(x *direct, pc net.PacketConn, is4 bool) *directPacketConn {
-	return &directPacketConn{x: x, first: newUDPSlot(pc, is4)}
+	return &directPacketConn{
+		x:         x,
+		first:     newUDPSlot(pc, is4),
+		firstPort: trackDirectUDPPort(pc),
+	}
 }
 
 // udpBufs holds the read buffers of the packet connections; a datagram is at most 65535 bytes.
@@ -515,11 +746,16 @@ func (c *directPacketConn) slotFor(is4 bool) (*udpSlot, error) {
 	if c.closed.Load() {
 		return nil, net.ErrClosed
 	}
+	if err := acquireDirectUDPSocket(); err != nil {
+		return nil, err
+	}
 	pc, err := c.x.o.socks.listen(context.Background(), udpNetwork(is4))
 	if err != nil {
+		releaseDirectUDPSocket(1)
 		return nil, err
 	}
 	c.second = newUDPSlot(pc, is4)
+	c.secondPort = trackDirectUDPPort(pc)
 	c.in, c.quit, c.wake = make(chan udpDatagram, 16), make(chan struct{}), make(chan struct{}, 1)
 	c.multi.Store(true)
 	go c.pump(c.second)
@@ -545,10 +781,8 @@ func (c *directPacketConn) nudge() {
 // pump reads one socket for the multi mode until the connection closes or the socket fails.
 func (c *directPacketConn) pump(s *udpSlot) {
 	for {
-		bp := udpBufs.Get().(*[]byte)
-		n, from, err := s.readFrom(*bp)
+		bp, n, from, err := s.readPacket()
 		if err != nil {
-			udpBufs.Put(bp)
 			if c.closed.Load() {
 				return
 			}
@@ -583,13 +817,10 @@ func (c *directPacketConn) WriteTo(p []byte, to netip.AddrPort) (int, error) {
 
 func (c *directPacketConn) ReadFrom() ([]byte, func(), netip.AddrPort, error) {
 	if !c.multi.Load() {
-		bp := udpBufs.Get().(*[]byte)
-		put := func() { udpBufs.Put(bp) }
-		n, from, err := c.first.readFrom(*bp)
+		bp, n, from, err := c.first.readPacket()
 		if err == nil {
-			return (*bp)[:n], put, from, nil
+			return (*bp)[:n], func() { udpBufs.Put(bp) }, from, nil
 		}
-		put()
 		if !c.multi.Load() {
 			return nil, nil, netip.AddrPort{}, err
 		}
@@ -679,10 +910,18 @@ func (c *directPacketConn) Close() error {
 		return nil
 	}
 	second := c.second
+	secondPort := c.secondPort
 	if c.quit != nil {
 		close(c.quit)
 	}
 	c.mu.Unlock()
+	untrackDirectUDPPort(c.firstPort)
+	untrackDirectUDPPort(secondPort)
+	released := int64(1)
+	if second != nil {
+		released = 2
+	}
+	releaseDirectUDPSocket(released)
 	err := c.first.pc.Close()
 	if second != nil {
 		_ = second.pc.Close()

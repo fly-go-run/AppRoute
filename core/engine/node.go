@@ -205,10 +205,11 @@ func (p *nodePacket) WriteTo(b []byte, to netip.AddrPort) (int, error) {
 	return p.PacketConn.WriteTo(b, net.UDPAddrFromAddrPort(to))
 }
 func (p *nodePacket) ReadFrom() ([]byte, func(), netip.AddrPort, error) {
-	bp := udpBufs.Get().(*[]byte)
-	n, a, err := p.PacketConn.ReadFrom(*bp)
+	bp, n, a, err := p.readPacket()
 	if err != nil {
-		udpBufs.Put(bp)
+		if bp != nil {
+			udpBufs.Put(bp)
+		}
 		return nil, nil, netip.AddrPort{}, err
 	}
 	u, ok := a.(*net.UDPAddr)
@@ -218,6 +219,30 @@ func (p *nodePacket) ReadFrom() ([]byte, func(), netip.AddrPort, error) {
 	}
 	return (*bp)[:n], func() { udpBufs.Put(bp) }, u.AddrPort(), nil
 }
+
+func (p *nodePacket) readPacket() (*[]byte, int, net.Addr, error) {
+	if mobileUDPReads.Load() {
+		if reader, ok := p.PacketConn.(V2O.LazyPacketReader); ok {
+			return readLazyPacket(reader)
+		}
+	}
+	bp := udpBufs.Get().(*[]byte)
+	n, a, err := p.PacketConn.ReadFrom(*bp)
+	return bp, n, a, err
+}
+
+// A framed or queued transport can wait for data without reserving 64 KiB.
+func readLazyPacket(reader V2O.LazyPacketReader) (*[]byte, int, net.Addr, error) {
+	r := udpReadStates.Get().(*udpReadState)
+	n, a, err := reader.ReadFromLazy(r.acquire)
+	bp := r.bp
+	r.recycle()
+	if err == nil && bp == nil {
+		err = errors.New("packet reader returned without a buffer")
+	}
+	return bp, n, a, err
+}
+
 func (p *nodePacket) Resolve(ctx context.Context, d *V2X.Dest) (netip.AddrPort, error) {
 	ip := d.IP
 	if d.Host != "" {

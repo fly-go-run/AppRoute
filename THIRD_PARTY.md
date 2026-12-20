@@ -4,7 +4,7 @@ Every piece of borrowed or linked third-party code is recorded here: project, li
 
 The About panel's credits are generated from this file (`scripts/gen-credits.py`, checked by `scripts/test_credits.py`): every `##` or `###` heading of the form `<name> — <license>` is listed with its license and the address on its `- Project:` line, and an `- Includes:` line adds the grouped dependencies. A heading without ` — <license>` (our own code, build-time tools that do not ship) is not credited.
 
-AppRoute ships its own native Go V2 core (`core/` + `V2/`) with no GPL / LGPL / AGPL dependencies. `core/` and `V2/` are checked together with the release build tags by `scripts/license-gate.sh`.
+The Rust core is the default for macOS, iOS and Android. The legacy Go packages `core/` and `V2/` are checked together by `scripts/license-gate.sh`.
 
 ## approute-rules rule sets (bundled snapshot) — MIT, WTFPL, APNIC terms
 
@@ -102,9 +102,28 @@ Every dependency of the V2 Go module (`V2/go.mod`) and every piece of source cop
 - Adapted: `V2/outbound/anytls/deadline.go` follows the shape of Go's `net/pipe.go` `pipeDeadline` (BSD-3-Clause, Copyright The Go Authors, the standard library of the pinned Go 1.27.2); the file carries an origin comment.
 - Test only: `V2/outbound/anytls/anytlstest/singbox.go` starts sing-box v1.13.18 (GPL-3.0) as a separate process from a binary built from source in the user cache (`GOBIN=~/Library/Caches/AppRoute-fixtures/sing-box-1.13.18 go install github.com/sagernet/sing-box/cmd/sing-box@v1.13.18`); it is never linked into or shipped with anything. The engine tests use the independently written `anytlstest` server; external sing-box interoperability remains a separate-process test.
 
+### tailscale-rs — BSD-3-Clause
+
+- Project: https://github.com/tailscale/tailscale-rs, version 0.7.1. The published crate checksums in `rust-tailnet/Cargo.lock` identify the exact sources. See [the upstream notice](rust-tailnet/LICENSE.tailscale).
+- The built-in Tailscale of the Rust-core hosts (macOS, iOS, Android) since 2026-12-18, when the Go tsnet bridge `V2/tsbridge` was deleted. `rust-tailnet/prepare.py` extends the pinned SDK in the build directory for peer enumeration, TCP source port selection, registration, sensitive log redaction, DERP measurement deduplication and a complete device shutdown (background tasks stop with their owner, `Device::stop` through a shared handle). The isolated test control and relay options are only enabled by the lab build.
+
+### geiserx_ts_tka — BSD-3-Clause
+
+- Project: https://github.com/GeiserX/tailscale-rs, crate `geiserx_ts_tka` 0.68.0. [BSD notice](rust-tailnet/LICENSE.tailscale). AppRoute uses signed authority replay, Ed25519 node-key verification and re-signing in the Rust Tailscale client. The project uses ed25519-dalek and ed25519-zebra through this verification path.
+- The local `ts_tunnel` 0.7.1 adapter uses ring 0.17.14 for the same ChaCha20-Poly1305 transport format. The original counters, replay window, session and handshake are unchanged.
+
+### smoltcp — 0BSD
+
+- Project: https://github.com/smoltcp-rs/smoltcp, 0.14.0 in the Rust Tailscale module (`rust-tailnet/`). A local extension in `rust-tailnet/sdk/transport.py` reclaims payload buffers in TIME_WAIT. The proxy's separate smoltcp 0.12.0 remains unchanged.
+
+### kameo — MIT OR Apache-2.0
+
+- Project: https://github.com/tqwewe/kameo, 0.21.1. The Rust Tailscale runtime uses the actor message framework. `rust-tailnet/sdk/transport.py` returns an error instead of panicking when a forwarded message meets a closed or full mailbox (async and immediate forwarding), and notifies a supervised actor's sibling links when its supervisor shuts down for good.
+
 ### tailscale.com (tsnet) — BSD-3-Clause
 
 - Project: https://github.com/tailscale/tailscale, module `tailscale.com`, version v1.104.1 (commit `9a522a9786c97eb7910c01ccb7bd66557b04c910`; `V2/go.mod`, `V2/go.sum`), BSD 3-Clause License (`LICENSE` in the module, plus its `PATENTS` file: an additional patent grant). Since V2-R7 it replaces the metacubex fork of the same project (and with it `github.com/metacubex/tailscale`, `metacubex/tailscale-wireguard-go` and `metacubex/gvisor`, which are no longer in the build; `core/go.mod` lost the first two).
+- Since 2026-12-18 it ships only in the legacy Go core (`APPROUTE_GO_CORE` on macOS and iOS, and the Go router `approuted-go`); the Rust-core hosts use tailscale-rs above. The end-to-end tests of the Rust backend (`V2/tailnetlab`, test-only) use a tsnet node as the reference peer.
 - Used as a published module, no files copied and no patch: `tsnet` (the embedded node), `client/local` (the in-process local API), `ipn`, `ipn/ipnstate`, `net/dnscache`, `net/netns`, `envknob`, and what they import (control and DERP clients, magicsock, the user-space WireGuard engine, netcheck, port mapping). The test bed `V2/outbound/tailscale/lab` uses its test control server (`tstest/integration/testcontrol`), DERP server and STUN server; it is imported by tests only and never ships.
 - Build tags: the shipped build passes the `ts_omit_*` tags listed in `scripts/tailscale-tags.txt` (`scripts/build-core.sh`), which compile out the log uploader (logtail), the proxy-settings code (useproxy), metrics, policy, the web client, SSH, Taildrop and the other services this app does not offer; Tailnet Lock stays in.
 - Our paths: `V2/outbound/tailscale/` (the outbound; `api.go` is the one file that touches interfaces upstream does not promise to keep: `Server.Sys()`, the netstack dialer, the magicsock rebind, `dnscache.Get().Forward`, `netns`), wired into the core by `core/engine/tailscale.go` and `node.go`; state in `<core home>/tailscale` at run time.
@@ -135,3 +154,25 @@ Every dependency of the V2 Go module (`V2/go.mod`) and every piece of source cop
 ### Go standard library and runtime — BSD-3-Clause
 
 - Project: https://github.com/golang/go, version 1.27.2 (`go.mod` pin; `LICENSE` and `PATENTS` of the Go distribution). Every Go binary of the app links it; `V2/outbound/anytls/deadline.go` follows the shape of its `net/pipe.go` (see above).
+
+## Rust core and optional keyword index
+
+The Rust engine (the default core of the macOS, iOS and Android apps and of the
+router daemon) and the optional keyword index use the crates in the
+[Cargo inventory](rust-core/DEPENDENCIES.md). Versions and checksums are pinned
+in [Cargo.lock](rust-core/Cargo.lock). The bridge column identifies the crates
+used when building only the keyword index. The Rust engine includes snapshots from TransparentProxy/RuleSets
+compiled at build time. Its TLS and AEAD implementations use ring, including
+native C and assembly. WebSocket and HTTP/2 use tokio-tungstenite and h2. QUIC and HTTP/3 use
+quinn, h3 and h3-quinn. The SIP022/023 client and Hysteria2 packet codec
+use the RustCrypto AES, BLAKE2 and ChaCha20-Poly1305 crates, the BLAKE3
+crate and ring. Android backup encryption uses ring.
+The independent benchmark and interoperability tests launch external
+FlClashCore, Mihomo and sing-box executables supplied locally. No code or
+binary from those projects is included in the Rust engine or its test harness.
+
+### Apple and Android HTTP module engine — MIT, Apache-2.0, Zlib
+
+- Includes: Hyper, hyper-util, http-body-util, rcgen, time, rquickjs and QuickJS-NG. See the Cargo inventory for exact versions and transitive dependencies.
+- Project: https://github.com/hyperium/hyper
+- Used by the macOS, iOS and Android Rust cores for HTTP/1.1, client-side HTTP/2, temporary local development identities and bounded JavaScript module tasks. The JavaScript engine is built from the QuickJS-NG sources bundled in rquickjs-sys. The notices are in App/HTTPModuleLicenses.txt.

@@ -1,6 +1,6 @@
 # Linux / OpenWrt 软路由部署指南（`approuted`）
 
-`approuted` 是基于 AppRoute 同一套 Go V2 内核编译的零依赖静态 Linux 守护进程（支持 `linux/amd64` 与 `linux/arm64`），提供：
+`approuted` 是零依赖的静态 Linux 守护进程（支持 `linux/amd64` 与 `linux/arm64`）。Releases 和 `scripts/build-router.sh` 提供 Go V2 版，源码树也可构建与客户端共用 Rust 内核的版本（见第 5 节）。两者提供：
 
 - TCP `REDIRECT` + UDP `TPROXY`（`nftables`）透明代理
 - 可选局域网 `SOCKS5` 入口
@@ -34,7 +34,7 @@ APPROUTED_WITH_TAILSCALE=1 scripts/build-router.sh  # 编入内置 Tailscale (ts
 1. 将二进制复制到路由器（`/usr/local/bin/approuted` 或 OpenWrt 的 `/usr/bin/approuted`）并 `chmod +x`。
 2. 复制 [config.example.yaml](config.example.yaml) 到 `/etc/approuted/config.yaml` 并填入你的订阅或节点链接：
    ```sh
-   mkdir -p /etc/approuted /var/lib/approuted /usr/share/approuted/rulesets
+   mkdir -p /etc/approuted /var/lib/approuted /usr/share/approuted/rulesets   # OpenWrt 改用 /etc/approuted/state，见第 4 节
    chmod 600 /etc/approuted/config.yaml
    ```
 3. （可选）将仓库内 `TransparentProxy/RuleSets/*` 复制到 `/usr/share/approuted/rulesets/` 作为首次启动离线兜底快照。
@@ -56,6 +56,12 @@ systemctl enable --now approuted
 
 ## 4. OpenWrt / iStoreOS（procd + nftables + dnsmasq）
 
+OpenWrt 的 `/var` 是指向内存盘 `/tmp` 的链接，重启后清空。在 YAML 中设置 `home_dir: /etc/approuted/state`，手动选择、今日流量和订阅缓存才能在重启后保留。Rust 版在闪存上每 15 分钟最多写一次流量，停止服务和 WAN 变化时立即写入。数据目录位于内存盘时，启动日志会给出提示。
+
+升级时请使用同一版本的二进制、启动脚本、守护脚本和防火墙脚本。守护脚本从当前进程获取启动时的 DNS 模式。修改 `dns.mode` 后需要重启服务，热加载会保留原模式。
+
+启动时会向本机的 approuted DNS 和 dnsmasq 分别查询 A 记录。探测先尝试 `baidu.com`，失败后尝试 `example.com`。收到可用地址后才会写入 `/tmp/approuted.ready`。如果 dnsmasq 重启失败或探测持续失败，守护脚本会撤回接管规则和 DNS 转发配置。可用 `logread -e approuted` 查看失败原因。
+
 `deploy/linux/openwrt/` 提供带有崩溃自动回滚保护的 OpenWrt 服务脚本（如果 `approuted` 异常退出，会立即撤回 `nftables` 与 `dnsmasq` 接管规则，确保局域网自动恢复直连不断网）：
 
 ```sh
@@ -66,4 +72,19 @@ install -m 755 deploy/linux/openwrt/approuted.init /etc/init.d/approuted
 /etc/init.d/approuted start
 ```
 
-启动后访问 `http://<路由器IP>:9091` 即可打开内嵌 Web UI 管理节点、设备策略与规则集。
+示例控制器默认监听回环地址。可通过本机端口转发或受保护的反向代理打开 Web UI。设置非空的 `controller.secret`。如需局域网直连，显式配置可从 LAN 和回环访问的控制器监听地址，并在防火墙限制访问来源。
+
+网关配置的 `dns.listen` 应为 `:1053` 或 `[::]:1053`，以同时接收 dnsmasq 的回环转发和 LAN 的 IPv4、IPv6 重定向。当前脚本默认 TCP REDIRECT 7894、UDP TPROXY 7893。升级前核对实际 YAML 与服务环境，旧示例使用过 7895。
+
+## 5. Rust 路由器内核
+
+目前的预编译下载使用 Go/V2。要使用 Rust 版，请安装 Rust 对应的 musl 目标。跨平台构建还需 Zig，ARM64 栈检查需要 Python 3 和 LLVM 工具。在仓库根目录执行以下命令。
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+scripts/build-rust-core.sh router arm64
+```
+
+AMD64 使用 `x86_64-unknown-linux-musl` 和 `router amd64`。产物为 `.build/router/approuted-rs-linux-<arch>` 与同名 `.sha256` 文件。构建脚本用 `rust-lld` 链接 musl 并在裁剪符号前验证 mallocng。
+
+将候选程序单独复制到设备，校验文件后先运行 `-config /etc/approuted/config.yaml -check`。需要验证实际连接时使用 `-shadow`，DNS、SOCKS5 和控制器分别监听回环端口 21053、21080 和 29091。此模式需要出站标记权限，不接管局域网。验证后停止影子进程，保留原程序和配置备份，再安排服务切换。Rust 版状态保存在独立的 `home_dir/rust/` 目录。详见 [Rust 内核文档](../../rust-core/README.md)。

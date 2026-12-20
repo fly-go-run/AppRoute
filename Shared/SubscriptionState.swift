@@ -204,3 +204,8 @@ enum SubscriptionFailure {
 
     private static var messagePattern: Regex<(Substring, Substring, Substring)> { /subscription ([A-Za-z0-9_-]{1,32})(?::| has| is) ?(.*)/ }
 }
+
+/// Private app-to-extension request. The response is never part of status or its cache.
+struct SubscriptionNodeRequest: Codable, Sendable {
+    let subscriptionNode: String
+}

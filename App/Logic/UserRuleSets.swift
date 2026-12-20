@@ -39,7 +39,7 @@ enum UserRuleSets {
 
         var text: String {
             switch self {
-            case .invalidURL: return "网址需要以 http:// 或 https:// 开头"
+            case .invalidURL: return "网址需要以 https:// 开头"
             case .invalidName: return "名称不能为空，不能含空格或逗号"
             case .nameTaken: return "名称已被使用"
             case .unknown: return "找不到这个规则集"
@@ -50,6 +50,13 @@ enum UserRuleSets {
     }
 
     static func isBuiltin(_ name: String) -> Bool { DefaultProfile.builtinRuleSetNames.contains(name) }
+
+    /// An address the core fetches a rule set from: a subscription's (`SubscriptionEdit.validURL`), HTTPS only, as the core
+    /// requires of every rule set. Returns the trimmed text.
+    static func validURL(_ text: String) -> String? {
+        guard let url = SubscriptionEdit.validURL(text), url.lowercased().hasPrefix("https://") else { return nil }
+        return url
+    }
 
     /// A name the core accepts (no space, comma or line break) and the page can show.
     static func isValidName(_ name: String) -> Bool {
@@ -157,7 +164,7 @@ enum UserRuleSets {
     // MARK: Edits
 
     static func adding(_ draft: Draft, id: String, to configuration: ProxyConfiguration) -> Result<ProxyConfiguration, Problem> {
-        guard let url = SubscriptionEdit.validURL(draft.url) else { return .failure(.invalidURL) }
+        guard let url = validURL(draft.url) else { return .failure(.invalidURL) }
         guard isValidName(draft.name) else { return .failure(.invalidName) }
         var config = configuration
         guard var profile = config.profile else { return .failure(.unavailable) }
@@ -175,7 +182,7 @@ enum UserRuleSets {
     /// Replaces the set called `name` with the draft: its address, type, format, name and target. A changed name must be free and
     /// no custom rule may use the old one.
     static func updating(_ name: String, with draft: Draft, in configuration: ProxyConfiguration) -> Result<ProxyConfiguration, Problem> {
-        guard let url = SubscriptionEdit.validURL(draft.url) else { return .failure(.invalidURL) }
+        guard let url = validURL(draft.url) else { return .failure(.invalidURL) }
         guard isValidName(draft.name) else { return .failure(.invalidName) }
         var config = configuration
         guard var profile = config.profile, let index = profile.ruleSets.firstIndex(where: { $0.name == name }), !isBuiltin(name) else {

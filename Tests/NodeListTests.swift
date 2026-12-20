@@ -286,6 +286,13 @@ final class NodeListTests: XCTestCase {
 
     // MARK: Same node or not
 
+    func testADuplicateIsShownUnderTheNameOfTheNodeItRepeats() {
+        let one = "vless://\(NodeFixtures.uuid)@a.example.com:443?type=ws#A"
+        let rows = list([one]).previewAdding(one + "\n" + one.replacingOccurrences(of: "#A", with: "#C") + "\nvless://\(NodeFixtures.uuid)@b.example.com:443#B\nvless://\(NodeFixtures.uuid)@b.example.com:443#B")
+        XCTAssertEqual(rows.map(\.status), [.duplicate, .duplicate, .new, .duplicate])
+        XCTAssertEqual(rows.map(\.name), ["A", "A", "B", "B"], "never a fresh `A 2` the line will not get")
+    }
+
     func testAnEscapedAmpersandInAValueIsNotASeparator() {
         let one = "vless://\(NodeFixtures.uuid)@a.example.com:443?path=%2Fws%3Ffoo%3D1%26security%3Dtls&type=ws#A"
         let two = "vless://\(NodeFixtures.uuid)@a.example.com:443?path=%2Fws%3Ffoo%3D1&security=tls&type=ws#B"
@@ -702,5 +709,19 @@ final class NodeListTests: XCTestCase {
         XCTAssertEqual(socksEntry.security, "TLS")
         XCTAssertFalse(socksEntry.description.contains("sample-password"))
         XCTAssertFalse(socksEntry.description.contains("alice"))
+    }
+}
+
+final class SOCKSBase64PathTests: XCTestCase {
+    func testSlashInPayloadIsNotAPath() throws {
+        let encoded = Data("usr:a?@example.org:1080".utf8).base64EncodedString()
+        XCTAssertTrue(encoded.contains("/"))
+        for address in [encoded, encoded.replacingOccurrences(of: "/", with: "_"), "usr:a%3F@example.org:1080/path"] {
+            let link = "socks://\(address)?remarks=demo&tls=1"
+            let row = try XCTUnwrap(NodeList(text: "").previewAdding(link).first)
+            XCTAssertEqual(row.hostPort, "example.org:1080")
+            XCTAssertEqual(row.name, "demo")
+            XCTAssertEqual(NodeList(text: link).nodes.first?.security, "TLS")
+        }
     }
 }

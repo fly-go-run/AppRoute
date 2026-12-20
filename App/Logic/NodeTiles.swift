@@ -51,6 +51,27 @@ struct NodeTile: Equatable, Identifiable, Sendable {
         return protocolLabel
     }
 
+    /// The one fact on the leading side of a node tile's bottom line (MW1): the delay owns the trailing side, so the leading side
+    /// says a single thing, the first there is of the gateway warning (LR2), the source where another tile of the section has
+    /// the same title (it says which node this is; a speed is one measurement), the speed measured in this session, the
+    /// protocol. What gives way stays in the tooltip (`help` always has the protocol and the source).
+    enum LeadingFact: Equatable, Sendable {
+        /// `网关接管`: actionable, never shortened.
+        case warning(String)
+        /// The source of a node whose title another tile of the section shares; shortened in the middle, never dropped.
+        case source(String)
+        case speed(String)
+        case label(String)
+    }
+
+    var leadingFact: LeadingFact? {
+        guard kind == .node else { return nil }
+        if let line { return .warning(line) }
+        if showsSource, let source { return .source(source) }
+        if let downloadSpeed { return .speed(downloadSpeed) }
+        return bottomLeading.map(LeadingFact.label)
+    }
+
     /// The title already says the protocol (`香港 Hysteria2` for `Hysteria 2`): the line would repeat it. Compared by the label's
     /// name (its first word, with a version number that follows, `Hysteria 2`), case and spaces ignored, so `美国 Reality` still
     /// gets `VLESS Reality`.

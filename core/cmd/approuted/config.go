@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,16 @@ const (
 	defaultHomeDir     = "/var/lib/approuted"
 	defaultSnapshotDir = "/usr/share/approuted/rulesets"
 	defaultFakeIPRange = "198.18.0.1/16"
+)
+
+// Outbound modes, as on the Mac (UX8): 规则 keeps the rule area; 全局 / 直连 replace it with MATCH to 节点选择 / DIRECT.
+// Device policies and strict destinations come first and apply in every mode. The mode is a Web UI switch, so it lives
+// in home_dir rather than in the owner's YAML.
+const (
+	modeRule             = "rule"
+	modeGlobal           = "global"
+	modeDirect           = "direct"
+	outboundModeFileName = "outbound-mode"
 )
 
 type Config struct {
@@ -62,6 +73,9 @@ type Config struct {
 
 	// UseDefaultRules appends the built-in China-direct / Foreign-proxy rule chain (default: true).
 	UseDefaultRules *bool `yaml:"use_default_rules"`
+
+	// OutboundMode is read from home_dir/outbound-mode (rule / global / direct), never from the YAML.
+	OutboundMode string `yaml:"-"`
 }
 
 type InboundConfig struct {
@@ -117,7 +131,34 @@ func loadConfig(path string) (*loadedConfig, error) {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	applyDefaults(&cfg)
+	cfg.OutboundMode = readOutboundMode(cfg.HomeDir)
 	return buildLoadedConfig(cfg)
+}
+
+// readOutboundMode returns the stored mode, or 规则 when there is none or it is not one of the three.
+func readOutboundMode(home string) string {
+	b, err := os.ReadFile(filepath.Join(home, outboundModeFileName))
+	if err != nil {
+		return modeRule
+	}
+	switch m := strings.TrimSpace(string(b)); m {
+	case modeGlobal, modeDirect:
+		return m
+	default:
+		return modeRule
+	}
+}
+
+func writeOutboundMode(home, mode string) error {
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(home, outboundModeFileName)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(mode+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func applyDefaults(cfg *Config) {
@@ -200,24 +241,17 @@ func buildLoadedConfig(cfg Config) (*loadedConfig, error) {
 
 	var ruleLines []string
 	ruleLines = append(ruleLines, deviceRules...)
-	for _, r := range cfg.Rules {
-		if line := strings.TrimSpace(r); line != "" {
-			ruleLines = append(ruleLines, line)
-		}
-	}
-	if cfg.RulesFile != "" {
-		b, err := os.ReadFile(cfg.RulesFile)
+	switch cfg.OutboundMode {
+	case modeGlobal:
+		ruleLines = append(ruleLines, "MATCH,"+engine.SelectGroup)
+	case modeDirect:
+		ruleLines = append(ruleLines, "MATCH,DIRECT")
+	default:
+		ruleArea, err := userRuleLines(cfg)
 		if err != nil {
-			return nil, fmt.Errorf("read rules_file %s: %w", cfg.RulesFile, err)
+			return nil, err
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "#") {
-				ruleLines = append(ruleLines, l)
-			}
-		}
-	}
-	if *cfg.UseDefaultRules {
-		ruleLines = append(ruleLines, defaultRouterRules()...)
+		ruleLines = append(ruleLines, ruleArea...)
 	}
 	if len(ruleLines) == 0 {
 		ruleLines = append(ruleLines, "MATCH,"+engine.SelectGroup)
@@ -276,6 +310,31 @@ func buildLoadedConfig(cfg Config) (*loadedConfig, error) {
 		devices:    devices,
 		dnsOpts:    dnsOpts,
 	}, nil
+}
+
+// userRuleLines is the rule area of 规则 mode: inline rules, then rules_file, then the built-in chain.
+func userRuleLines(cfg Config) ([]string, error) {
+	var lines []string
+	for _, r := range cfg.Rules {
+		if line := strings.TrimSpace(r); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if cfg.RulesFile != "" {
+		b, err := os.ReadFile(cfg.RulesFile)
+		if err != nil {
+			return nil, fmt.Errorf("read rules_file %s: %w", cfg.RulesFile, err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "#") {
+				lines = append(lines, l)
+			}
+		}
+	}
+	if *cfg.UseDefaultRules {
+		lines = append(lines, defaultRouterRules()...)
+	}
+	return lines, nil
 }
 
 func buildDefaultProfile(cfg Config, secrets map[string]string) engine.Profile {
@@ -365,6 +424,7 @@ func (l *loadedConfig) redactedSummary() map[string]any {
 		"strictDomains":    l.cfg.StrictDestinations.Domains,
 		"strictCIDRs":      l.cfg.StrictDestinations.CIDRs,
 		"strictTarget":     l.strictTarget(),
+		"outboundMode":     l.cfg.OutboundMode,
 	}
 	if len(l.restartRequired) > 0 {
 		out["restartRequired"] = append([]string(nil), l.restartRequired...)

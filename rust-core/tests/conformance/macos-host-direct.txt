@@ -1,0 +1,14 @@
+# Flows the macOS extension hands to the system before the core sees them (LAN1), copied from
+# TransparentProxy/Logic/LocalNetwork.swift (ranges, linkScopedRanges, excluded) and
+# FlowDecision.swift (local TCP, link-scoped TCP and UDP; never port 53) at 25247c96.
+# Format: <tcp|any> <cidr>, or "not <cidr>" for a carve-out; port 53 never matches.
+tcp 10.0.0.0/8
+tcp 172.16.0.0/12
+tcp 192.168.0.0/16
+tcp fc00::/7
+any 169.254.0.0/16
+any 224.0.0.0/4
+any 255.255.255.255/32
+any fe80::/10
+any ff00::/8
+not fd7a:115c:a1e0::/48

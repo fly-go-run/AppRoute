@@ -106,7 +106,7 @@ struct NodePasteDraft: CustomStringConvertible, CustomDebugStringConvertible {
 
     static func subscriptionInfo(of line: String) -> (address: String, name: String?)? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let direct = SubscriptionEdit.validURL(trimmed) { return (direct, nil) }
+        if let direct = SubscriptionEdit.recognizedURL(trimmed) { return (direct, nil) }
         guard let sep = trimmed.range(of: "://"), trimmed[..<sep.lowerBound].lowercased() == "sub" else { return nil }
         let rest = String(trimmed[sep.upperBound...])
         let hashSplit = rest.firstIndex(of: "#")
@@ -116,7 +116,7 @@ struct NodePasteDraft: CustomStringConvertible, CustomDebugStringConvertible {
         let payload = querySplit.map { String(beforeHash[..<$0]) } ?? beforeHash
         let queryText = querySplit.map { String(beforeHash[beforeHash.index(after: $0)...]) }
         guard let decoded = decodeBase64UTF8(payload)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let valid = SubscriptionEdit.validURL(decoded) else { return nil }
+              let valid = SubscriptionEdit.recognizedURL(decoded) else { return nil }
         var name = fragment.flatMap { $0.isEmpty ? nil : ($0.removingPercentEncoding ?? $0) }
         if name == nil, let queryText {
             for pair in queryText.split(separator: "&", omittingEmptySubsequences: true) {
@@ -185,6 +185,11 @@ enum NodeNaming {
         name.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? name
     }
 
+    /// A group or node name the rule syntax can carry; one with a comma or newline can never be chosen.
+    static func isExpressible(_ name: String) -> Bool {
+        RoutingRules.rule(for: AppPolicy(match: .executable(path: "/"), displayName: "", action: .proxy(target: name))) != nil
+    }
+
     /// The core renames a node with an empty or built-in name to `节点-<position>`.
     static func isReserved(_ name: String) -> Bool {
         RoutingProfile.reservedNames.contains(name) || RoutingProfile.reservedNames.contains(name.uppercased())
@@ -224,9 +229,9 @@ enum NodeNaming {
 
         var text: String {
             switch self {
-            case .empty: return "名称不能为空"
+            case .empty: return "不能为空"
             case .taken: return "已有同名节点"
-            case .reserved: return "这个名称已被内置目标或策略组使用"
+            case .reserved: return "与策略组或内置目标重名"
             case .suffix: return "名称不能以「\(RoutingRules.fallbackSuffix.trimmingCharacters(in: .whitespaces))」或「\(RoutingProfile.entrySuffix.trimmingCharacters(in: .whitespaces))」结尾"
             case .controlCharacters: return "名称不能包含换行"
             case .notExpressible: return "名称含逗号，规则无法引用它"
@@ -339,7 +344,7 @@ struct NodeList: Equatable, Sendable {
         if name.hasSuffix(RoutingRules.fallbackSuffix) || name.hasSuffix(RoutingProfile.entrySuffix) { return .suffix }
         if NodeNaming.isReserved(name) || taken.contains(name) { return .reserved }
         if name != current, nodes.contains(where: { $0.name == name }) { return .taken }
-        if needsRuleSafeName, name != current, !AppList.isExpressible(target: name) { return .notExpressible }
+        if needsRuleSafeName, name != current, !NodeNaming.isExpressible(name) { return .notExpressible }
         return nil
     }
 
@@ -450,7 +455,12 @@ struct NodeList: Equatable, Sendable {
     /// named `<协议> <服务器>`.
     func previewAdding(_ text: String) -> [AddRow] {
         var used = Set(nodes.map(\.name)).union(taken)
-        var identities = Set(slots.compactMap { slot -> String? in if case let .node(_, link) = slot { return link.identity } else { return nil } })
+        // Each link already there (stored, or earlier in this paste) by identity, with the name it has: a duplicate row is shown
+        // under that name, not under a fresh ` 2` it will never get.
+        var identities: [String: String] = [:]
+        for slot in slots {
+            if case let .node(entry, link) = slot, identities[link.identity] == nil { identities[link.identity] = entry.name }
+        }
         var rows: [AddRow] = []
         for (index, raw) in text.components(separatedBy: .newlines).enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
@@ -459,14 +469,15 @@ struct NodeList: Equatable, Sendable {
                 rows.append(AddRow(id: index, status: Self.unreadableStatus(line), name: nil, protocolLabel: nil, hostPort: nil, link: nil))
                 continue
             }
-            let name = Self.freshName(for: link, used: used)
-            let entry = link.entry(named: name)
-            if identities.contains(link.identity) {
-                rows.append(AddRow(id: index, status: .duplicate, name: name, protocolLabel: entry.protocolLabel, hostPort: entry.hostPort, link: nil))
+            if let existing = identities[link.identity] {
+                let entry = link.entry(named: existing)
+                rows.append(AddRow(id: index, status: .duplicate, name: existing, protocolLabel: entry.protocolLabel, hostPort: entry.hostPort, link: nil))
                 continue
             }
+            let name = Self.freshName(for: link, used: used)
+            let entry = link.entry(named: name)
             used.insert(name)
-            identities.insert(link.identity)
+            identities[link.identity] = name
             rows.append(AddRow(id: index, status: .new, name: name, protocolLabel: entry.protocolLabel, hostPort: entry.hostPort,
                                link: link.rewritten(line: line, name: name)))
         }
@@ -832,17 +843,16 @@ private struct ParsedLink: Equatable, Sendable {
             host = hostPart
             portText = ""
         }
-        // Shadowrocket exports SOCKS5 as socks://base64(user:pass@host:port)?remarks=… (or base64(host:port)).
-        if scheme == "socks5", userinfo.isEmpty, portText.isEmpty, let decoded = decodeBase64(host) {
-            let addr: String
-            if let at = decoded.lastIndex(of: "@") {
-                addr = String(decoded[decoded.index(after: at)...])
-            } else {
-                addr = decoded
-            }
-            if let (h, pt) = splitHostPort(addr), !h.isEmpty, let n = Int(pt), (1...65535).contains(n) {
+        // A slash inside standard base64 is data. Try the whole payload
+        // before the path-stripped form used by ordinary proxy URLs.
+        if scheme == "socks5", userinfo.isEmpty, portText.isEmpty {
+            for payload in beforeQuery == host ? [host] : [beforeQuery, host] {
+                guard let decoded = decodeBase64(payload) else { continue }
+                let addr = decoded.lastIndex(of: "@").map { String(decoded[decoded.index(after: $0)...]) } ?? decoded
+                guard let (h, pt) = splitHostPort(addr), !h.isEmpty, let n = Int(pt), (1...65535).contains(n) else { continue }
                 host = h
                 portText = pt
+                break
             }
         }
         guard !host.isEmpty else { return .unreadable }
@@ -882,7 +892,7 @@ private struct ParsedLink: Equatable, Sendable {
         text.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? text
     }
 
-    /// A query as Go's `url.ParseQuery` reads it: `&`-separated, `+` is a space, escapes are decoded, `;` is an error. `strict`
+    /// Match the Rust importer: percent-decode components, preserving literal plus signs. Strict mode
     /// returns nil where Go reports an error (a bad escape, a semicolon); otherwise those parts are kept raw.
     private static func queryItems(_ text: String?, strict: Bool) -> [(String, String)]? {
         guard let text else { return [] }
@@ -891,8 +901,7 @@ private struct ParsedLink: Equatable, Sendable {
             if strict, pair.contains(";") { return nil }
             let (key, value) = splitOnce(String(pair), at: "=")
             func decode(_ raw: String) -> String? {
-                let spaced = raw.replacingOccurrences(of: "+", with: " ")
-                return spaced.removingPercentEncoding ?? (strict ? nil : spaced)
+                raw.removingPercentEncoding ?? (strict ? nil : raw)
             }
             guard let k = decode(key), let v = decode(value ?? "") else { return nil }
             items.append((k, v))

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,6 +74,9 @@ func netstackDialTCP(ctx context.Context, srv *tsnet.Server, dst netip.AddrPort)
 
 // rebindAndRestun re-opens WireGuard's sockets and probes the network again; established flows inside the stack stay.
 func rebindAndRestun(srv *tsnet.Server) {
+	if runtime.GOOS == "android" {
+		srv.Sys().NetMon.Get().InjectEvent()
+	}
 	ms := srv.Sys().MagicSock.Get()
 	ms.Rebind()
 	ms.ReSTUN("approute-network-change")

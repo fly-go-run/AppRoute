@@ -1,0 +1,15 @@
+inbound:
+  redir_port: 7894
+dns:
+  listen: "127.0.0.1:11053"
+controller:
+  secret: rr1-fixture
+devices:
+  - {cidr: 192.0.2.5, policy: DIRECT}
+  - {cidr: 192.0.2.0/24, name: lab, policy: 节点选择, strict: true}
+strict_destinations:
+  domains: [".EXAMPLE.COM."]
+  cidrs: ["203.0.113.8", "2001:db8::/32"]
+nodes: ["socks5://198.51.100.3:1080#upstream"]
+intranet_domains: ["office.test"]
+rules: ["DOMAIN,custom.test,REJECT"]

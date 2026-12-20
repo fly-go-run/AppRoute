@@ -17,6 +17,10 @@ struct RuleSetRow: Identifiable, Equatable, Sendable {
     /// The core could not refresh it: what 重试 tries again.
     let updateFailed: Bool
     var skipped: Int = 0
+    /// The rules the core loaded; nil until it has reported the set.
+    var ruleCount: Int? = nil
+    /// The one grey fact under the title (MW1): `22 条`. The set's own name and its age are the tooltip.
+    var countText: String? { ruleCount.map { "\($0) 条" } }
     /// The word beside the target for a set that loads but not whole; the reason is `skippedNote`, its tooltip.
     var skippedWord: String? { skipped > 0 ? Self.skippedWord(skipped) : nil }
     var skippedNote: String? { skipped > 0 ? Self.skippedNote(skipped) : nil }
@@ -41,7 +45,8 @@ struct RuleSetRow: Identifiable, Equatable, Sendable {
             return RuleSetRow(name: set.name, title: DefaultProfile.ruleSetTitles[set.name] ?? set.name, target: set.target,
                               help: parts.isEmpty ? nil : parts.joined(separator: "，"),
                               problem: unknown ? "配置里没有这个规则集" : problem(for: kind),
-                              updateFailed: !unknown && problem(for: kind) != nil, skipped: provider?.skipped ?? 0)
+                              updateFailed: !unknown && problem(for: kind) != nil, skipped: provider?.skipped ?? 0,
+                              ruleCount: provider?.ruleCount)
         }
     }
 

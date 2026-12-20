@@ -177,6 +177,9 @@ func (c *trafficCounter) sealDue() bool {
 	}
 	c.sampleLocked()
 	c.min.seal(boundary)
+	if mobileMaintenance {
+		c.flushIfDueLocked()
+	}
 	return true
 }
 
@@ -202,6 +205,7 @@ func (c *trafficCounter) sealedMinutes() []*SealedMinute {
 // clock and covers the whole span. An early wake-up just waits again.
 func (c *trafficCounter) runMinutes(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
+	lastSave := c.now().Truncate(time.Minute)
 	for {
 		now := c.now()
 		timer := c.newTimer(max(now.Truncate(time.Minute).Add(time.Minute).Sub(now), time.Millisecond))
@@ -211,6 +215,15 @@ func (c *trafficCounter) runMinutes(ctx context.Context, wg *sync.WaitGroup) {
 			return
 		case <-timer.C:
 			c.sealDue()
+			if mobileMaintenance {
+				// Share this wake-up with Fake-IP persistence. Do disk I/O
+				// outside the traffic lock, including on a wall-clock jump.
+				now := c.now().Truncate(time.Minute)
+				if now.Before(lastSave) || now.Sub(lastSave) >= fakeStateInterval {
+					saveChangedFakePool()
+					lastSave = now
+				}
+			}
 		}
 	}
 }

@@ -359,7 +359,7 @@ private struct ConnectionsList: View {
                 .compactMap { $0.value.first?.app }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     CalmSegmentedPill(
                         items: ConnectionFilter.allCases.map { .init(value: $0, label: $0.label) },
                         selection: $filter
@@ -372,7 +372,7 @@ private struct ConnectionsList: View {
                     Spacer(minLength: 0)
                 }
                 .font(.system(size: 12))
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
                 .frame(height: 44)
                 Divider()
             }
@@ -382,7 +382,7 @@ private struct ConnectionsList: View {
 
     /// The app the list is narrowed to: an accent-tinted capsule with its remove button.
     private func appChip(_ app: AppFilter) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(app.name).lineLimit(1)
             Button { nav.connectionFilter = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
                 .buttonStyle(.plain)
@@ -390,8 +390,8 @@ private struct ConnectionsList: View {
                 .accessibilityLabel("清除应用筛选")
         }
         .foregroundStyle(Color.accentColor)
-        .padding(.leading, 9)
-        .padding(.trailing, 7)
+        .padding(.leading, 8)
+        .padding(.trailing, 8)
         .frame(height: 22)
         .background(Color.accentColor.opacity(0.14), in: Capsule())
         .help("只看 \(app.name) 的连接")

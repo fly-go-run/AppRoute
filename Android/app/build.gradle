@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+android {
+    namespace 'org.approute.android'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'org.approute.android'
+        buildConfigField "boolean", "MODULE_DEVICE_TEST", project.hasProperty("moduleDeviceTest").toString()
+        minSdk 29
+        targetSdk 36
+        versionCode 15
+        versionName '0.3.6'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Opt in only for local upgrades over the 0.1 debug APK.
+            if (project.hasProperty('localSigning')) signingConfig signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('rust/libs')
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('snapshot')
+}
+dependencies {
+    implementation 'androidx.lifecycle:lifecycle-viewmodel:2.9.1'
+    implementation platform('androidx.compose:compose-bom:2025.06.01')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.1'
+}
+tasks.register('bundleAssets', Sync) {
+    from(rootProject.file('../rust-core/src/http_modules')) { include 'runtime.js' }
+    from(rootProject.file('../App')) { include 'HTTPModuleLicenses.txt' }
+    into layout.buildDirectory.dir('snapshot')
+}
+tasks.register('buildRustTunnel', Exec) {
+    workingDir rootProject.file('..')
+    environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
+    commandLine 'bash', 'scripts/build-rust-android.sh'
+}
+tasks.named('preBuild').configure { dependsOn 'bundleAssets', 'buildRustTunnel' }

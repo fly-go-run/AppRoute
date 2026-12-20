@@ -482,7 +482,6 @@ struct DecisionChain: Equatable {
                                   value: "\(ByteText.format(info.upload ?? 0)) / \(ByteText.format(info.download ?? 0))"))
         }
         if let endpoint = record.remoteEndpoint, !endpoint.isEmpty { details.append(Detail(label: "远端地址", value: endpoint)) }
-        if let pid = record.pid { details.append(Detail(label: "进程 ID", value: String(pid))) }
         var processName: String?
         if let path = record.executablePath, !path.isEmpty {
             // The file name on one line; the full path is the tooltip and what the context menu copies or shows.
@@ -496,6 +495,8 @@ struct DecisionChain: Equatable {
         if record.signingIdentifier != app.bundleIdentifier, record.signingIdentifier != processName {
             details.append(Detail(label: "签名标识", value: record.signingIdentifier, help: record.signingIdentifier))
         }
+        // The process's name is what the owner looks for; its number last (MW1).
+        if let pid = record.pid { details.append(Detail(label: "进程 ID", value: String(pid))) }
         return details
     }
 }

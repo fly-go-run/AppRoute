@@ -58,7 +58,7 @@ struct ConfigurationBackup {
         try encoder.encode(document).write(to: fileURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
         try secrets.write(configuration.shareLinks.isEmpty ? nil : configuration.shareLinks)
-        try urlSecrets?.write(Self.encodeSecrets(urls: configuration.secretURLs, localSources: configuration.localSources))
+        try urlSecrets?.write(Self.encodeSecrets(urls: configuration.secretURLs, localSources: configuration.localSources, modules: configuration.modules))
     }
 
     /// The second secret item: the URLs as a flat JSON `{id: url}` (as before), or, while there are local YAML sources (their
@@ -66,25 +66,26 @@ struct ConfigurationBackup {
     private struct Secrets: Codable {
         var urls: [String: String]
         var localSources: [String: String]
+        var modules: [RouteModule]?
     }
 
-    private static func encodeSecrets(urls: [String: String], localSources: [String: String]) -> String? {
+    private static func encodeSecrets(urls: [String: String], localSources: [String: String], modules: [RouteModule]) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data: Data?
-        if localSources.isEmpty {
+        if localSources.isEmpty && modules.isEmpty {
             data = urls.isEmpty ? nil : try? encoder.encode(urls)
         } else {
-            data = try? encoder.encode(Secrets(urls: urls, localSources: localSources))
+            data = try? encoder.encode(Secrets(urls: urls, localSources: localSources, modules: modules.isEmpty ? nil : modules))
         }
         return data.map { String(decoding: $0, as: UTF8.self) }
     }
 
-    private static func decodeSecrets(_ text: String?) -> (urls: [String: String], localSources: [String: String]) {
-        guard let data = text.map({ Data($0.utf8) }) else { return ([:], [:]) }
-        if let flat = try? JSONDecoder().decode([String: String].self, from: data) { return (flat, [:]) }
-        if let nested = try? JSONDecoder().decode(Secrets.self, from: data) { return (nested.urls, nested.localSources) }
-        return ([:], [:])
+    private static func decodeSecrets(_ text: String?) -> Secrets {
+        guard let data = text.map({ Data($0.utf8) }) else { return Secrets(urls: [:], localSources: [:]) }
+        if let flat = try? JSONDecoder().decode([String: String].self, from: data) { return Secrets(urls: flat, localSources: [:]) }
+        if let nested = try? JSONDecoder().decode(Secrets.self, from: data) { return nested }
+        return Secrets(urls: [:], localSources: [:])
     }
 
     /// nil when there is no backup file; throws when the share links cannot be read, so the caller neither restores a
@@ -102,12 +103,16 @@ struct ConfigurationBackup {
         ]
         if let profile = document.profile { stored[CoreConfigurationKey.profile] = profile }
         if let mode = document.outboundMode, mode != .rule { stored[CoreConfigurationKey.outboundMode] = mode.rawValue }
+        var modules = [RouteModule]()
         if let urlSecrets {
             let secrets = Self.decodeSecrets(try urlSecrets.read())
+            modules = secrets.modules ?? []
             if !secrets.urls.isEmpty { stored[CoreConfigurationKey.secretURLs] = secrets.urls }
             if !secrets.localSources.isEmpty { stored[CoreConfigurationKey.localSources] = secrets.localSources }
         }
-        return ProxyConfiguration(providerConfiguration: stored)
+        var config = ProxyConfiguration(providerConfiguration: stored)
+        config.modules = modules
+        return config
     }
 }
 

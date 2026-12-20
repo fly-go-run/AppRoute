@@ -122,8 +122,11 @@ func (c *trafficCounter) start(dir string) {
 	c.min.reset(c.now())
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
-	c.wg.Add(2)
-	go c.run(ctx, &c.wg)
+	if !mobileMaintenance {
+		c.wg.Add(1)
+		go c.run(ctx, &c.wg)
+	}
+	c.wg.Add(1)
 	go c.runMinutes(ctx, &c.wg)
 }
 
@@ -162,6 +165,10 @@ func (c *trafficCounter) tick() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sampleLocked()
+	c.flushIfDueLocked()
+}
+
+func (c *trafficCounter) flushIfDueLocked() {
 	if c.dirty && c.now().Sub(c.lastFlush) >= trafficFlushEvery {
 		c.flushLocked()
 	}
@@ -273,9 +280,15 @@ func trafficSide(info *ConnInfo) (direct, ok bool) {
 
 // today is the local day's totals so far, with the live connections included.
 func (c *trafficCounter) today() TrafficToday {
+	return c.todaySnapshot(true)
+}
+
+func (c *trafficCounter) todaySnapshot(sample bool) TrafficToday {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.sampleLocked()
+	if sample {
+		c.sampleLocked()
+	}
 	day := c.now().Format(trafficDayLayout)
 	v := c.days[day]
 	return TrafficToday{Day: day, Proxy: v.Proxy, Direct: v.Direct}

@@ -24,5 +24,10 @@
 	<array>
 		<string>$(APPROUTE_IOS_APP_GROUP)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(APPROUTE_IOS_BUNDLE_ID)</string>
+		<string>$(AppIdentifierPrefix)$(APPROUTE_APP_BUNDLE_ID).sync</string>
+	</array>
 </dict>
 </plist>

@@ -1,0 +1,545 @@
+{
+  "note": "PL2-M3 source cases (docs/specs/PL2-control-plane-in-core.md). Every case runs under every profile through approute_rust::sources, the one implementation all targets share; a profile differs only in its store (Android seals bodies with its key). Bodies: good, other (usable), html, empty (unusable). A subscription's URL is https://<id>.example.test/sub; served names what a download returns (absent: it fails). at: seconds after the case starts, the clock the backoff reads. A step checks due before its pass, then the URLs downloaded, the subscriptions left out and each subscription's error after it. A pass that ends with a usable body is committed. A step's subscriptions names the configuration in effect for it (default: all); cached lists the subscriptions whose cache file exists after it.",
+  "owners": {
+    "android": "core",
+    "router": "core",
+    "macos": "host until PL2-M3 phase 2",
+    "ios": "host until PL2-M3 phase 2"
+  },
+  "cases": [
+    {
+      "name": "manual-interval-never-auto-refreshes",
+      "note": "interval -1 is manual: the timer never downloads it, however old its cache; a manual refresh does. A manual subscription without any cache still needs a body.",
+      "subscriptions": [
+        {
+          "id": "m",
+          "interval": -1,
+          "cache": "good",
+          "ageSecs": 864000
+        },
+        {
+          "id": "n",
+          "interval": -1
+        }
+      ],
+      "served": {
+        "m": "other",
+        "n": "good"
+      },
+      "steps": [
+        {
+          "at": 0,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "n"
+          ],
+          "leftOut": []
+        },
+        {
+          "at": 60,
+          "due": false,
+          "pass": "timer",
+          "downloads": [],
+          "leftOut": []
+        },
+        {
+          "at": 86400,
+          "due": false
+        },
+        {
+          "at": 86400,
+          "pass": "refresh",
+          "ids": [
+            "m"
+          ],
+          "downloads": [
+            "m"
+          ],
+          "leftOut": [],
+          "errors": {
+            "m": null,
+            "n": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "interval-schedules-the-timer",
+      "note": "A cache older than its interval is due; a fresh one is not, and an explicit load never refreshes a usable cache, only the timer does.",
+      "subscriptions": [
+        {
+          "id": "hourly",
+          "interval": 3600,
+          "cache": "good",
+          "ageSecs": 7200
+        },
+        {
+          "id": "daily",
+          "interval": 0,
+          "cache": "good",
+          "ageSecs": 7200
+        }
+      ],
+      "served": {
+        "hourly": "other",
+        "daily": "other"
+      },
+      "steps": [
+        {
+          "at": 0,
+          "due": true,
+          "pass": "load",
+          "downloads": [],
+          "leftOut": []
+        },
+        {
+          "at": 0,
+          "pass": "timer",
+          "downloads": [
+            "hourly"
+          ],
+          "leftOut": []
+        },
+        {
+          "at": 60,
+          "due": false
+        }
+      ]
+    },
+    {
+      "name": "backoff-doubles-to-six-hours-and-manual-refresh-resets-it",
+      "note": "A failed download backs off 300 s, doubling to 6 h. Until then the timer and an explicit load leave it alone; a manual refresh downloads at once and starts the backoff over.",
+      "subscriptions": [
+        {
+          "id": "a",
+          "interval": 3600
+        }
+      ],
+      "served": {},
+      "steps": [
+        {
+          "at": 0,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ],
+          "leftOut": [
+            "a"
+          ],
+          "errors": {
+            "a": "download"
+          }
+        },
+        {
+          "at": 299,
+          "due": false,
+          "pass": "load",
+          "downloads": [],
+          "leftOut": [
+            "a"
+          ]
+        },
+        {
+          "at": 300,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 899,
+          "due": false
+        },
+        {
+          "at": 900,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 2099,
+          "due": false
+        },
+        {
+          "at": 2100,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 4499,
+          "due": false
+        },
+        {
+          "at": 4500,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 9299,
+          "due": false
+        },
+        {
+          "at": 9300,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 18899,
+          "due": false
+        },
+        {
+          "at": 18900,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 38099,
+          "due": false
+        },
+        {
+          "at": 38100,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 59699,
+          "due": false
+        },
+        {
+          "at": 59700,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 81299,
+          "due": false
+        },
+        {
+          "at": 81300,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ]
+        },
+        {
+          "at": 81301,
+          "due": false,
+          "pass": "refresh",
+          "downloads": [
+            "a"
+          ],
+          "leftOut": [
+            "a"
+          ],
+          "errors": {
+            "a": "download"
+          }
+        },
+        {
+          "at": 81600,
+          "due": false
+        },
+        {
+          "at": 81601,
+          "due": true
+        }
+      ]
+    },
+    {
+      "name": "one-bad-source-isolated-on-cold-start",
+      "note": "A cached body without usable nodes and a fresh download of a login page are both refused: that subscription is left out with a parse error and the others load.",
+      "subscriptions": [
+        {
+          "id": "good",
+          "interval": 43200,
+          "cache": "good",
+          "ageSecs": 60
+        },
+        {
+          "id": "bad",
+          "interval": 43200,
+          "cache": "html",
+          "ageSecs": 60
+        },
+        {
+          "id": "empty",
+          "interval": 43200
+        }
+      ],
+      "served": {
+        "bad": "html",
+        "empty": "empty"
+      },
+      "steps": [
+        {
+          "at": 0,
+          "pass": "load",
+          "downloads": [
+            "bad",
+            "empty"
+          ],
+          "leftOut": [
+            "bad",
+            "empty"
+          ],
+          "errors": {
+            "good": null,
+            "bad": "parse",
+            "empty": "parse"
+          }
+        }
+      ]
+    },
+    {
+      "name": "offline-with-cache-starts",
+      "note": "Offline, a subscription with a usable cache starts from it, however old; the timer's failed download keeps it and says why.",
+      "subscriptions": [
+        {
+          "id": "a",
+          "interval": 43200,
+          "cache": "good",
+          "ageSecs": 172800
+        }
+      ],
+      "served": {},
+      "steps": [
+        {
+          "at": 0,
+          "pass": "load",
+          "downloads": [],
+          "leftOut": [],
+          "errors": {
+            "a": null
+          }
+        },
+        {
+          "at": 0,
+          "due": true,
+          "pass": "timer",
+          "downloads": [
+            "a"
+          ],
+          "leftOut": [],
+          "errors": {
+            "a": "download"
+          }
+        }
+      ]
+    },
+    {
+      "name": "no-cache-and-failure-marks-only-that-source",
+      "note": "A subscription with neither cache nor download is left out and marked unavailable; the rest start.",
+      "subscriptions": [
+        {
+          "id": "a",
+          "interval": 43200,
+          "cache": "good",
+          "ageSecs": 60
+        },
+        {
+          "id": "b",
+          "interval": 43200
+        }
+      ],
+      "served": {},
+      "steps": [
+        {
+          "at": 0,
+          "pass": "load",
+          "downloads": [
+            "b"
+          ],
+          "leftOut": [
+            "b"
+          ],
+          "errors": {
+            "a": null,
+            "b": "download"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a-recovered-source-joins-and-saves",
+      "note": "Once its server answers, a left-out subscription is downloaded, cached and no longer due.",
+      "subscriptions": [
+        {
+          "id": "a",
+          "interval": 43200
+        }
+      ],
+      "served": {
+        "a": "good"
+      },
+      "steps": [
+        {
+          "at": 0,
+          "due": true,
+          "pass": "load",
+          "downloads": [
+            "a"
+          ],
+          "leftOut": [],
+          "errors": {
+            "a": null
+          }
+        },
+        {
+          "at": 60,
+          "due": false,
+          "pass": "load",
+          "downloads": [],
+          "leftOut": []
+        }
+      ]
+    },
+    {
+      "name": "cache-cleanup-follows-the-configuration",
+      "note": "A subscription the configuration no longer names loses its cache file and usage at the next commit; one named again downloads afresh.",
+      "subscriptions": [
+        {
+          "id": "a",
+          "interval": 43200,
+          "cache": "good",
+          "ageSecs": 60
+        },
+        {
+          "id": "b",
+          "interval": 43200,
+          "cache": "other",
+          "ageSecs": 60
+        }
+      ],
+      "served": {
+        "b": "other"
+      },
+      "steps": [
+        {
+          "at": 0,
+          "pass": "load",
+          "downloads": [],
+          "leftOut": [],
+          "cached": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "at": 0,
+          "subscriptions": [
+            "a"
+          ],
+          "pass": "load",
+          "downloads": [],
+          "leftOut": [],
+          "cached": [
+            "a"
+          ]
+        },
+        {
+          "at": 0,
+          "pass": "load",
+          "downloads": [
+            "b"
+          ],
+          "leftOut": [],
+          "cached": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an-unusable-cache-is-due-like-a-missing-one",
+      "note": "A cache file that holds no usable body (a login page, an empty body, a bad checksum or key) is left out like a missing cache and stays due after its backoff, whatever its file time and interval, manual included.",
+      "subscriptions": [
+        {
+          "id": "daily",
+          "interval": 86400,
+          "cache": "html",
+          "ageSecs": 60
+        },
+        {
+          "id": "manual",
+          "interval": -1,
+          "cache": "empty",
+          "ageSecs": 60
+        }
+      ],
+      "served": {},
+      "steps": [
+        {
+          "at": 0,
+          "pass": "load",
+          "downloads": [
+            "daily",
+            "manual"
+          ],
+          "leftOut": [
+            "daily",
+            "manual"
+          ],
+          "errors": {
+            "daily": "download",
+            "manual": "download"
+          }
+        },
+        {
+          "at": 299,
+          "due": false
+        },
+        {
+          "at": 300,
+          "subscriptions": [
+            "daily"
+          ],
+          "due": true
+        },
+        {
+          "at": 300,
+          "subscriptions": [
+            "manual"
+          ],
+          "due": true
+        },
+        {
+          "at": 300,
+          "pass": "timer",
+          "downloads": [
+            "daily",
+            "manual"
+          ],
+          "leftOut": [
+            "daily",
+            "manual"
+          ]
+        }
+      ]
+    }
+  ]
+}

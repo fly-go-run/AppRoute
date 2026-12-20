@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -72,6 +71,8 @@ type OutPacket struct {
 
 // Config configures the gVisor TUN stack.
 type Config struct {
+	Identity engine.Identity // Platform identity when no per-flow attribution is available.
+	Identify func(network string, src, dst netip.AddrPort) engine.Identity // Optional per-flow owner lookup; a zero result falls back to Identity.
 	MTU           int
 	DNSAddrs      []netip.Addr            // Tunnel DNS IPs intercepted on TCP/UDP port 53 (e.g. 198.18.0.2)
 	DNSOptions    engine.RouterDNSOptions // Options passed to engine.AnswerRouterDNS (FakeIP, FilterAAAA, etc.)
@@ -127,6 +128,9 @@ type Stack struct {
 func New(cfg Config) (*Stack, error) {
 	if cfg.WriteBatch == nil && cfg.WritePackedBatch == nil {
 		return nil, errors.New("tun: WriteBatch or WritePackedBatch callback is required")
+	}
+	if cfg.Identity.Process == "" {
+		cfg.Identity.Process = "iOS"
 	}
 	if cfg.MTU <= 0 {
 		cfg.MTU = defaultMTU
@@ -403,37 +407,30 @@ func (t *Stack) appendPackedPacket(slab []byte, pkt *stack.PacketBuffer) []byte 
 	if totalLen <= 0 {
 		return slab
 	}
-	slices := pkt.AsSlices()
-	var firstByte byte
-	found := false
-	for _, s := range slices {
-		if len(s) > 0 {
-			firstByte = s[0]
-			found = true
-			break
+	// AsSlices allocates a slice of slices per packet. Walk the backing views
+	// directly, skipping any reserved but unused link/network header space.
+	views, skip := pkt.AsViewList()
+	start := len(slab)
+	slab = append(slab, 0, 0, 0, 0, 0)
+	for v := views.Front(); v != nil; v = v.Next() {
+		part := v.AsSlice()
+		if skip >= len(part) {
+			skip -= len(part)
+			continue
 		}
+		slab = append(slab, part[skip:]...)
+		skip = 0
 	}
-	if !found {
-		return slab
+	if len(slab)-start-5 != totalLen {
+		t.dropped.Add(1)
+		return slab[:start]
 	}
-	var proto uint8
-	switch firstByte >> 4 {
-	case 4:
-		proto = 4
-	case 6:
-		proto = 6
-	default:
-		return slab
+	proto := slab[start+5] >> 4
+	if proto != 4 && proto != 6 {
+		return slab[:start]
 	}
-	var hdr [5]byte
-	hdr[0] = proto
-	binary.LittleEndian.PutUint32(hdr[1:5], uint32(totalLen))
-	slab = append(slab, hdr[:]...)
-	for _, s := range slices {
-		if len(s) > 0 {
-			slab = append(slab, s...)
-		}
-	}
+	slab[start] = proto
+	binary.LittleEndian.PutUint32(slab[start+1:start+5], uint32(totalLen))
 	t.packetsOut.Add(1)
 	t.bytesOut.Add(uint64(totalLen))
 	return slab
@@ -474,6 +471,15 @@ func (t *Stack) isTunnelDNS(dst netip.AddrPort) bool {
 	return ok
 }
 
+func (t *Stack) identity(network string, src, dst netip.AddrPort) engine.Identity {
+	if t.cfg.Identify != nil {
+		if id := t.cfg.Identify(network, src, dst); id != (engine.Identity{}) {
+			return id
+		}
+	}
+	return t.cfg.Identity
+}
+
 func (t *Stack) handleTCP(r *tcp.ForwarderRequest) {
 	if t.closed.Load() {
 		r.Complete(true)
@@ -509,7 +515,11 @@ func (t *Stack) handleTCP(r *tcp.ForwarderRequest) {
 			t.serveTCPDNS(conn, src.Addr())
 			return
 		}
-		_ = engine.ServeTCPConnContext(t.ctx, conn, src, "", dst, engine.Identity{Process: "iOS"}, 0)
+		wait, ready := waiter.NewChannelEntry(relayReadEvents)
+		wq.EventRegister(&wait)
+		defer wq.EventUnregister(&wait)
+		relay := &relayTCPConn{TCPConn: conn, ep: ep, ready: ready}
+		_ = engine.ServeTCPConnContext(t.ctx, relay, src, "", dst, t.identity("tcp", src, dst), 0)
 	}()
 }
 
@@ -606,7 +616,7 @@ func (t *Stack) handleUDP(r *udp.ForwarderRequest) bool {
 		t.dropped.Add(1)
 		return false
 	}
-	group.attachFlow(dst, conn)
+	group.attachFlow(dst, conn, ep, &wq)
 	return true
 }
 
@@ -686,7 +696,7 @@ func (t *Stack) getOrCreateUDPGroup(src, initialDst netip.AddrPort) (*udpSourceG
 		t.ctx,
 		src,
 		initialDst,
-		engine.Identity{Process: "iOS"},
+		t.identity("udp", src, initialDst),
 		0,
 		g.deliverReply,
 		func() { g.lastUse.Store(time.Now().UnixNano()) },
@@ -768,7 +778,30 @@ func (t *Stack) ensureUDPReaperLocked() {
 	}()
 }
 
-func (g *udpSourceGroup) attachFlow(dst netip.AddrPort, conn *gonet.UDPConn) {
+// udpPayload borrows storage only when gVisor writes a packet. A packet can
+// span several views. Larger reassembled datagrams grow outside the pool.
+type udpPayload struct {
+	base *[]byte
+	data []byte
+}
+
+func (p *udpPayload) Write(b []byte) (int, error) {
+	if p.base == nil {
+		p.base = udpReadBufPool.Get().(*[]byte)
+		p.data = (*p.base)[:0]
+	}
+	p.data = append(p.data, b...)
+	return len(b), nil
+}
+
+func (p *udpPayload) release() {
+	if p.base != nil {
+		udpReadBufPool.Put(p.base)
+		*p = udpPayload{}
+	}
+}
+
+func (g *udpSourceGroup) attachFlow(dst netip.AddrPort, conn *gonet.UDPConn, ep tcpip.Endpoint, wq *waiter.Queue) {
 	entry := &udpFlowEntry{conn: conn}
 	entry.lastUse.Store(time.Now().UnixNano())
 
@@ -797,25 +830,40 @@ func (g *udpSourceGroup) attachFlow(dst netip.AddrPort, conn *gonet.UDPConn) {
 			g.mu.Unlock()
 			_ = conn.Close()
 		}()
-		bufPtr := udpReadBufPool.Get().(*[]byte)
-		defer udpReadBufPool.Put(bufPtr)
-		buf := *bufPtr
+		// One waiter per flow. Register before the first nonblocking read so
+		// an arrival or Close between the read and the select cannot be lost.
+		wait, ready := waiter.NewChannelEntry(waiter.ReadableEvents | waiter.EventErr | waiter.EventHUp)
+		wq.EventRegister(&wait)
+		defer wq.EventUnregister(&wait)
+		idle := time.NewTimer(defaultUDPFlowIdle)
+		defer idle.Stop()
+		var payload udpPayload
 		for !g.owner.closed.Load() {
-			_ = conn.SetReadDeadline(time.Now().Add(defaultUDPFlowIdle))
-			n, err := conn.Read(buf)
-			if err != nil {
-				if ne, ok := err.(net.Error); ok && ne.Timeout() {
-					// Keep this receive-heavy destination alive only if THIS destination received replies recently.
-					if time.Since(time.Unix(0, entry.lastUse.Load())) < defaultUDPFlowIdle {
-						continue
-					}
-				}
+			_, err := ep.Read(&payload, tcpip.ReadOptions{})
+			if err == nil {
+				now := time.Now().UnixNano()
+				entry.lastUse.Store(now)
+				g.lastUse.Store(now)
+				g.session.Send(dst, payload.data)
+				payload.release()
+				continue
+			}
+			payload.release()
+			if _, blocked := err.(*tcpip.ErrWouldBlock); !blocked {
 				return
 			}
-			now := time.Now().UnixNano()
-			entry.lastUse.Store(now)
-			g.lastUse.Store(now)
-			g.session.Send(dst, buf[:n])
+			select {
+			case <-g.owner.ctx.Done():
+				return
+			case <-ready:
+			case <-idle.C:
+				// Replies also extend this destination's lifetime.
+				remaining := defaultUDPFlowIdle - time.Since(time.Unix(0, entry.lastUse.Load()))
+				if remaining <= 0 {
+					return
+				}
+				idle.Reset(remaining)
+			}
 		}
 	}()
 }

@@ -195,6 +195,7 @@ enum CoreErrorCategory {
     static func of(_ error: Error) -> String {
         switch error {
         case is CoreStartSequence.TimedOut: timeout
+        case is CoreStartSequence.SubscriptionUnavailable: "subscriptionUnavailable"
         case is CoreStartSequence.Superseded: superseded
         case is CoreStartSequence.InvalidConfiguration, is CoreStartSequence.SwitchOnFailed: other
         default: of(coreMessage: error.localizedDescription)

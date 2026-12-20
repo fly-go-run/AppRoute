@@ -64,7 +64,7 @@ struct RoutePreviewInspector: View {
         ScrollViewReader { scroller in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                title.padding(.bottom, 10)
+                title.padding(.bottom, 12)
                 InspectorField("应用") {
                     Picker("应用", selection: $model.appID) {
                         ForEach(options) { Text($0.name).tag($0.id) }
@@ -91,6 +91,9 @@ struct RoutePreviewInspector: View {
                     case .loading:
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)
                     case let .done(result):
+                        if let label = controller.configuration.moduleLabel(for: result.moduleSource) {
+                            Label(label, systemImage: "square.stack.3d.up").font(.callout)
+                        }
                         DecisionChainView(steps: chain(for: result).steps, appKind: app.identity?.kind ?? .unknown, omitsApp: true)
                     case .failed:
                         Text("无法试算").foregroundStyle(.secondary).padding(.vertical, 4)
@@ -98,7 +101,7 @@ struct RoutePreviewInspector: View {
                 }
                 DiagnosisSection(model: diagnosis)
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         // A run starting or ending brings its section into view: it sits below the chain.
@@ -168,17 +171,17 @@ struct RoutePreviewInspector: View {
     private var app: PreviewApp { options.first { $0.id == model.appID } ?? PreviewApps.other }
 
     private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(model.host)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .help(model.host)
                 .layoutPriority(1)
             // The tag of the 节点 page's group type: a small grey capsule.
-            Text("试算").font(.caption).foregroundStyle(.secondary)
-                .padding(.horizontal, 6).padding(.vertical, 1)
+            Text("试算").font(.subheadline).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 1)
                 .background(.quaternary, in: Capsule())
                 .fixedSize()
                 .help(Self.limitsHelp)

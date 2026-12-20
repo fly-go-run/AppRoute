@@ -1,0 +1,347 @@
+// Transparent macOS flows target the application's resolver. Select the
+// route per question, and never send proxy DNS to that LAN address.
+use super::*;
+use crate::policy::{Exit, Flow, Policy};
+
+pub(crate) fn resolver_address(host: &str) -> io::Result<SocketAddr> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if ip.is_unspecified() || ip.is_multicast() {
+            return Err(invalid());
+        }
+        return Ok(SocketAddr::new(ip, 53));
+    }
+    let (addr, zone) = host.split_once('%').ok_or_else(invalid)?;
+    let ip = addr.parse::<std::net::Ipv6Addr>().map_err(|_| invalid())?;
+    if !ip.is_unicast_link_local() || zone.is_empty() || zone.len() >= libc::IF_NAMESIZE {
+        return Err(invalid());
+    }
+    let name = std::ffi::CString::new(zone).map_err(|_| invalid())?;
+    let index = zone
+        .parse::<u32>()
+        .unwrap_or_else(|_| unsafe { libc::if_nametoindex(name.as_ptr()) });
+    if index == 0 {
+        return Err(invalid());
+    }
+    Ok(std::net::SocketAddrV6::new(ip, 53, 0, index).into())
+}
+
+pub(crate) struct Query {
+    server: SocketAddr,
+    by_query: bool,
+    book: Option<Arc<crate::control::Book>>,
+    native: Option<Arc<crate::control::Native>>,
+    strict: bool,
+    udp: bool,
+    process: String,
+    path: String,
+    user: String,
+}
+
+impl Query {
+    pub(crate) fn new(f: &Flow, by_query: bool) -> io::Result<Self> {
+        Ok(Self {
+            server: resolver_address(f.host)?,
+            by_query,
+            book: None,
+            native: None,
+            strict: f.strict,
+            udp: f.udp,
+            process: f.process.to_owned(),
+            path: f.path.to_owned(),
+            user: f.user.to_owned(),
+        })
+    }
+    pub(crate) fn tracked(
+        mut self,
+        state: &State,
+        native: Option<Arc<crate::control::Native>>,
+    ) -> Self {
+        self.book = Some(state.book.clone());
+        self.native = native;
+        self
+    }
+    fn route(&self, policy: &Policy, domain: &str) -> Exit {
+        let addr = self.server.ip().to_string();
+        let host = if self.by_query { domain } else { &addr };
+        let flow = Flow {
+            udp: self.udp,
+            source: None,
+            in_port: None,
+            kind: "TUNNEL",
+            in_name: "native",
+            host,
+            port: 53,
+            process: &self.process,
+            path: &self.path,
+            user: &self.user,
+            strict: self.strict || policy.dns.protected(domain, None),
+        };
+        // Never resolve the question to evaluate an address rule.
+        policy.routed(&flow, Some(None)).0
+    }
+    pub(crate) async fn answer(&self, policy: &Policy, data: &[u8]) -> io::Result<Vec<u8>> {
+        let q = parse(data)?;
+        if q.has_flags(Flags::RESPONSE) || !q.answers.is_empty() || !q.name_servers.is_empty() {
+            return Err(invalid());
+        }
+        let domain = name(&q.questions[0].qname.to_string()).map_err(|_| invalid())?;
+        let exit = self.route(policy, &domain);
+        let dns = &policy.dns;
+        let trace = self.book.as_ref().map(|book| {
+            let addr = self.server.ip().to_string();
+            let flow = Flow {
+                host: &addr,
+                port: 53,
+                process: &self.process,
+                path: &self.path,
+                user: &self.user,
+                udp: self.udp,
+                strict: self.strict,
+                source: None,
+                in_port: None,
+                kind: "TUNNEL",
+                in_name: "native",
+            };
+            let mut trace = book.begin(&flow, &addr);
+            trace.native(self.native.clone());
+            trace.decide(&exit, None, "");
+            trace
+        });
+        let chain = match &exit {
+            Exit::Proxy(n) => n.name.as_str(),
+            Exit::Direct => "DIRECT",
+            _ => {
+                if let Some(t) = &trace {
+                    t.fail("rejected");
+                }
+                return encode(response(&q, RCODE::Refused));
+            }
+        };
+        let mark = |path: &str| {
+            if let Some(t) = &trace {
+                t.dns(path, &[chain]);
+                t.ready();
+            }
+        };
+        let strict = self.strict || dns.strict || dns.protected(&domain, Some(self.server.ip()));
+        // Never send private names to a public DNS service. Strict queries
+        // keep their encrypted-only path and blocked routes stay blocked.
+        let private = !strict && dns.desktop && dns.private_name(&domain);
+        if !private || domain == "use-application-dns.net" {
+            if let Some(answer) = dns.local(&q, &domain)? {
+                mark("fake");
+                return Ok(answer);
+            }
+        }
+        let result = timeout(QUERY_TIMEOUT, async {
+            if private || (!strict && matches!(exit, Exit::Direct)) {
+                if !dns.real_address(self.server.ip()) {
+                    return Err(invalid());
+                }
+                mark("forward");
+                return if self.udp {
+                    upstream(dns.upstream(), self.server, data).await
+                } else {
+                    tcp_upstream(dns.sockets(), self.server, data).await
+                };
+            }
+            let (_, epoch) = dns.server(&domain)?;
+            if !strict && !self.by_query && dns.desktop {
+                mark("core");
+                return dns
+                    .cached_exchange(None, epoch, data.to_vec(), None, true)
+                    .await;
+            }
+            if let Exit::Proxy(node) = &exit {
+                mark("doh");
+                return dns
+                    .cached_exchange(None, epoch, data.to_vec(), Some(node.clone()), false)
+                    .await;
+            }
+            Err(invalid())
+        })
+        .await;
+        let Ok(Ok(bytes)) = result else {
+            if let Some(t) = &trace {
+                t.fail("dns");
+            }
+            return encode(response(&q, RCODE::ServerFailure));
+        };
+        if self.udp
+            && bytes.len()
+                > q.opt()
+                    .map_or(512, |o| o.udp_packet_size.clamp(512, 4096) as usize)
+        {
+            let mut reply = response(&q, RCODE::NoError);
+            reply.set_flags(Flags::TRUNCATION);
+            return encode(reply);
+        }
+        Ok(bytes)
+    }
+    pub(crate) async fn stream(
+        &self,
+        mut io: tokio::net::UnixStream,
+        state: &State,
+    ) -> io::Result<()> {
+        loop {
+            timeout(Duration::from_secs(15), async {
+                let n = io.read_u16().await? as usize;
+                if !(12..=LIMIT).contains(&n) {
+                    return Err(invalid());
+                }
+                let mut data = vec![0; n];
+                io.read_exact(&mut data).await?;
+                let policy = state.policy.read().map_err(|_| invalid())?.clone();
+                state
+                    .meters
+                    .dns
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let reply = self.answer(&policy, &data).await?;
+                io.write_u16(reply.len() as u16).await?;
+                io.write_all(&reply).await
+            })
+            .await??;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Core;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::os::fd::FromRawFd;
+
+    fn query(name: &str) -> Vec<u8> {
+        let mut q = Packet::new_query(123);
+        q.questions.push(Question::new(
+            Name::new(name).unwrap(),
+            TYPE::A.into(),
+            CLASS::IN.into(),
+            false,
+        ));
+        encode(q).unwrap()
+    }
+
+    fn policy() -> Policy {
+        Policy::compile(&json!({"version":1,"nodes":[{"name":"via","type":"http","server":"node.invalid","port":443}],
+            "dns":{"hosts":{"local.test":"192.0.2.3"}},"rules":"DOMAIN,private.test,via\nDOMAIN,deny.test,REJECT\nMATCH,DIRECT"}).to_string()).unwrap()
+    }
+    #[test]
+    fn routes_by_question_without_resolving_first() {
+        let p = policy();
+        let f = Flow {
+            udp: true,
+            source: None,
+            in_port: None,
+            kind: "TUNNEL",
+            in_name: "native",
+            host: "192.168.1.1",
+            port: 53,
+            process: "",
+            path: "",
+            user: "",
+            strict: false,
+        };
+        let q = Query::new(&f, true).unwrap();
+        assert!(matches!(q.route(&p, "private.test"), Exit::Proxy(_)));
+        assert!(matches!(q.route(&p, "deny.test"), Exit::Reject));
+        assert!(matches!(q.route(&p, "local.test"), Exit::Direct));
+        let strict = Query::new(&Flow { strict: true, ..f }, false).unwrap();
+        assert!(matches!(strict.route(&p, "local.test"), Exit::StrictDenied));
+        assert!(matches!(resolver_address("fe80::1%7"),Ok(SocketAddr::V6(ip)) if ip.scope_id()==7));
+        for invalid in ["fe80::1%0", "2001:db8::1%7", "example.test%7"] {
+            assert!(resolver_address(invalid).is_err());
+        }
+    }
+    #[test]
+    fn native_tcp_and_udp_query_flag_passes_through_ffi() {
+        let p = policy();
+        let c = Core::start_policy(p, Some(crate::desktop::Desktop::new(None))).unwrap();
+        let addr = c"192.168.1.1".as_ptr();
+        let by_query = crate::ffi::ArFlowOptions::anonymous(4);
+        let fd = unsafe { crate::ffi::ar_core_open_tcp(&c, addr, 53, &by_query) };
+        assert!(fd >= 0);
+        let mut stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let fd = unsafe { crate::ffi::ar_core_open_udp(&c, &by_query) };
+        assert!(fd >= 0);
+        let udp = unsafe { std::os::unix::net::UnixDatagram::from_raw_fd(fd) };
+        udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let peer = wire::encode("192.168.1.1", 53);
+        for (name, rcode) in [
+            ("local.test", RCODE::NoError),
+            ("deny.test", RCODE::Refused),
+        ] {
+            let q = query(name);
+            stream.write_all(&(q.len() as u16).to_be_bytes()).unwrap();
+            stream.write_all(&q).unwrap();
+            let mut n = [0; 2];
+            stream.read_exact(&mut n).unwrap();
+            let mut answer = vec![0; u16::from_be_bytes(n) as usize];
+            stream.read_exact(&mut answer).unwrap();
+            assert_eq!(parse(&answer).unwrap().rcode(), rcode);
+            udp.send(&[peer.as_slice(), q.as_slice()].concat()).unwrap();
+            let mut frame = [0; 2048];
+            let n = udp.recv(&mut frame).unwrap();
+            assert_eq!(&frame[..peer.len()], &peer);
+            assert_eq!(&frame[peer.len()..n], &answer);
+        }
+    }
+
+    #[tokio::test]
+    async fn private_names_follow_local_resolver_unless_strict_or_blocked() {
+        let resolver = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let p=Policy::compile(r#"{"version":1,"dns":{"desktopDNS":true,"splitZones":["office.test"]},"nodes":[{"type":"http","name":"via","server":"127.0.0.1","port":1}],"rules":"DOMAIN,blocked.corp,REJECT\nMATCH,via"}"#).unwrap();
+        let f = Flow {
+            udp: true,
+            host: "127.0.0.1",
+            port: 53,
+            strict: false,
+            in_name: "native",
+            source: None,
+            in_port: None,
+            kind: "TUNNEL",
+            process: "",
+            path: "",
+            user: "",
+        };
+        let mut request = Query::new(&f, false).unwrap();
+        request.server = resolver.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut buf = [0; 512];
+            for name in ["git.corp", "vpn.office.test"] {
+                let (n, src) = timeout(Duration::from_secs(2), resolver.recv_from(&mut buf))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let q = parse(&buf[..n]).unwrap();
+                assert_eq!(q.questions[0].qname.to_string(), name);
+                resolver
+                    .send_to(&encode(response(&q, RCODE::NoError)).unwrap(), src)
+                    .await
+                    .unwrap();
+            }
+            let mut buf = [0; 512];
+            assert!(
+                timeout(Duration::from_millis(100), resolver.recv_from(&mut buf))
+                    .await
+                    .is_err()
+            );
+        });
+        for name in ["git.corp", "vpn.office.test"] {
+            let bytes = request.answer(&p, &query(name)).await.unwrap();
+            assert_eq!(parse(&bytes).unwrap().rcode(), RCODE::NoError);
+        }
+        request.by_query = true;
+        let blocked = request.answer(&p, &query("blocked.corp")).await.unwrap();
+        assert_eq!(parse(&blocked).unwrap().rcode(), RCODE::Refused);
+        request.strict = true;
+        let guarded = request.answer(&p, &query("git.corp")).await.unwrap();
+        assert_eq!(parse(&guarded).unwrap().rcode(), RCODE::ServerFailure);
+        server.await.unwrap();
+    }
+}

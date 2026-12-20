@@ -32,7 +32,7 @@ enum IOSDisplay {
         switch raw.lowercased() {
         case "proxy": return "代理"
         case "direct": return "直连"
-        case "reject", "block", "blocked": return "拦截"
+        case "reject", "block", "blocked": return "已拦截"
         case "ok", "success": return "正常"
         case "failed", "fail", "error": return "失败"
         case "timeout": return "超时"
@@ -42,10 +42,18 @@ enum IOSDisplay {
         case "refused": return "连接被拒绝"
         case "unreachable": return "目标不可达"
         case "http5xx": return "服务端错误"
-        case "strict-direct": return "严格模式拦截"
-        case "quic-blocked": return "QUIC 已拒绝"
+        case "strict-direct": return "已拦截"
+        case "quic-blocked": return "QUIC 已拦截"
         case "udp-unsupported": return "节点不支持 UDP"
         default: return raw
+        }
+    }
+
+    /// Why an outcome happened when the outcome's own word does not say it (`strict-direct` reads 已拦截).
+    static func outcomeReason(_ raw: String) -> String? {
+        switch raw.lowercased() {
+        case "strict-direct": return "严格模式"
+        default: return nil
         }
     }
 
@@ -81,111 +89,40 @@ enum IOSDisplay {
     }
 }
 
-/// Latency is the one coloured value: green up to 500 ms, orange from 1000 ms and 超时, the text colour between.
-/// Colours are concrete so a row inside a `Button` is never tinted blue.
+/// Latency is the one coloured value: green up to 500 ms, orange from 1000 ms and 超时, the text colour between
+/// (`IOSColors`). Colours are concrete so a row inside a `Button` is never tinted blue. The one latency view: 概览's exit
+/// and every tile.
 struct IOSDelayLabel: View {
     let state: DelayState
+    /// The words that are not a measurement (失败, 不支持): grey, or the selection's colour on a selected tile.
+    var secondary: Color = Color(.secondaryLabel)
 
     var body: some View {
         switch state {
         case .testing:
-            ProgressView()
-                .controlSize(.mini)
+            // Takes the latency's place at its height, so nothing moves when the result arrives.
+            Text(verbatim: "0 ms")
+                .font(.subheadline)
+                .hidden()
+                .overlay(alignment: .leading) { ProgressView().controlSize(.small) }
         case .milliseconds(let ms):
-            Text("\(ms) ms")
+            Text(verbatim: "\(ms) ms")
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(color(for: ms))
+                .foregroundStyle(IOSColors.delay(ms: ms))
         case .timeout:
             Text("超时")
                 .font(.subheadline)
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(IOSColors.slow)
         case .failed:
             Text("失败")
                 .font(.subheadline)
-                .foregroundStyle(Color(.secondaryLabel))
+                .foregroundStyle(secondary)
         case .unsupported:
             Text("不支持")
                 .font(.subheadline)
-                .foregroundStyle(Color(.secondaryLabel))
+                .foregroundStyle(secondary)
         case .unknown:
             EmptyView()
         }
-    }
-
-    private func color(for ms: Int) -> Color {
-        if ms <= 500 { return .green }
-        if ms >= 1000 { return .orange }
-        return Color(.label)
-    }
-}
-
-/// One member of a policy group: name in the text colour, latency, and a ✓ on the current one (the row's only accent).
-struct IOSNodeRow: View {
-    let row: NodeRow
-    let selectable: Bool
-    let onSelect: () -> Void
-
-    var body: some View {
-        if selectable {
-            Button(action: onSelect) { content }
-                .tint(Color(.label))
-        } else {
-            content
-        }
-    }
-
-    private var content: some View {
-        HStack(spacing: 10) {
-            Text(row.displayName)
-                .foregroundStyle(Color(.label))
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            if row.isTestable || row.isGroup {
-                IOSDelayLabel(state: row.delay)
-            }
-            Image(systemName: "checkmark")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .opacity(row.isCurrent ? 1 : 0)
-        }
-        .contentShape(Rectangle())
-    }
-}
-
-/// The members of one selector group, as a page of its own (reached from 概览 and from 节点 › 策略组).
-struct IOSGroupView: View {
-    @Bindable var manager: IOSProxyManager
-    let groupName: String
-
-    private var group: GroupSnapshot? { manager.policyGroups.first { $0.name == groupName } }
-
-    var body: some View {
-        List {
-            if let group {
-                Section {
-                    ForEach(group.rows, id: \.name) { row in
-                        IOSNodeRow(row: row, selectable: group.kind == .selector) {
-                            Task { await manager.selectNode(group: group.name, node: row.name) }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            if row.isTestable {
-                                Button("测速") { Task { await manager.testDelay(of: row.name) } }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle(groupName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if manager.isRunning, let group, group.rows.contains(where: \.isTestable) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("测速") { Task { await manager.testAllNodes(in: group) } }
-                        .disabled(manager.isTestingNodes)
-                }
-            }
-        }
-        .refreshable { await manager.refreshProxies() }
     }
 }

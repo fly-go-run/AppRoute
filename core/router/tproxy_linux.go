@@ -22,10 +22,8 @@ import (
 )
 
 const (
-	udpSessionIdle     = 2 * time.Minute
-	udpReplyIdle       = 60 * time.Second
-	udpReplyPoolLimit  = 256
-	udpSessionQueueCap = 64
+	udpReplyIdle      = 60 * time.Second
+	udpReplyPoolLimit = 256
 )
 
 // TProxyServer handles transparent TCP and UDP connections intercepted by Linux nftables TPROXY.
@@ -42,68 +40,10 @@ type TProxyServer struct {
 	tcpLn   net.Listener
 	udpConn *net.UDPConn
 
-	sessMu   sync.Mutex
-	sessions map[netip.AddrPort]*udpClientSession
+	pool *udpSessionPool
 
 	replyMu sync.Mutex
 	replies map[netip.AddrPort]*udpReplySocket
-}
-
-type udpQueuedPacket struct {
-	dst     netip.AddrPort
-	payload []byte
-}
-
-type udpClientSession struct {
-	sess       *engine.RouterUDPSession
-	lastActive atomic.Int64
-	tx         chan udpQueuedPacket
-	done       chan struct{}
-	closeOnce  sync.Once
-}
-
-func (cs *udpClientSession) start() {
-	go cs.writeLoop()
-}
-
-func (cs *udpClientSession) writeLoop() {
-	for {
-		select {
-		case <-cs.done:
-			return
-		default:
-		}
-		select {
-		case <-cs.done:
-			return
-		case pkt := <-cs.tx:
-			cs.sess.Send(pkt.dst, pkt.payload)
-		}
-	}
-}
-
-func (cs *udpClientSession) enqueue(dst netip.AddrPort, payload []byte) {
-	select {
-	case <-cs.done:
-		return
-	default:
-	}
-	select {
-	case cs.tx <- udpQueuedPacket{dst: dst, payload: payload}:
-	case <-cs.done:
-	default:
-		// Outbound queue full (e.g. slow or stalled proxy node): drop rather
-		// than stalling the shared TPROXY UDP read loop for other LAN clients.
-	}
-}
-
-func (cs *udpClientSession) close() {
-	cs.closeOnce.Do(func() {
-		close(cs.done)
-		if cs.sess != nil {
-			cs.sess.Close()
-		}
-	})
 }
 
 type udpReplySocket struct {
@@ -139,14 +79,34 @@ func NewTProxyServer(port int, ipv6 bool, fwmark int, devices *DeviceTable, logg
 		logger = log.Default()
 	}
 	return &TProxyServer{
-		port:     port,
-		ipv6:     ipv6,
-		fwmark:   fwmark,
-		devices:  devices,
-		logger:   logger,
-		sessions: make(map[netip.AddrPort]*udpClientSession),
-		replies:  make(map[netip.AddrPort]*udpReplySocket),
+		port:    port,
+		ipv6:    ipv6,
+		fwmark:  fwmark,
+		devices: devices,
+		logger:  logger,
+		pool: newUDPSessionPool(udpSessionPoolOptions{
+			logger:            logger,
+			isOwnOutboundPort: engine.IsDirectUDPOutboundPort,
+		}),
+		replies: make(map[netip.AddrPort]*udpReplySocket),
 	}
+}
+
+// UDPStats returns live and cumulative TPROXY UDP session pool telemetry.
+func (s *TProxyServer) UDPStats() TProxyUDPStatsSnapshot {
+	if s == nil || s.pool == nil {
+		return TProxyUDPStatsSnapshot{}
+	}
+	return s.pool.stats()
+}
+
+// SetEmergencyLocalUDPCap tightens the router-local UDP session cap while a conflicting
+// transparent proxy is detected; passing <= 0 restores the default limit.
+func (s *TProxyServer) SetEmergencyLocalUDPCap(limit int) {
+	if s == nil || s.pool == nil {
+		return
+	}
+	s.pool.setEmergencyLocalCap(limit)
 }
 
 // SetDevices atomically updates the device policy table for new connections.
@@ -277,14 +237,7 @@ func (s *TProxyServer) Close() error {
 		}
 	}
 
-	var closeSessions []*udpClientSession
-	s.sessMu.Lock()
-	for k, v := range s.sessions {
-		closeSessions = append(closeSessions, v)
-		delete(s.sessions, k)
-	}
-	s.sessMu.Unlock()
-	for _, cs := range closeSessions {
+	for _, cs := range s.pool.closeAll() {
 		cs.close()
 	}
 
@@ -364,16 +317,27 @@ func (s *TProxyServer) readUDPLoop(conn *net.UDPConn) {
 }
 
 func (s *TProxyServer) dispatchUDP(src, origDst netip.AddrPort, payload []byte) {
-	now := time.Now().UnixNano()
-	s.sessMu.Lock()
-	cs := s.sessions[src]
-	if cs != nil {
-		cs.lastActive.Store(now)
-		s.sessMu.Unlock()
+	now := time.Now()
+	nowNano := now.UnixNano()
+	if cs := s.pool.get(src, nowNano); cs != nil {
+		if cs.isLocal && s.pool.checkLoopback(src, origDst, true, now) {
+			return
+		}
 		cs.enqueue(origDst, payload)
 		return
 	}
-	s.sessMu.Unlock()
+
+	isLocal := s.pool.isLocalSrc(src.Addr())
+	if s.pool.checkLoopback(src, origDst, isLocal, now) {
+		return
+	}
+	admitted, expired := s.pool.canAdmit(src, isLocal, now)
+	for _, cs := range expired {
+		cs.close()
+	}
+	if !admitted {
+		return
+	}
 
 	s.mu.Lock()
 	dev := s.devices
@@ -386,11 +350,7 @@ func (s *TProxyServer) dispatchUDP(src, origDst netip.AddrPort, payload []byte) 
 	// and node-bypass are evaluated for each destination independently inside V2's UDP dispatcher.
 	id, flags := dev.Lookup(src.Addr())
 
-	created := &udpClientSession{
-		tx:   make(chan udpQueuedPacket, udpSessionQueueCap),
-		done: make(chan struct{}),
-	}
-	created.lastActive.Store(now)
+	created := newUDPClientSession(isLocal, nowNano)
 
 	sess, err := engine.NewRouterUDPSession(ctx, src, origDst, id, flags, func(remoteSrc netip.AddrPort, data []byte) {
 		_ = s.sendTransparentUDP(remoteSrc, src, data)
@@ -402,19 +362,18 @@ func (s *TProxyServer) dispatchUDP(src, origDst netip.AddrPort, payload []byte) 
 	}
 	created.sess = sess
 
-	s.sessMu.Lock()
-	if existing := s.sessions[src]; existing != nil {
-		existing.lastActive.Store(now)
-		s.sessMu.Unlock()
+	active, accepted, expired := s.pool.commit(src, created, time.Now())
+	for _, cs := range expired {
+		cs.close()
+	}
+	if !accepted {
 		created.close()
-		existing.enqueue(origDst, payload)
 		return
 	}
-	s.sessions[src] = created
-	created.start()
-	s.sessMu.Unlock()
-
-	created.enqueue(origDst, payload)
+	if active != created {
+		created.close()
+	}
+	active.enqueue(origDst, payload)
 }
 
 func (s *TProxyServer) sendTransparentUDP(origDst, clientAddr netip.AddrPort, data []byte) error {
@@ -527,17 +486,7 @@ func (s *TProxyServer) reapLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			now := time.Now()
-			sessCutoff := now.Add(-udpSessionIdle).UnixNano()
-			var expiredSessions []*udpClientSession
-			s.sessMu.Lock()
-			for k, v := range s.sessions {
-				if v.lastActive.Load() < sessCutoff {
-					expiredSessions = append(expiredSessions, v)
-					delete(s.sessions, k)
-				}
-			}
-			s.sessMu.Unlock()
-			for _, cs := range expiredSessions {
+			for _, cs := range s.pool.reap(now) {
 				cs.close()
 			}
 

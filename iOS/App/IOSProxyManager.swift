@@ -17,9 +17,11 @@ extension UTType {
 final class IOSProxyManager {
     private static var tunnelBundleID: String { AppIdentifiers.iosTunnelBundleID }
     private static let stateFileURL = IOSAppGroup.containerURL.appendingPathComponent("ios-state.json")
+    private static let migrationKey = "ios.stateMigration.0.1.2"
     private static let maxAppLogBytes: UInt64 = 256 * 1024
 
     struct PersistedState: Codable {
+        var modules: [RouteModule] = []
         var shareLinks: String = ""
         var rules: String = ""
         var profile: RoutingProfile? = nil
@@ -39,7 +41,7 @@ final class IOSProxyManager {
         init() {}
 
         private enum CodingKeys: String, CodingKey {
-            case shareLinks, rules, profile, secretURLs, localSources, outboundMode,
+            case modules, shareLinks, rules, profile, secretURLs, localSources, outboundMode,
                  strictDestinations, automation, tuning, controllerSecret,
                  iCloudAutoSync, syncRevision, lastSyncedAt, vpnWantedOn
         }
@@ -47,11 +49,12 @@ final class IOSProxyManager {
         /// Resilient decoder: tolerates missing keys across app upgrades so adding a new field NEVER wipes user nodes.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            shareLinks = (try? c.decodeIfPresent(String.self, forKey: .shareLinks)) ?? ""
-            rules = (try? c.decodeIfPresent(String.self, forKey: .rules)) ?? ""
-            profile = try? c.decodeIfPresent(RoutingProfile.self, forKey: .profile)
-            secretURLs = (try? c.decodeIfPresent([String: String].self, forKey: .secretURLs)) ?? [:]
-            localSources = (try? c.decodeIfPresent([String: String].self, forKey: .localSources)) ?? [:]
+            modules = try c.decodeIfPresent([RouteModule].self, forKey: .modules) ?? []
+            shareLinks = try c.decodeIfPresent(String.self, forKey: .shareLinks) ?? ""
+            rules = try c.decodeIfPresent(String.self, forKey: .rules) ?? ""
+            profile = try c.decodeIfPresent(RoutingProfile.self, forKey: .profile)
+            secretURLs = try c.decodeIfPresent([String: String].self, forKey: .secretURLs) ?? [:]
+            localSources = try c.decodeIfPresent([String: String].self, forKey: .localSources) ?? [:]
             outboundMode = (try? c.decodeIfPresent(OutboundMode.self, forKey: .outboundMode)) ?? .rule
             strictDestinations = (try? c.decodeIfPresent(IOSStrictDestinations.self, forKey: .strictDestinations)) ?? .defaultPreset
             automation = (try? c.decodeIfPresent(IOSAutomationSettings.self, forKey: .automation)) ?? IOSAutomationSettings()
@@ -72,6 +75,8 @@ final class IOSProxyManager {
     var vpnStatus: NEVPNStatus = .invalid
     var connectedDate: Date? = nil
     var lastError: String? = nil
+    /// Why the last node switch failed; 节点 shows it in an alert.
+    var selectError: String? = nil
     var isBusy: Bool = false
     var isTestingNodes: Bool = false
     var isLoggingInTailscale: Bool = false
@@ -79,6 +84,9 @@ final class IOSProxyManager {
 
     // Live core controller state
     var proxiesResponse: ProxiesResponse? = nil
+    /// The groups the core listed last, for the pages while off (IUI2, `IOSProxyManager+Remembered.swift`).
+    let remembered = IOSRememberedGroups.forApp()
+    let localIndex = LocalNodeIndex()
     var testedDelays: [String: DelayState] = [:]
     var liveConnections: [LiveConnectionEntry] = []
     var ruleProviders: [RuleProvidersResponse.Provider] = []
@@ -103,10 +111,14 @@ final class IOSProxyManager {
     // iCloud Sync status
     var iCloudStatusText: String = ""
     var isSyncingCloud: Bool = false
+    private var cloudPoll: Task<Void, Never>?
+    private var cloudDebounce: Task<Void, Never>?
 
     // Active tab for tab-aware polling
     var activeTab: AppTab = .overview
 
+    private let preferences = IOSPreferenceQueue()
+    private let followedRenames = IOSFollowedRenames(store: IOSAppGroup.defaults)
     private var manager: NETunnelProviderManager?
     private var loadManagerTask: Task<Void, Never>?
     private var applyTask: Task<Void, Never>?
@@ -124,11 +136,20 @@ final class IOSProxyManager {
     private var lastSampleUpload: Int64 = 0
     private var lastSampleDownload: Int64 = 0
     private var lastSampleDate: Date? = nil
+    #if APPROUTE_REVIEW_DEMO
+    // Review build: the demo answers controller requests itself, never the network.
+    private let clientCache = IOSDemoController.cache
+    #else
     private let clientCache = ControllerClientCache()
+    #endif
     private let cloudSync = IOSCloudSyncService()
     private let logDateFormatter = ISO8601DateFormatter()
 
     init() {
+        #if APPROUTE_REVIEW_DEMO
+        // Design review (`-demo …`): synthetic state only, no tunnel manager, App Group, iCloud or network.
+        if IOSDemo.seed(self) { return }
+        #endif
         rescueLegacyCrashLog()
         loadPersistedState()
         observeProtectedDataAvailability()
@@ -139,8 +160,9 @@ final class IOSProxyManager {
         #endif
         ensureDefaultProfileIfNeeded()
         registerSubscriptionNames()
-        refreshCloudAvailabilityText()
+        saveFollowedRenames()
         loadManagerTask = Task { await loadTunnelManager() }
+        scheduleCloudSync()
     }
 
     isolated deinit {
@@ -197,19 +219,14 @@ final class IOSProxyManager {
         vpnStatus == .connecting || vpnStatus == .disconnecting || vpnStatus == .reasserting
     }
 
-    var hasNodes: Bool {
-        let hasLinks = !state.shareLinks.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasSubs = !(state.profile?.subscriptions.isEmpty ?? true)
-        let hasLocals = !(state.profile?.localSources.isEmpty ?? true)
-        return hasLinks || hasSubs || hasLocals
-    }
+    var hasNodes: Bool { nodeDocument.hasNodeSource }
 
     var statusLabel: String {
         switch vpnStatus {
         case .connected: return "已连接"
         case .connecting: return "正在连接"
-        case .disconnecting: return "正在断开"
-        case .reasserting: return "重新连接中"
+        case .disconnecting: return "正在停止"
+        case .reasserting: return "正在连接"
         case .disconnected, .invalid: return "未连接"
         @unknown default: return "未连接"
         }
@@ -282,7 +299,6 @@ final class IOSProxyManager {
             if let existing = managers.first(where: {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.tunnelBundleID
             }) {
-                manager = existing
                 // Reconcile controller secret if a tunnel is already running with an older/different persisted secret.
                 let status = existing.connection.status
                 if (status == .connected || status == .connecting || status == .reasserting),
@@ -295,11 +311,11 @@ final class IOSProxyManager {
                 // Clean up any legacy implicit keepalive On-Demand rule when On-Demand automation is off
                 // so Control Center and iOS Settings VPN toggles can disconnect immediately.
                 if existing.isOnDemandEnabled && !state.automation.onDemandEnabled && !stateLoadPendingUnlock {
-                    existing.isOnDemandEnabled = false
-                    existing.onDemandRules = []
-                    try? await existing.saveToPreferences()
-                    try? await existing.loadFromPreferences()
+                    if !(await disableOnDemand(existing)) {
+                        lastError = "未能确认按需连接已关闭"
+                    }
                 }
+                manager = existing
             } else {
                 let created = NETunnelProviderManager()
                 created.localizedDescription = "AppRoute"
@@ -318,6 +334,9 @@ final class IOSProxyManager {
 
     func startVPN() async {
         guard !isBusy, vpnStatus != .disconnecting else { return }
+        #if APPROUTE_REVIEW_DEMO
+        if IOSDemo.start(self) { return }
+        #endif
         if !hasNodes && !tailscaleOnly {
             lastError = "先在「节点」页添加节点或导入配置"
             return
@@ -343,9 +362,17 @@ final class IOSProxyManager {
             vpnIntentGeneration &+= 1
             state.vpnWantedOn = true
             persistState()
-            try await saveManagerConfiguration(manager)
+            try await saveManagerConfiguration(manager, explicitStart: true)
             appendAppLog("startVPN calling startVPNTunnel")
-            try manager.connection.startVPNTunnel()
+            do {
+                try manager.connection.startVPNTunnel()
+            } catch {
+                if manager.isOnDemandEnabled && manager.connection.status == .disconnected {
+                    let cleared = await disableOnDemand(manager)
+                    appendAppLog("startVPN rollback onDemandCleared=\(cleared)")
+                }
+                throw error
+            }
         } catch {
             if vpnStatus == .disconnected || vpnStatus == .invalid {
                 state.vpnWantedOn = false
@@ -358,6 +385,9 @@ final class IOSProxyManager {
 
     func stopVPN() async {
         guard !isBusy else { return }
+        #if APPROUTE_REVIEW_DEMO
+        if IOSDemo.stop(self) { return }
+        #endif
         isBusy = true
         defer { isBusy = false }
 
@@ -393,32 +423,19 @@ final class IOSProxyManager {
         lastSampleDate = nil
     }
 
-    /// Reloads preferences, clears On-Demand rules, and retries once on stale configuration
-    /// so iOS never immediately relaunches the tunnel after a user-initiated stop.
     private func disableOnDemand(_ manager: NETunnelProviderManager) async -> Bool {
-        for attempt in 1...2 {
-            do {
-                try await manager.loadFromPreferences()
-            } catch {
-                appendAppLog("stopVPN loadFromPreferences attempt \(attempt) error: \(error.localizedDescription)")
-            }
-            if !manager.isOnDemandEnabled && (manager.onDemandRules?.isEmpty ?? true) {
-                return true
-            }
+        await preferences.acquire()
+        defer { preferences.release() }
+        return await IOSOnDemandPolicy.disable {
+            try await manager.loadFromPreferences()
+            return !manager.isOnDemandEnabled && (manager.onDemandRules?.isEmpty ?? true)
+        } clearAndSave: {
             manager.isOnDemandEnabled = false
             manager.onDemandRules = []
-            do {
-                try await manager.saveToPreferences()
-                try await manager.loadFromPreferences()
-                if !manager.isOnDemandEnabled {
-                    return true
-                }
-                appendAppLog("stopVPN attempt \(attempt): isOnDemandEnabled still true after save")
-            } catch {
-                appendAppLog("stopVPN saveToPreferences attempt \(attempt) error: \(error.localizedDescription)")
-            }
+            try await manager.saveToPreferences()
+        } failure: { attempt, error in
+            self.appendAppLog("disableOnDemand attempt \(attempt) error: \(error.localizedDescription)")
         }
-        return !manager.isOnDemandEnabled
     }
 
     func saveOnDemandRules(armIfEnabled: Bool = false) async {
@@ -428,30 +445,26 @@ final class IOSProxyManager {
             lastError = "先添加节点再开启按需连接"
             return
         }
-        vpnIntentGeneration &+= 1
+        // Editing the SSID list doesn't supersede an explicit enable still waiting for preferences.
+        if armIfEnabled || !state.automation.onDemandEnabled { vpnIntentGeneration &+= 1 }
+        let intent = vpnIntentGeneration
         if state.automation.onDemandEnabled {
             if armIfEnabled {
                 state.vpnWantedOn = true
             }
         } else if !isRunning && vpnStatus != .connecting && vpnStatus != .reasserting {
-            // Turning off On-Demand while disconnected (e.g. on trusted home Wi-Fi) must not fall
-            // through to the unconditional keepalive rule and immediately force-connect the VPN.
+            // A disconnected tunnel on a trusted Wi-Fi should remain off when automation is disabled.
             state.vpnWantedOn = false
         }
         persistState()
 
-        let inFlightApply = applyTask
-        applyTask?.cancel()
-        applyTask = nil
-        if let inFlightApply {
-            await inFlightApply.value
-        }
-
+        // Preferences are serialized. Don't cancel a pending live rule update for an SSID edit.
         await ensureManagerLoaded()
-        guard let manager else { return }
+        guard let manager, intent == vpnIntentGeneration else { return }
         do {
-            try await saveManagerConfiguration(manager)
+            try await saveManagerConfiguration(manager, explicitStart: armIfEnabled)
         } catch {
+            guard intent == vpnIntentGeneration else { return }
             lastError = "保存按需连接规则失败"
             appendAppLog("saveOnDemandRules error: \(error.localizedDescription)")
         }
@@ -462,10 +475,17 @@ final class IOSProxyManager {
         scheduleManagerConfigSync(applyLive: false)
     }
 
-    private func saveManagerConfiguration(_ manager: NETunnelProviderManager) async throws {
+    private func saveManagerConfiguration(_ manager: NETunnelProviderManager, explicitStart: Bool = false) async throws {
+        guard !stateLoadPendingUnlock else { throw IOSActionError("本机配置尚未成功读取，已保留原 VPN 配置") }
+        await preferences.acquire()
+        defer { preferences.release() }
+        try Task.checkCancellation()
         if manager.protocolConfiguration != nil {
-            try? await manager.loadFromPreferences()
+            try await manager.loadFromPreferences()
         }
+        try Task.checkCancellation()
+        let wasArmed = manager.isOnDemandEnabled && manager.isEnabled
+        let enableProfile = explicitStart || manager.isEnabled || manager.protocolConfiguration == nil
         let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         proto.providerBundleIdentifier = Self.tunnelBundleID
         proto.serverAddress = "AppRoute Local Tunnel"
@@ -474,15 +494,12 @@ final class IOSProxyManager {
 
         manager.localizedDescription = "AppRoute"
         manager.protocolConfiguration = proto
-        manager.isEnabled = true
+        manager.isEnabled = enableProfile
 
-        // On-Demand policy:
-        // Only enable system On-Demand when the user explicitly turned on On-Demand automation.
-        // Keeping `isOnDemandEnabled = false` by default ensures iOS Control Center and Settings VPN
-        // toggles can disconnect immediately instead of iOS relaunching the tunnel under an implicit
-        // Connect(.any) keepalive rule.
+        // Preserve an explicit stop even if the system notification hasn't arrived yet.
         let canAutoStart = hasNodes || tailscaleOnly
-        if state.vpnWantedOn && state.automation.onDemandEnabled && canAutoStart {
+        if IOSOnDemandPolicy.shouldArm(wanted: state.vpnWantedOn, automation: state.automation.onDemandEnabled,
+                                       hasRoute: canAutoStart, explicitStart: explicitStart, systemEnabled: wasArmed) {
             var rules: [NEOnDemandRule] = []
             let ssids = state.automation.trustedSSIDs
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -508,10 +525,61 @@ final class IOSProxyManager {
         try await manager.loadFromPreferences()
     }
 
+    func moduleWeb(_ id: Int, _ payload: Data) async throws -> Data {
+        try await controllerClient.moduleWeb(id, payload)
+    }
+
+    func modulePanels(_ run: Int?) async throws -> [ModulePanel] {
+        try await controllerClient.modulePanels(run: run)
+    }
+
+    private func projected(_ modules: [RouteModule]) -> ModuleProjection {
+        ModuleProjection(modules: modules, rules: effectiveRulesText(), profile: state.profile,
+                         urls: state.secretURLs, localSources: state.localSources)
+    }
+
+    private var runtimeModules: ModuleProjection {
+        var projection = projected(state.outboundMode == .rule ? state.modules : [])
+        if projection.problem != nil {
+            projection = projected([])
+            projection.rules = "MATCH,REJECT"
+        }
+        projection.urls[CoreConfigurationKey.httpModulePayload] = projection.payload
+        return projection
+    }
+
+    func saveModules(_ next: [RouteModule], replacing original: [RouteModule]) async -> String? {
+        guard !stateLoadPendingUnlock, state.modules == original else { return "模块已变化，请重新打开" }
+        let check = projected(next)
+        if let message = check.problem { return message }
+        #if !APPROUTE_RUST_CORE
+        if !check.http.isEmpty { return "HTTP 操作、脚本和面板需要 Rust 内核" }
+        #endif
+        if check.http.contains(where: { !$0.rules.isEmpty }), state.profile?.mixedPort == nil {
+            return "请先在断开连接时开启本机混合代理端口"
+        }
+        let oldError = lastError
+        lastError = nil
+        state.modules = next
+        guard persistState() else { state.modules = original; return "无法保存模块" }
+        scheduleManagerConfigSync(applyLive: isRunning)
+        let task = applyTask
+        await task?.value
+        guard state.modules == next, task?.isCancelled != true else { return "配置已变更，请检查最新状态" }
+        if let failure = lastError {
+            state.modules = original
+            persistAndApplyIfRunning(pushCloud: false)
+            return failure
+        }
+        lastError = oldError
+        return nil
+    }
+
     private func buildProviderConfiguration() -> [String: Any] {
+        let projection = runtimeModules
         var cfg: [String: Any] = [
             CoreConfigurationKey.shareLinks: state.shareLinks,
-            CoreConfigurationKey.rules: effectiveRulesText(),
+            CoreConfigurationKey.rules: projection.rules,
             CoreConfigurationKey.controllerPort: IOSTunnelDefaults.controllerPort,
             CoreConfigurationKey.controllerSecret: state.controllerSecret,
             CoreConfigurationKey.enhancedMode: state.tuning.fakeIP,
@@ -524,20 +592,18 @@ final class IOSProxyManager {
             IOSProviderKey.filterAAAA: state.tuning.filterAAAA,
             IOSProviderKey.fakeIP: state.tuning.fakeIP,
         ]
-        if var profile = state.profile {
+        if var profile = projection.profile {
             if var ts = profile.tailscale {
                 ts.hostname = Self.sanitizeHostname(ts.hostname)
                 profile.tailscale = ts
             }
-            if let profileJSON = try? RoutingProfileCoding.encode(profile) {
-                cfg[CoreConfigurationKey.profile] = profileJSON
-            }
+            cfg[CoreConfigurationKey.profile] = RoutingProfileCoding.encode(profile)
         }
-        if !state.secretURLs.isEmpty {
-            cfg[CoreConfigurationKey.secretURLs] = state.secretURLs
+        if !projection.urls.isEmpty {
+            cfg[CoreConfigurationKey.secretURLs] = projection.urls
         }
         if !state.localSources.isEmpty {
-            cfg[CoreConfigurationKey.localSources] = state.localSources
+            cfg[CoreConfigurationKey.localSources] = state.localSources.filter { $0.key != CoreConfigurationKey.httpModulePayload }
         }
         return cfg
     }
@@ -545,7 +611,12 @@ final class IOSProxyManager {
     private func effectiveRulesText() -> String {
         switch state.outboundMode {
         case .rule:
-            return state.rules.isEmpty ? DefaultProfile.make().rules : state.rules
+            if !state.rules.isEmpty { return state.rules }
+            if state.profile?.groups.contains(where: { $0.name == DefaultProfile.legacyForeignAI }) == true,
+               state.profile?.groups.contains(where: { $0.name == DefaultProfile.foreignAI }) != true {
+                return DefaultProfile.make(legacyAI: true).rules
+            }
+            return DefaultProfile.make().rules
         case .global:
             return "MATCH,\(CoreDefaults.selectGroup)"
         case .direct:
@@ -595,19 +666,32 @@ final class IOSProxyManager {
         if let resp = try? await controllerClient.proxies() {
             if proxiesResponse != resp {
                 proxiesResponse = resp
+                remembered.remember(live: policyGroups)
             }
         }
     }
 
     func selectNode(group: String, node: String) async {
         guard isRunning else { return }
+        #if APPROUTE_REVIEW_DEMO
+        if IOSDemo.select(self, group: group, node: node) { return }
+        #endif
+        #if APPROUTE_RUST_CORE
+        // Serialize selection with policy replacement in the extension.
+        guard let reply = await sendExtensionRequest(.select(group: group, member: node)), reply.ok else {
+            selectError = "刷新节点列表后重试"
+            return
+        }
+        #else
         do {
             try await controllerClient.select(group: group, node: node)
-            lastError = nil
-            await refreshProxies()
         } catch {
-            lastError = "切换节点失败：\(error.localizedDescription)"
+            selectError = error.localizedDescription
+            return
         }
+        #endif
+        lastError = nil
+        await refreshProxies()
     }
 
     func testDelay(of node: String) async {
@@ -707,6 +791,8 @@ final class IOSProxyManager {
     func refreshCoreStatusAndRuntime() async {
         guard isRunning else { return }
         guard let reply = await sendExtensionRequest(.status, timeoutSeconds: 5), reply.ok else { return }
+        // The core refreshes subscriptions on its own (PL2-M3); the tunnel records the renames it follows at each status.
+        saveFollowedRenames()
         if let rt = reply.runtime {
             runtimeSnapshot = rt
         }
@@ -851,69 +937,62 @@ final class IOSProxyManager {
         persistAndApplyIfRunning(pushCloud: true)
     }
 
-    func appendShareLinks(_ rawText: String) {
-        let lines = rawText
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        guard !lines.isEmpty else { return }
-        if state.shareLinks.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            state.shareLinks = lines.joined(separator: "\n")
-        } else {
-            state.shareLinks += "\n" + lines.joined(separator: "\n")
-        }
-        persistAndApplyIfRunning(pushCloud: true)
+    // A link or subscription edit is successful only after the local save.
+    // Never push an unsaved edit to the tunnel or iCloud.
+    func cachedNode(_ name: String) async -> String? {
+        #if APPROUTE_RUST_CORE
+        return await sendExtensionRequest(.subscriptionNode(name))?.jsonPayload
+        #else
+        return nil
+        #endif
     }
 
-    func replaceShareLinks(_ rawText: String) {
-        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasOtherNodes = !(state.profile?.subscriptions.isEmpty ?? true)
-            || !(state.profile?.localSources.isEmpty ?? true)
-        if isRunning && trimmed.isEmpty && !hasOtherNodes && !tailscaleOnly {
-            lastError = "已连接时无法清空最后一个节点来源"
-            return
-        }
-        state.shareLinks = trimmed
-        persistAndApplyIfRunning(pushCloud: true)
+    func saveSourceNode(_ document: IOSNodeDocument) -> String? {
+        let previous = state
+        state.rules = document.rules
+        state.profile = document.profile
+        state.localSources = document.localSources
+        SubscriptionNodeNames.register(state.profile?.subscriptions ?? [], localSources: state.profile?.localSources ?? [])
+        return saveSources(previous: previous)
     }
 
-    func addSubscription(name: String, url: String) {
-        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Self.isValidSubscriptionURL(trimmedURL) else {
-            lastError = "订阅地址必须以 http:// 或 https:// 开头"
-            return
+    func saveSources(previous: PersistedState) -> String? {
+        guard persistState() else {
+            state = previous
+            SubscriptionNodeNames.register(state.profile?.subscriptions ?? [], localSources: state.profile?.localSources ?? [])
+            return "无法保存配置，请稍后重试"
         }
+        syncAfterSave(pushCloud: true)
+        return nil
+    }
+
+    /// 添加订阅: the Mac's add (`SubscriptionEdit.adding`): the address checked the same way, a blank name becomes its host.
+    func addSubscription(name: String, url: String, interval: Int) -> String? {
+        let previous = state
         ensureDefaultProfileIfNeeded()
-        let id = "sub-" + UUID().uuidString.prefix(8).lowercased()
-        let displayName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "订阅" : name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sub = RoutingProfile.Subscription(id: id, name: displayName, interval: 0)
-        state.profile?.subscriptions.append(sub)
-        state.secretURLs[id] = trimmedURL
-        registerSubscriptionNames()
-        persistAndApplyIfRunning(pushCloud: true)
-    }
-
-    static func isValidSubscriptionURL(_ raw: String) -> Bool {
-        guard let u = URL(string: raw),
-              let scheme = u.scheme?.lowercased(),
-              (scheme == "http" || scheme == "https"),
-              let host = u.host, !host.isEmpty else { return false }
-        return true
-    }
-
-    func removeSubscription(id: String) {
-        let remainingSubs = (state.profile?.subscriptions ?? []).filter { $0.id != id }
-        let hasOtherNodes = !state.shareLinks.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !remainingSubs.isEmpty
-            || !(state.profile?.localSources.isEmpty ?? true)
-        if isRunning && !hasOtherNodes && !tailscaleOnly {
-            lastError = "已连接时无法删除最后一个节点来源"
-            return
+        var generator = SystemRandomNumberGenerator()
+        let id = SubscriptionEdit.newID(avoiding: Set((state.profile?.subscriptions ?? []).map(\.id)), using: &generator)
+        switch SubscriptionEdit.adding(name: name, url: url, interval: interval, id: id, to: nodeDocument) {
+        case .failure(let problem):
+            state = previous
+            return problem.text
+        case .success(let document):
+            state.profile = document.profile
+            state.secretURLs = document.secretURLs
+            return saveSources(previous: previous)
         }
+    }
+
+    func removeSubscription(id: String) -> String? {
+        let previous = state
+        guard state.profile?.subscriptions.contains(where: { $0.id == id }) == true else { return "订阅不存在" }
         state.profile?.subscriptions.removeAll { $0.id == id }
+        if isRunning && !tailscaleOnly && !nodeDocument.hasNodeSource {
+            state = previous
+            return "已连接时无法删除最后一个节点来源"
+        }
         state.secretURLs.removeValue(forKey: id)
-        registerSubscriptionNames()
-        persistAndApplyIfRunning(pushCloud: true)
+        return saveSources(previous: previous)
     }
 
     func refreshSubscription(id: String) async {
@@ -933,6 +1012,7 @@ final class IOSProxyManager {
             lastError = reply.error ?? "订阅更新失败"
         } else {
             lastError = nil
+            saveFollowedRenames()
             await refreshProxies()
         }
     }
@@ -1011,15 +1091,16 @@ final class IOSProxyManager {
         pendingLinkImport = nil
         switch item {
         case .nodes(let links):
-            appendShareLinks(links)
-            importAlertMessage = "已添加节点"
-        case .subscription(let address, let name):
-            if Self.isValidSubscriptionURL(address) {
-                addSubscription(name: name ?? "订阅", url: address)
-                importAlertMessage = "已添加订阅"
-            } else {
-                importAlertMessage = "订阅链接无效"
+            guard let added = IOSNodeEdits.importing(links, in: nodeDocument) else {
+                importAlertMessage = "没有可添加的新节点"
+                return
             }
+            let previous = state
+            state.shareLinks = added
+            importAlertMessage = saveSources(previous: previous) ?? "已添加节点"
+        case .subscription(let address, let name):
+            importAlertMessage = addSubscription(name: name ?? "", url: address,
+                interval: RoutingProfile.Subscription.defaultInterval) ?? "已添加订阅"
         }
     }
 
@@ -1096,6 +1177,7 @@ final class IOSProxyManager {
             }
             state.outboundMode = doc.outboundMode
         }
+        ensureDefaultProfileIfNeeded()
         registerSubscriptionNames()
         persistAndApplyIfRunning(pushCloud: true)
     }
@@ -1118,73 +1200,77 @@ final class IOSProxyManager {
         }
     }
 
-    func pushToCloud() async {
-        guard !isSyncingCloud else { return }
-        isSyncingCloud = true
-        defer { isSyncingCloud = false }
-        var syncProfile = state.profile
-        syncProfile?.tailscale = nil // Device-local identity never synced.
-        let nextRevision = state.syncRevision + 1
-        let payload = CloudSyncPayload(
-            revision: nextRevision,
-            updatedAt: Date(),
-            deviceName: UIDevice.current.name,
-            rules: state.rules,
-            profile: syncProfile,
-            outboundMode: state.outboundMode,
-            shareLinks: state.shareLinks,
-            secretURLs: state.secretURLs,
-            localSources: state.localSources,
-            strictDestinations: state.strictDestinations
-        )
-        do {
-            let at = try await cloudSync.push(payload)
-            state.syncRevision = nextRevision
-            state.lastSyncedAt = at
-            persistState()
-            refreshCloudAvailabilityText()
-        } catch {
-            iCloudStatusText = "上传失败：\(error.localizedDescription)"
+    func scheduleCloudSync() {
+        cloudPoll?.cancel()
+        cloudDebounce?.cancel()
+        guard state.iCloudAutoSync, isSceneActive else { return }
+        cloudPoll = Task { [weak self] in
+            while !Task.isCancelled, self != nil {
+                await self?.syncCloud(.automatic)
+                do { try await Task.sleep(for: .seconds(90)) } catch { return }
+            }
         }
     }
 
-    func pullFromCloud() async {
-        guard !isSyncingCloud else { return }
+    private func cloudSnapshot() -> CloudSyncPayload {
+        CloudSyncPayload(revision: 0, updatedAt: Date(), deviceName: "iPhone",
+                         rules: state.rules, profile: state.profile, outboundMode: state.outboundMode,
+                         shareLinks: state.shareLinks, secretURLs: state.secretURLs, localSources: state.localSources,
+                         strictDestinations: state.strictDestinations)
+    }
+
+    func syncCloud(_ action: CloudAction) async {
+        guard !isSyncingCloud, !stateLoadPendingUnlock,
+              action != .automatic || (state.iCloudAutoSync && isSceneActive) else { return }
         isSyncingCloud = true
         defer { isSyncingCloud = false }
         do {
-            guard let remote = try await cloudSync.pull() else {
-                iCloudStatusText = "云端暂无已同步配置"
-                return
+            let before = cloudSnapshot()
+            let result = try await cloudSync.sync(action, local: before)
+            guard !stateLoadPendingUnlock, action != .automatic || state.iCloudAutoSync else { return }
+            if let remote = result.incoming {
+                guard try before.digest() == cloudSnapshot().digest() else {
+                    iCloudStatusText = "下载期间本机配置已更改，请重新同步"
+                    return
+                }
+                state.profile = remote.restoringDeviceSettings(from: state.profile)
+                state.rules = remote.rules
+                state.outboundMode = remote.outboundMode
+                state.shareLinks = remote.shareLinks
+                state.secretURLs = remote.secretURLs
+                state.localSources = remote.localSources
+                if let strict = remote.strictDestinations { state.strictDestinations = strict }
+                ensureDefaultProfileIfNeeded()
+                registerSubscriptionNames()
             }
-            let localTS = state.profile?.tailscale
-            var remoteProfile = remote.profile
-            remoteProfile?.tailscale = localTS
-            if let remoteProfile { state.profile = remoteProfile }
-            state.rules = remote.rules
-            state.outboundMode = remote.outboundMode
-            state.shareLinks = remote.shareLinks
-            state.secretURLs = remote.secretURLs
-            state.localSources = remote.localSources
-            if let remoteStrict = remote.strictDestinations {
-                state.strictDestinations = remoteStrict
+            if result.incoming != nil || state.syncRevision != result.checkpoint.revision || action != .automatic {
+                state.syncRevision = result.checkpoint.revision
+                state.lastSyncedAt = Date()
+                if result.incoming != nil { persistAndApplyIfRunning(pushCloud: false) }
+                else { persistState() }
             }
-            state.syncRevision = max(state.syncRevision, remote.revision)
-            state.lastSyncedAt = Date()
-            registerSubscriptionNames()
-            persistAndApplyIfRunning(pushCloud: false)
-            refreshCloudAvailabilityText()
+            CloudCheckpoint.saved = result.checkpoint
+            iCloudStatusText = "已同步 · " + Date().formatted(date: .omitted, time: .shortened)
         } catch {
-            iCloudStatusText = "拉取失败：\(error.localizedDescription)"
+            iCloudStatusText = error.localizedDescription
         }
     }
 
     // MARK: - Persistence & Live Apply (Serialized)
 
     func persistAndApplyIfRunning(pushCloud: Bool) {
+        guard !stateLoadPendingUnlock else { return }
         persistState()
+        syncAfterSave(pushCloud: pushCloud)
+    }
+
+    private func syncAfterSave(pushCloud: Bool) {
         if pushCloud && state.iCloudAutoSync {
-            Task { await pushToCloud() }
+            cloudDebounce?.cancel()
+            cloudDebounce = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                await self?.syncCloud(.automatic)
+            }
         }
         if vpnStatus == .connecting || vpnStatus == .reasserting {
             pendingApplyOnConnect = true
@@ -1204,25 +1290,27 @@ final class IOSProxyManager {
                 do {
                     try await saveManagerConfiguration(manager)
                 } catch {
+                    guard !Task.isCancelled else { return }
+                    lastError = "未能保存 VPN 配置"
                     appendAppLog("saveManagerConfiguration error: \(error.localizedDescription)")
+                    return
                 }
             }
             guard !Task.isCancelled else { return }
             let shouldApply = pendingLiveApply
             pendingLiveApply = false
             guard shouldApply, isRunning else { return }
-            var profileToSend = state.profile
+            let projection = runtimeModules
+            var profileToSend = projection.profile
             if var ts = profileToSend?.tailscale {
                 ts.hostname = Self.sanitizeHostname(ts.hostname)
                 profileToSend?.tailscale = ts
             }
-            let profileJSON = (profileToSend.flatMap { try? RoutingProfileCoding.encode($0) }) ?? ""
-            var mergedSecrets = state.secretURLs
-            mergedSecrets.merge(state.localSources) { _, new in new }
-            let secretsJSON = (try? String(data: JSONEncoder().encode(mergedSecrets), encoding: .utf8)) ?? "{}"
+            let profileJSON = profileToSend.map(RoutingProfileCoding.encode) ?? ""
+            let secretsJSON = (try? String(data: JSONEncoder().encode(runtimeSecrets(projection)), encoding: .utf8)) ?? "{}"
             let reply = await sendExtensionRequest(.apply(
                 shareLinks: state.shareLinks,
-                rules: effectiveRulesText(),
+                rules: projection.rules,
                 profileJSON: profileJSON,
                 secretURLsJSON: secretsJSON,
                 strict: state.strictDestinations
@@ -1263,13 +1351,17 @@ final class IOSProxyManager {
     }
 
     private func loadPersistedState() {
-        guard FileManager.default.fileExists(atPath: Self.stateFileURL.path) else {
-            stateLoadPendingUnlock = false
-            return
-        }
         let data: Data
         do {
             data = try Data(contentsOf: Self.stateFileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            // A fresh installation has no legacy links. Do not promote newly
+            // imported links into pre-upgrade exceptions on a later launch.
+            #if APPROUTE_RUST_CORE
+            UserDefaults.standard.set(true, forKey: Self.migrationKey)
+            #endif
+            stateLoadPendingUnlock = false
+            return
         } catch {
             // Under iOS prewarming before first unlock, Class C protected files cannot be read yet.
             // Defer state writes until protected data becomes available so we never wipe user config.
@@ -1277,16 +1369,34 @@ final class IOSProxyManager {
             appendAppLog("loadPersistedState read deferred (protected data locked?): \(error.localizedDescription)")
             return
         }
-        stateLoadPendingUnlock = false
         do {
-            state = try JSONDecoder().decode(PersistedState.self, from: data)
+            let loaded = try JSONDecoder().decode(PersistedState.self, from: data)
+            #if APPROUTE_RUST_CORE
+            // Preserve the exact pre-upgrade file before any profile migrations.
+            // The extension can also use this snapshot to match legacy cache IDs to URLs.
+            if !UserDefaults.standard.bool(forKey: Self.migrationKey) {
+                let snapshot = IOSAppGroup.previousStateURL
+                if !FileManager.default.fileExists(atPath: snapshot.path) {
+                    try data.write(to: snapshot, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    IOSAppGroup.excludeFromBackup(snapshot)
+                    guard try Data(contentsOf: snapshot) == data else { throw CocoaError(.fileReadCorruptFile) }
+                }
+                let original = try JSONDecoder().decode(PersistedState.self, from: Data(contentsOf: snapshot))
+                let preserved = original.shareLinks == loaded.shareLinks
+                    && original.secretURLs == loaded.secretURLs
+                    && original.localSources == loaded.localSources
+                    && original.profile?.subscriptions == loaded.profile?.subscriptions
+                    && original.profile?.localSources == loaded.profile?.localSources
+                appendAppLog("migration 0.1.2 sourcesUnchanged=\(preserved)")
+                UserDefaults.standard.set(true, forKey: Self.migrationKey)
+            }
+            #endif
+            state = loaded
+            stateLoadPendingUnlock = false
         } catch {
-            // Preserve the unreadable file as `.bak` so user nodes/subscriptions are never silently destroyed.
-            let backupURL = Self.stateFileURL.appendingPathExtension("bak")
-            try? FileManager.default.removeItem(at: backupURL)
-            try? FileManager.default.copyItem(at: Self.stateFileURL, to: backupURL)
-            appendAppLog("loadPersistedState decode failed (backed up to .bak): \(error.localizedDescription)")
-            lastError = "配置读取异常，已备份原文件"
+            stateLoadPendingUnlock = true
+            appendAppLog("loadPersistedState failed, writes suspended")
+            lastError = "配置读取或备份失败，已保留原文件"
         }
     }
 
@@ -1311,33 +1421,59 @@ final class IOSProxyManager {
         }
     }
 
-    func persistState() {
-        guard !stateLoadPendingUnlock else { return }
+    @discardableResult func persistState() -> Bool {
+        guard !stateLoadPendingUnlock else { return false }
         registerSubscriptionNames()
-        guard let data = try? JSONEncoder().encode(state) else { return }
+        guard let data = try? JSONEncoder().encode(state) else { return false }
         try? FileManager.default.createDirectory(at: IOSAppGroup.containerURL, withIntermediateDirectories: true)
-        try? data.write(to: Self.stateFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do { try data.write(to: Self.stateFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } catch { return false }
         IOSAppGroup.excludeFromBackup(Self.stateFileURL)
+        return true
+    }
+
+    /// R1, PL2-M1: saves the renamed nodes the tunnel followed into the profile (`IOSFollowedRenames`), so the editor shows
+    /// the new names and the saved profile needs nothing from the core's memory. At launch, on returning to the foreground,
+    /// when the tunnel connects and after a subscription update.
+    private func saveFollowedRenames() {
+        guard !stateLoadPendingUnlock else { return }
+        let before = state.profile
+        let projection = runtimeModules
+        let ids = (projection.profile?.subscriptions.map(\.id) ?? []) + (projection.profile?.localSources.map(\.id) ?? [])
+        let sources = IOSFollowedRenames.sources(links: state.shareLinks, ids: ids, secrets: runtimeSecrets(projection))
+        let moved = followedRenames.settle(before, sources: sources) { profile in
+            state.profile = profile
+            if persistState() { return true }
+            state.profile = before
+            return false
+        }
+        guard let moved else { return }
+        appendAppLog("saved \(moved.count) references to renamed nodes")
+        persistAndApplyIfRunning(pushCloud: true)
+    }
+
+    /// The node sources' URLs and files as the tunnel gets them (`buildProviderConfiguration`, the live `.apply`).
+    private func runtimeSecrets(_ projection: ModuleProjection) -> [String: String] {
+        var secrets = projection.urls
+        secrets.merge(state.localSources.filter { $0.key != CoreConfigurationKey.httpModulePayload }) { _, new in new }
+        return secrets
     }
 
     private func ensureDefaultProfileIfNeeded() {
         guard !stateLoadPendingUnlock else { return }
-        if state.profile == nil {
-            let def = DefaultProfile.make()
+        let missing = state.profile == nil
+        if missing {
+            let def = DefaultProfile.make(legacyAI: DefaultProfile.usesLegacyForeignAI(state.rules))
             state.profile = def.profile
-            if state.rules.isEmpty {
-                state.rules = def.rules
-            }
+            if state.rules.isEmpty { state.rules = def.rules }
+        }
+        guard let profile = state.profile else { return }
+        let rules = state.rules.isEmpty ? DefaultProfile.make(legacyAI: true).rules : state.rules
+        if let split = DefaultProfile.splitForeignAI(profile: profile, rules: rules, shareLinks: state.shareLinks) {
+            state.profile = split.profile
+            if !state.rules.isEmpty { state.rules = split.rules }
             persistState()
-        } else if let profile = state.profile {
-            let rulesForSplit = state.rules.isEmpty ? "RULE-SET,geosite-ai,\(DefaultProfile.legacyForeignAI)" : state.rules
-            if let split = DefaultProfile.splitForeignAI(profile: profile, rules: rulesForSplit) {
-                state.profile = split.profile
-                if !state.rules.isEmpty {
-                    state.rules = split.rules
-                }
-                persistState()
-            }
+        } else if missing {
+            persistState()
         }
     }
 
@@ -1375,7 +1511,15 @@ final class IOSProxyManager {
     private func reconcileExternalConfigurationChange() async {
         guard !isBusy, let manager else { return }
         let intentGen = vpnIntentGeneration
-        try? await manager.loadFromPreferences()
+        await preferences.acquire()
+        defer { preferences.release() }
+        guard !isBusy, vpnIntentGeneration == intentGen else { return }
+        do {
+            try await manager.loadFromPreferences()
+        } catch {
+            appendAppLog("reconcile preferences failed: \(error.localizedDescription)")
+            return
+        }
         guard !isBusy, vpnIntentGeneration == intentGen else { return }
         let currentStatus = manager.connection.status
         if (currentStatus == .disconnected || currentStatus == .invalid),
@@ -1396,6 +1540,7 @@ final class IOSProxyManager {
         if newStatus == .connected {
             lastError = nil
             if prevStatus != .connected {
+                saveFollowedRenames()
                 lastSampleDate = nil
                 lastSampleUpload = 0
                 lastSampleDownload = 0
@@ -1448,7 +1593,9 @@ final class IOSProxyManager {
 
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
+        scheduleCloudSync()
         if active {
+            saveFollowedRenames()
             syncStatusFromManager()
             if isRunning {
                 lastSampleDate = nil

@@ -50,7 +50,8 @@ struct ConnectionsTable: NSViewRepresentable {
             Column(id: "app", title: "应用", min: 96, ideal: 116, max: nil, sortable: false),
             Column(id: "target", title: "目标", min: 110, ideal: 200, max: nil, sortable: false),
             Column(id: "outcome", title: "结果", min: 92, ideal: 104, max: 220, sortable: false),
-            Column(id: "traffic", title: "流量", min: 50, ideal: 56, max: 70, sortable: false, numeric: true),
+            // Wide enough for `641 KB`: a number column is never cut, it goes as a whole (`droppedIDs`).
+            Column(id: "traffic", title: "流量", min: 58, ideal: 60, max: 72, sortable: false, numeric: true),
             Column(id: "duration", title: "时长", min: 66, ideal: 72, max: 80, sortable: false, numeric: true),
         ]
 
@@ -128,8 +129,9 @@ struct ConnectionsTable: NSViewRepresentable {
         /// its outcome stays readable on a wide window.
         private static let growSteps: [(id: String, ceiling: CGFloat)] = [("target", 300), ("app", 170), ("outcome", .greatestFiniteMagnitude)]
         private static let restID = "target"
-        /// The column that is hidden when the pane is too narrow for all of them.
-        private static let droppedID = "duration"
+        /// The columns hidden, in this order, when the pane is too narrow for all of them at their minimums: 目标 stays
+        /// readable, and the selected flow's duration and traffic are in the inspector (MW1).
+        private static let droppedIDs = ["duration", "traffic"]
         /// When the pane is narrower than the preferred widths: 结果 and 应用 give way before 目标 (a host is what people look for and
         /// the outcome's words are short), then the number columns.
         private static let shrinkOrder = ["outcome", "app", "target", "duration", "traffic", "time"]
@@ -176,11 +178,14 @@ struct ConnectionsTable: NSViewRepresentable {
             let spacing = tableView.intercellSpacing.width
             let measured = tableView.rect(ofColumn: lastIndex).maxX - shown.reduce(0) { $0 + $1.width } + tableView.rect(ofColumn: firstIndex).minX
             func overheadFor(_ count: Int) -> CGFloat { measured + spacing * CGFloat(count - shown.count) }
-            // 时长 is the one column that goes when the pane cannot hold the others at their minimums: no column is ever partly
-            // visible, and the inspector still has the duration.
-            let dropsDuration = paneWidth - overheadFor(all.count) < all.reduce(0) { $0 + $1.minWidth }
-            if let duration = all.first(where: { $0.identifier.rawValue == Self.droppedID }), duration.isHidden != dropsDuration {
-                duration.isHidden = dropsDuration
+            // 时长, then 流量, go when the pane cannot hold the others at their minimums: no column is ever partly visible, and
+            // the inspector still has both.
+            let hidden = ConnectionColumnFit.hidden(
+                minimums: all.map { ($0.identifier.rawValue, $0.minWidth) }, dropOrder: Self.droppedIDs,
+                room: { paneWidth - overheadFor($0) })
+            for column in all where Self.droppedIDs.contains(column.identifier.rawValue) {
+                let hides = hidden.contains(column.identifier.rawValue)
+                if column.isHidden != hides { column.isHidden = hides }
             }
             let columns = all.filter { !$0.isHidden }
             func index(_ id: String) -> Int? { columns.firstIndex { $0.identifier.rawValue == id } }
@@ -647,7 +652,7 @@ private final class AppCell: ConnectionCell {
         icon.setAccessibilityElement(false)
         imageView = icon
         textField = name
-        place(Self.stack([icon, name], spacing: 6), fillWidth: true)
+        place(Self.stack([icon, name], spacing: 8), fillWidth: true)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -686,7 +691,7 @@ private final class TargetCell: ConnectionCell {
         udp.setContentHuggingPriority(.required, for: .horizontal)
         textField = target
         udp.isHidden = true
-        place(Self.stack([target, udp], spacing: 5), fillWidth: true)
+        place(Self.stack([target, udp], spacing: 4), fillWidth: true)
         applyColors()
     }
 
@@ -721,7 +726,7 @@ private final class OutcomeCell: ConnectionCell {
         count.isHidden = true
         textField = text
         // The ×N count sits 5 pt after the word.
-        place(Self.stack([text, count], spacing: 5), fillWidth: true)
+        place(Self.stack([text, count], spacing: 4), fillWidth: true)
         applyColors()
     }
 

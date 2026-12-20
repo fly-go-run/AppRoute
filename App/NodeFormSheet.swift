@@ -13,15 +13,11 @@ struct NodeFormSheet: View {
     @Environment(NavigationModel.self) private var nav
     @Environment(\.dismiss) private var dismiss
 
-    @State private var draft: NodeLinkForm.Draft
+    /// The draft, what it opened with and which messages show: the form logic the iPhone's form shares (`NodeFormModel`).
+    @State private var model: NodeFormModel
     /// The chosen 入口 ("" is 不使用) and the one the node had when the form opened. Only an existing node has them.
     @State private var via: String
     private let initialVia: String
-    /// What the form showed when it opened, to tell whether 保存 has anything to save.
-    private let initial: NodeLinkForm.Draft?
-    /// A message shows once its field was left, or once 添加 / 保存 was pressed.
-    @State private var touched: Set<NodeLinkForm.FieldID> = []
-    @State private var attempted: Bool
     @FocusState private var focus: NodeLinkForm.FieldID?
     @State private var revealsSecret = false
     @State private var revealsPassword = false
@@ -34,17 +30,9 @@ struct NodeFormSheet: View {
         self.original = original
         initialVia = entry ?? ""
         _via = State(initialValue: entry ?? "")
-        var start = request.draft ?? NodeLinkForm.Draft(kind: .vless)
-        var initial: NodeLinkForm.Draft?
-        if let name = request.editing, let original, var parsed = NodeLinkForm.parse(original) {
-            // The name the core uses (`HK-2` for a second `HK`), which is what rules and policies refer to.
-            parsed.name = name
-            start = parsed
-            initial = parsed
-        }
-        _draft = State(initialValue: start)
-        self.initial = initial
-        _attempted = State(initialValue: LaunchOptions.isFixture && LaunchOptions.show == "node-form-error")
+        var model = NodeFormModel(editing: request.editing, original: original, draft: request.draft)
+        model.attempted = LaunchOptions.isFixture && LaunchOptions.show == "node-form-error"
+        _model = State(initialValue: model)
     }
 
     private var editing: String? { request.editing }
@@ -58,27 +46,16 @@ struct NodeFormSheet: View {
                                     profile: controller.configuration.profile).isEmpty
     }
 
-    private var problems: [NodeLinkForm.FieldID: String] {
-        var found = NodeLinkForm.problems(in: draft)
-        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name != editing, let problem = list.nameProblem(draft.name, renaming: editing, needsRuleSafeName: isReferenced) {
-            found[.name] = problem.text
-        }
-        return found
-    }
+    private var context: NodeFormModel.Context { NodeFormModel.Context(list: list, isReferenced: isReferenced) }
 
-    private func message(_ field: NodeLinkForm.FieldID) -> String? {
-        attempted || touched.contains(field) ? problems[field] : nil
-    }
+    private var problems: [NodeLinkForm.FieldID: String] { model.problems(in: context) }
 
-    private var link: String { NodeLinkForm.link(from: draft, keeping: original) }
+    private func message(_ field: NodeLinkForm.FieldID) -> String? { model.message(for: field, in: context) }
+
+    private var link: String { model.link }
 
     /// The same node already exists: the link without its name is the identity (AN1's 已存在).
-    private var isDuplicate: Bool {
-        guard problems.keys.allSatisfy({ $0 == .name }) else { return false }
-        if let editing { return list.previewReplacing(editing, with: link)?.status == .duplicate }
-        return list.previewAdding(link).first?.status == .duplicate
-    }
+    private var isDuplicate: Bool { model.isDuplicate(in: context) }
 
     /// The 入口 row is offered when the core lists this node and it may have an entry (a new node is not listed yet).
     private var offersEntry: Bool {
@@ -86,7 +63,7 @@ struct NodeFormSheet: View {
         return nodes.chainOptions(for: editing)?.isOffered == true
     }
 
-    private var hasChanges: Bool { initial == nil || draft != initial || (offersEntry && via != initialVia) }
+    private var hasChanges: Bool { model.hasDraftChanges || (offersEntry && via != initialVia) }
 
     // MARK: Body
 
@@ -95,41 +72,41 @@ struct NodeFormSheet: View {
             Form {
                 Section {
                     if editing == nil {
-                        Picker("类型", selection: Binding(get: { draft.kind }, set: { changeKind($0) })) {
+                        Picker("类型", selection: Binding(get: { model.draft.kind }, set: { changeKind($0) })) {
                             ForEach(NodeLinkForm.Kind.allCases) { Text($0.label).tag($0) }
                         }
                     } else {
-                        LabeledContent("类型", value: draft.kind.label)
+                        LabeledContent("类型", value: model.draft.kind.label)
                     }
-                    text("名称", .name, prompt: "必填", text: $draft.name)
+                    text("名称", .name, prompt: "必填", text: $model.draft.name)
                 } header: {
-                    Text(editing == nil ? "添加节点" : "编辑节点").font(.headline).foregroundStyle(.primary)
+                    Text(model.title).font(.headline).foregroundStyle(.primary)
                 }
                 Section {
-                    text("地址", .host, prompt: "域名或 IP", text: $draft.host)
-                    if draft.kind == .hysteria2 {
-                        text("端口", .port, prompt: "443 或 443,20000-30000", text: $draft.port)
+                    text("地址", .host, prompt: "域名或 IP", text: $model.draft.host)
+                    if model.draft.kind == .hysteria2 {
+                        text("端口", .port, prompt: "443 或 443,20000-30000", text: $model.draft.port)
                             .help("多个端口用逗号或连字符；第一个是节点端口")
                     } else {
-                        text("端口", .port, prompt: "443", text: $draft.port)
+                        text("端口", .port, prompt: "443", text: $model.draft.port)
                     }
-                    if draft.kind == .shadowsocks {
-                        Picker("加密方式", selection: $draft.method) {
+                    if model.draft.kind == .shadowsocks {
+                        Picker("加密方式", selection: $model.draft.method) {
                             ForEach(NodeLinkForm.ciphers, id: \.self) { Text($0).tag($0) }
                         }
                     }
-                    secretField(secretTitle, $draft.secret, field: .secret, reveals: $revealsSecret)
-                    if draft.kind == .tuic {
-                        secretField("密码", $draft.password, field: .password, reveals: $revealsPassword,
-                                    prompt: draft.passwordIsOptional ? "可选" : "必填")
+                    secretField(model.secretTitle, $model.draft.secret, field: .secret, reveals: $revealsSecret)
+                    if model.draft.kind == .tuic {
+                        secretField("密码", $model.draft.password, field: .password, reveals: $revealsPassword,
+                                    prompt: model.passwordPrompt)
                     }
-                    if draft.kind == .vmess {
-                        Picker("加密方式", selection: $draft.cipher) {
+                    if model.draft.kind == .vmess {
+                        Picker("加密方式", selection: $model.draft.cipher) {
                             ForEach(NodeLinkForm.vmessCiphers, id: \.self) { Text($0 == "auto" ? "自动" : $0).tag($0) }
                         }
                     }
                 }
-                switch draft.kind {
+                switch model.draft.kind {
                 case .vless: vlessSections
                 case .vmess: vmessSections
                 case .hysteria2: hysteria2Sections
@@ -155,14 +132,9 @@ struct NodeFormSheet: View {
         // The form scrolls inside, so the sheet never outgrows a small window and the buttons stay in view.
         .frame(width: 480)
         .frame(minHeight: 300, maxHeight: 640)
-        .onChange(of: focus) { old, _ in
-            if let old { touched.insert(old) }
-        }
-        .onChange(of: draft.transport) {
-            if draft.transport == .ws, draft.security == .reality { draft.security = .tls }
-            if draft.transport != .tcp { draft.usesVision = false }
-        }
-        .onChange(of: draft.security) { if draft.security == .none { draft.usesVision = false } }
+        .onChange(of: focus) { old, _ in model.leave(old) }
+        .onChange(of: model.draft.transport) { model.fitChoices() }
+        .onChange(of: model.draft.security) { model.fitChoices() }
         .onDisappear { tests.cancel() }
         .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("好") {}
@@ -175,110 +147,111 @@ struct NodeFormSheet: View {
 
     @ViewBuilder private var vlessSections: some View {
         Section {
-            Picker("传输", selection: $draft.transport) {
-                ForEach(NodeLinkForm.Transport.allCases, id: \.self) { Text($0.label).tag($0) }
+            Picker("传输", selection: $model.draft.transport) {
+                ForEach(model.transports, id: \.self) { Text($0.label).tag($0) }
             }
-            if draft.transport != .tcp {
-                plain("路径", prompt: "/", text: $draft.path)
-                plain("Host", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.hostHeader)
+            if model.showsPathAndHost {
+                plain("路径", prompt: "/", text: $model.draft.path)
+                plain("Host", prompt: model.sameAsHostPrompt, text: $model.draft.hostHeader)
             }
-            if draft.transport == .xhttp {
-                Picker("模式", selection: $draft.mode) {
+            if model.draft.transport == .xhttp {
+                Picker("模式", selection: $model.draft.mode) {
                     ForEach(NodeLinkForm.XHTTPMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
-            if draft.security != .none, draft.transport == .tcp {
-                Picker("流控", selection: $draft.usesVision) {
+            if model.offersVision {
+                Picker("流控", selection: $model.draft.usesVision) {
                     Text("无").tag(false)
                     Text(NodeLinkForm.vision).tag(true)
                 }
             }
         }
         Section {
-            Picker("安全", selection: $draft.security) {
-                ForEach(NodeLinkForm.Security.allCases.filter { !($0 == .reality && draft.transport == .ws) }, id: \.self) { Text($0.label).tag($0) }
+            Picker("安全", selection: $model.draft.security) {
+                ForEach(model.securities, id: \.self) { Text($0.label).tag($0) }
             }
-            if draft.security != .none {
-                plain("SNI", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.sni)
+            if model.draft.security != .none {
+                plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
             }
-            if draft.security == .reality {
-                text("公钥", .publicKey, prompt: "必填", text: $draft.publicKey)
-                text("Short ID", .shortID, prompt: "可选", text: $draft.shortID)
+            if model.draft.security == .reality {
+                text("公钥", .publicKey, prompt: "必填", text: $model.draft.publicKey)
+                text("Short ID", .shortID, prompt: "可选", text: $model.draft.shortID)
             }
-            if draft.security != .none {
+            if model.draft.security != .none {
                 fingerprintPicker
             }
-            if draft.security == .tls {
-                Toggle("跳过证书验证", isOn: $draft.skipsCertificateCheck)
+            if model.draft.security == .tls {
+                restoreCertificateCheck
             }
         }
     }
 
     @ViewBuilder private var hysteria2Sections: some View {
         Section {
-            plain("SNI", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.sni)
-            Picker("混淆", selection: $draft.usesObfs) {
+            plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
+            Picker("混淆", selection: $model.draft.usesObfs) {
                 Text("无").tag(false)
                 Text("Salamander").tag(true)
             }
-            if draft.usesObfs {
-                text("混淆密码", .obfsPassword, prompt: "必填", text: $draft.obfsPassword)
+            if model.draft.usesObfs {
+                text("混淆密码", .obfsPassword, prompt: "必填", text: $model.draft.obfsPassword)
             }
-            Toggle("跳过证书验证", isOn: $draft.skipsCertificateCheck)
+            text("证书指纹", .certificatePin, prompt: "可选", text: $model.draft.certificatePin)
+            restoreCertificateCheck
         }
         Section {
-            text("上行", .up, prompt: "未设置", text: $draft.up, unit: "Mbps")
-            text("下行", .down, prompt: "未设置", text: $draft.down, unit: "Mbps")
+            text("上行", .up, prompt: "未设置", text: $model.draft.up, unit: "Mbps")
+            text("下行", .down, prompt: "未设置", text: $model.draft.down, unit: "Mbps")
         }
     }
 
     @ViewBuilder private var vmessSections: some View {
         webSocketTransportSection
         Section {
-            Picker("安全", selection: $draft.security) {
-                ForEach([NodeLinkForm.Security.none, .tls], id: \.self) { Text($0.label).tag($0) }
+            Picker("安全", selection: $model.draft.security) {
+                ForEach(model.securities, id: \.self) { Text($0.label).tag($0) }
             }
-            if draft.security == .tls {
-                plain("SNI", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.sni)
+            if model.draft.security == .tls {
+                plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
                 fingerprintPicker
-                Toggle("跳过证书验证", isOn: $draft.skipsCertificateCheck)
+                restoreCertificateCheck
             }
         }
     }
 
     @ViewBuilder private var tuicSections: some View {
         Section {
-            Picker("拥塞控制", selection: $draft.congestion) {
+            Picker("拥塞控制", selection: $model.draft.congestion) {
                 ForEach(NodeLinkForm.Congestion.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            Picker("UDP 转发", selection: $draft.udpRelay) {
+            Picker("UDP 转发", selection: $model.draft.udpRelay) {
                 ForEach(NodeLinkForm.UDPRelay.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            Toggle("0-RTT", isOn: $draft.reducesRTT)
+            Toggle("0-RTT", isOn: $model.draft.reducesRTT)
                 .help("更快建立连接，可能被重放")
         }
         Section {
-            plain("SNI", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.sni)
-            Toggle("跳过证书验证", isOn: $draft.skipsCertificateCheck)
+            plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
+            restoreCertificateCheck
         }
     }
 
     @ViewBuilder private var anytlsSections: some View {
         Section {
-            plain("SNI", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.sni)
-            Toggle("跳过证书验证", isOn: $draft.skipsCertificateCheck)
+            plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
+            restoreCertificateCheck
         }
     }
 
     /// TCP or WebSocket, the two transports Trojan and VMess share in the core.
     private var webSocketTransportSection: some View {
         Section {
-            Picker("传输", selection: $draft.transport) {
-                ForEach([NodeLinkForm.Transport.tcp, .ws], id: \.self) { Text($0.label).tag($0) }
+            Picker("传输", selection: $model.draft.transport) {
+                ForEach(model.transports, id: \.self) { Text($0.label).tag($0) }
             }
-            if draft.transport == .ws {
-                plain("路径", prompt: "/", text: $draft.path)
-                plain("Host", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.hostHeader)
+            if model.showsPathAndHost {
+                plain("路径", prompt: "/", text: $model.draft.path)
+                plain("Host", prompt: model.sameAsHostPrompt, text: $model.draft.hostHeader)
             }
         }
     }
@@ -286,14 +259,14 @@ struct NodeFormSheet: View {
     @ViewBuilder private var trojanSections: some View {
         webSocketTransportSection
         Section {
-            plain("SNI", prompt: draft.host.isEmpty ? "同地址" : draft.host, text: $draft.sni)
+            plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
             fingerprintPicker
-            Toggle("跳过证书验证", isOn: $draft.skipsCertificateCheck)
+            restoreCertificateCheck
         }
     }
 
     private var fingerprintPicker: some View {
-        Picker("指纹", selection: $draft.fingerprint) {
+        Picker("指纹", selection: $model.draft.fingerprint) {
             ForEach(NodeLinkForm.fingerprints, id: \.self) { Text($0).tag($0) }
         }
     }
@@ -322,8 +295,6 @@ struct NodeFormSheet: View {
         }
     }
 
-    private var secretTitle: String { [.vless, .vmess, .tuic].contains(draft.kind) ? "UUID" : "密码" }
-
     private func secretField(_ title: String, _ value: Binding<String>, field: NodeLinkForm.FieldID, reveals: Binding<Bool>,
                              prompt: String? = nil) -> some View {
         LabeledContent(title) {
@@ -331,9 +302,9 @@ struct NodeFormSheet: View {
                 HStack(spacing: 6) {
                     Group {
                         if reveals.wrappedValue {
-                            TextField(title, text: value, prompt: Text(prompt ?? (draft.secretIsOptional ? "可选" : "必填")))
+                            TextField(title, text: value, prompt: Text(prompt ?? model.secretPrompt))
                         } else {
-                            SecureField(title, text: value, prompt: Text(prompt ?? (draft.secretIsOptional ? "可选" : "必填")))
+                            SecureField(title, text: value, prompt: Text(prompt ?? model.secretPrompt))
                         }
                     }
                     .labelsHidden()
@@ -352,10 +323,15 @@ struct NodeFormSheet: View {
     }
 
     /// Another type starts from that type's defaults; what the types share (name, address) stays.
+    @ViewBuilder private var restoreCertificateCheck: some View {
+        if model.draft.skipsCertificateCheck {
+            Button("恢复证书验证") { model.draft.skipsCertificateCheck = false }
+        }
+    }
+
     private func changeKind(_ kind: NodeLinkForm.Kind) {
-        guard kind != draft.kind else { return }
-        draft = NodeLinkForm.Draft(kind: kind, name: draft.name, host: draft.host)
-        touched = []
+        guard kind != model.draft.kind else { return }
+        model.changeKind(kind)
         revealsSecret = false
         revealsPassword = false
     }
@@ -371,7 +347,7 @@ struct NodeFormSheet: View {
                 .help(controller.isCoreServing ? "" : "AppRoute 运行时才能测试")
             Button("取消", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
-            Button(editing == nil ? "添加" : "保存") { save() }
+            Button(model.confirmTitle) { save() }
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSaving || !hasChanges || isDuplicate)
         }
@@ -400,10 +376,11 @@ struct NodeFormSheet: View {
     }
 
     private func save() {
-        attempted = true
+        model.attempted = true
         guard problems.isEmpty, !isSaving, !isDuplicate else { return }
+        if let problem = model.certificateProblem { failure = problem; return }
         let link = link
-        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = model.name
         isSaving = true
         Task {
             let message: String?

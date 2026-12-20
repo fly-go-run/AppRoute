@@ -262,6 +262,10 @@ func (c *packetConn) waitOpen() error {
 }
 
 func (c *packetConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	return c.ReadFromLazy(func() []byte { return p })
+}
+
+func (c *packetConn) ReadFromLazy(buffer func() []byte) (int, net.Addr, error) {
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
 	if err := c.waitOpen(); err != nil {
@@ -293,7 +297,7 @@ func (c *packetConn) ReadFrom(p []byte) (int, net.Addr, error) {
 			continue
 		}
 		first := mb[0]
-		n := copy(p, first.Bytes())
+		n := copy(buffer(), first.Bytes())
 		if c.lastAddr == nil || c.lastFrom != *first.UDP {
 			c.lastFrom, c.lastAddr = *first.UDP, xconn.AddrOf(*first.UDP)
 		}

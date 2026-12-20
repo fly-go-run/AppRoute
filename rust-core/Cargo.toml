@@ -1,0 +1,121 @@
+[package]
+name = "approute-rust"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "approute-rs"
+path = "src/main.rs"
+required-features = ["proxy"]
+
+[[bin]]
+name = "approuted"
+path = "src/bin/approuted.rs"
+required-features = ["router"]
+
+[features]
+# The client core macOS, iOS and Android ship. The router and the plain Linux
+# proxy build with --no-default-features (scripts/build-rust-core.sh, also for
+# `host` on Linux): Linux has no HTTP module budget, so `modules` there stops
+# the build with a message saying so (src/http_modules/mod.rs).
+default = ["proxy", "modules"]
+router = ["proxy"]
+# HTTP modules: rewrite, MITM and scripts (src/http_modules/).
+modules = [
+    "proxy", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:rquickjs", "dep:rcgen",
+    "dep:time",
+]
+proxy = [
+    "dep:blake2", "dep:blake3", "dep:chacha20poly1305", "dep:chrono",
+    "dep:zeroize", "dep:rustls-webpki", "dep:security-framework", "dep:ml-kem", "dep:ruzstd",
+    "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:aes", "dep:sha3", "dep:crc32fast", "dep:x25519-dalek",
+    "dep:bytes", "dep:futures-util", "dep:h2", "dep:http", "dep:tokio-tungstenite",
+    "dep:base64", "dep:httparse", "dep:ipnet", "dep:libc",
+    "dep:md-5", "dep:percent-encoding", "dep:regex", "dep:ring",
+    "dep:serde", "dep:serde_json", "dep:serde_yaml_ng", "dep:sha2",
+    "dep:simple-dns", "dep:smoltcp", "dep:socket2", "dep:tokio",
+    "dep:tokio-rustls", "dep:uuid", "dep:webpki-roots",
+]
+
+[dependencies]
+ml-kem = { version = "0.3.8", features = ["zeroize"], optional = true }
+ruzstd = { version = "0.8.3", optional = true }
+blake2 = { version = "0.10", optional = true }
+blake3 = { version = "1", default-features = false, features = ["pure"], optional = true }
+chacha20poly1305 = { version = "0.10", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
+aho-corasick = "1"
+zeroize = { version = "1", optional = true }
+rustls-webpki = { version = "0.103", features = ["alloc"], optional = true }
+aes = { version = "0.8", optional = true }
+crc32fast = { version = "1", optional = true }
+h3 = { version = "0.0.8", optional = true }
+h3-quinn = { version = "0.0.10", optional = true }
+quinn = { version = "0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"], optional = true }
+sha3 = { version = "0.10", optional = true }
+x25519-dalek = { version = "2", default-features = false, features = ["zeroize"], optional = true }
+base64 = { version = "0.22", optional = true }
+bytes = { version = "1", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"], optional = true }
+h2 = { version = "0.4", optional = true }
+http = { version = "1", optional = true }
+httparse = { version = "1", optional = true }
+ipnet = { version = "2", optional = true }
+libc = { version = "0.2", optional = true }
+md-5 = { version = "0.10.6", optional = true }
+percent-encoding = { version = "2.3", optional = true }
+regex = { version = "1", optional = true }
+ring = { version = "0.17.14", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+serde_yaml_ng = { version = "0.10", optional = true }
+sha2 = { version = "0.10", optional = true }
+simple-dns = { version = "0.11", optional = true }
+smoltcp = { version = "0.12", optional = true, default-features = false, features = ["std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp"] }
+socket2 = { version = "0.6", features = ["all"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"], optional = true }
+uuid = { version = "1", default-features = false, optional = true }
+webpki-roots = { version = "1", optional = true }
+
+hyper = { version = "1", features = ["client", "server", "http1", "http2"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+http-body-util = { version = "0.1", optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
+rquickjs = { version = "0.15", default-features = false, optional = true }
+time = { version = "0.3", optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+security-framework = { version = "3.7", optional = true }
+
+# rquickjs-sys ships no prebuilt bindings for these targets.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+rquickjs = { version = "0.15", default-features = false, features = ["bindgen"], optional = true }
+
+[dev-dependencies]
+# TLS and REALITY tests generate certificates locally, with or without modules.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+
+[profile.release]
+strip = "debuginfo"
+
+# Keep local test builds small. The test profile inherits these settings.
+[profile.dev]
+debug = 0
+incremental = false
+
+# Recent Darwin loaders reject misaligned string pools left by post-link
+# stripping. The release profile already generates no debug info.
+[profile.release.package.approute-rust]
+strip = "none"
+
+# The same dyld alignment rule applies to host proc-macros when the
+# extension sets MACOSX_DEPLOYMENT_TARGET=15.0.
+[profile.release.build-override]
+strip = "none"

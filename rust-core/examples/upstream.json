@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "mixedPort": 17890,
+  "strict": true,
+  "nodes": [
+    { "name": "local-socks", "type": "socks5", "server": "127.0.0.1", "port": 1080 }
+  ],
+  "groups": [
+    { "name": "出口", "type": "select", "members": ["local-socks", "REJECT"], "initial": "local-socks" }
+  ],
+  "rules": "DOMAIN-SUFFIX,invalid,REJECT\nMATCH,出口"
+}

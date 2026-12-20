@@ -1,3 +1,5 @@
+//go:build !approute_no_tailscale
+
 package engine
 
 import (

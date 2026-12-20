@@ -219,8 +219,6 @@ func (r *Resolver) upstream(s Server) (upstream, error) {
 			return nil, errors.New("dns: bad DoH address")
 		}
 		u = newDoHUpstream(r, s, pu)
-	case System:
-		u = &systemUpstream{r: r}
 	default:
 		return nil, errors.New("dns: unknown server kind")
 	}

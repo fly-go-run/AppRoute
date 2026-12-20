@@ -50,6 +50,73 @@ jobs:
           go vet ./...
           go test ./...
 
+  rust:
+    name: Rust Core, C ABI & TUN
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.91.1
+        with:
+          components: rustfmt, clippy
+      - name: Platform conditions only shrink (PL1)
+        run: scripts/check-platform-cfg.sh
+
+      - name: Conformance cases (logs known divergences)
+        working-directory: rust-core
+        run: cargo test --release --locked --no-default-features --features proxy --test conformance -- --nocapture
+
+      - name: Check locked dependencies, lint and test native core
+        run: scripts/test-rust-core.sh --native
+
+  # PL1-P0: every target the shared Rust core ships to must still build.
+  rust-cross-ios:
+    name: Rust Core Cross Build (iOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.91.1
+        with:
+          targets: aarch64-apple-ios
+      - name: Build iOS static library
+        run: scripts/build-rust-core.sh ios
+
+  rust-cross-android:
+    name: Rust Core Cross Build (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.91.1
+        with:
+          targets: aarch64-linux-android
+      - name: Install the NDK the build script expects
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build Android shared library
+        run: scripts/build-rust-core.sh android
+
+  rust-cross-linux:
+    name: Rust Core Cross Build (Linux and R66S arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.91.1
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - name: Locate LLVM tools for Linux ELF checks and packaging
+        run: |
+          llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
+          echo "LLVM_NM=$llvm/llvm-nm" >> "$GITHUB_ENV"
+          echo "LLVM_OBJDUMP=$llvm/llvm-objdump" >> "$GITHUB_ENV"
+          echo "LLVM_STRIP=$llvm/llvm-strip" >> "$GITHUB_ENV"
+      - name: Build standalone proxy and router daemon
+        run: |
+          scripts/build-rust-core.sh linux arm64
+          scripts/build-rust-core.sh router arm64
+
   macos-build-and-tests:
     name: macOS Build & Swift Unit Tests
     runs-on: macos-15
@@ -64,6 +131,18 @@ jobs:
           cache-dependency-path: |
             core/go.sum
             V2/go.sum
+
+      - uses: dtolnay/rust-toolchain@1.91.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Install the pinned Tailscale toolchain
+        run: rustup toolchain install 1.96.1 --profile minimal --no-self-update
+
+      - name: Test native ABI, Swift adapters and Mac proxy host
+        run: |
+          scripts/test-rust-core.sh --native
+          scripts/test-rust-macos.sh
 
       - name: Install XcodeGen
         run: brew install xcodegen

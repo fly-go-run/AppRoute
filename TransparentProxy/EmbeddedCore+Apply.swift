@@ -1,3 +1,4 @@
+#if !APPROUTE_RUST_CORE
 import Foundation
 
 /// Thread-safe pool of `JSONDecoder` instances (Foundation does not document `JSONDecoder` as thread-safe).
@@ -141,3 +142,5 @@ extension EmbeddedCore {
         if let message { throw Failure(message: message) }
     }
 }
+
+#endif

@@ -305,3 +305,21 @@ func TestParseSingBoxUnsupportedOptionsNeverSilent(t *testing.T) {
 		t.Errorf("RealityDefaultFP: %+v", res.Nodes[6])
 	}
 }
+
+func TestSingBoxHTTPUnsupportedTLSOptions(t *testing.T) {
+	for option, want := range map[string]string{
+		`"ech":{"enabled":true}`:                         "ech-opts",
+		`"utls":{"enabled":true,"fingerprint":"chrome"}`: "client-fingerprint",
+		`"alpn":["h2"]`:                                  "alpn",
+		`"reality":{"enabled":true,"public_key":"test"}`: "reality-opts",
+	} {
+		doc := `{"outbounds":[{"type":"http","tag":"HTTP","server":"example.org","server_port":443,"tls":{"enabled":true,` + option + `}}]}`
+		r, err := ParseSubscription([]byte(doc))
+		if err != nil || len(r.Nodes) != 1 {
+			t.Fatalf("%s: nodes=%d err=%v", want, len(r.Nodes), err)
+		}
+		if d := r.Nodes[0]; d.Supported() || strings.Join(d.Unsupported, ",") != want {
+			t.Errorf("%s: unsupported=%v", want, d.Unsupported)
+		}
+	}
+}

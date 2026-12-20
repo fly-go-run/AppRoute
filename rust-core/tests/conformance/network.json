@@ -1,0 +1,19 @@
+{
+  "note": [
+    "PL2 M4: the `network` request's levels (rust-core/src/control/network.rs). 0 the same network, 1 offline, 2 the path moved within the same network, 3 another network; a DNS-only change sends only `upstreams`.",
+    "tests/conformance.rs network_events_under_every_profile runs these events in order on a core with each profile's Platform, with one live SOCKS5 UDP association and one TCP connection through the core: `udp` says whether the association kept its outbound socket, `tcp` whether the connection survived.",
+    "The TCP connection runs over loopback, which a level 2 never closes; src/control/network.rs tests the address check and the node sessions.",
+    "hosts_send_the_network_levels checks each host's classification in its source; Tests/NetworkChangeTests.swift, Tests/IOSRuntimePolicyTests.swift, rust-core/tests/AndroidNetwork.java and src/router/monitor.rs test it."
+  ],
+  "events": [
+    {"event": "DNS servers only", "request": {"upstreams": ["192.0.2.53:53"]}, "udp": "kept", "tcp": "kept"},
+    {"event": "the same network, no outage", "request": {"online": true, "change": 0}, "udp": "kept", "tcp": "kept"},
+    {"event": "offline", "request": {"online": false, "change": 1}, "udp": "kept", "tcp": "kept"},
+    {"event": "back on the same network", "request": {"online": true, "change": 0, "upstreams": ["192.0.2.53:53"]}, "udp": "reset", "tcp": "kept"},
+    {"event": "DNS servers only, again", "request": {"upstream": null}, "udp": "kept", "tcp": "kept"},
+    {"event": "the path moved", "request": {"online": true, "change": 2, "addresses": ["192.0.2.9"]}, "udp": "reset", "tcp": "kept"},
+    {"event": "another network", "request": {"online": true, "change": 3}, "udp": "reset", "tcp": "closed"},
+    {"event": "offline, then another network", "request": {"online": false, "change": 1}, "udp": "kept", "tcp": "kept"},
+    {"event": "another network after the outage", "request": {"online": true, "change": 3}, "udp": "reset", "tcp": "closed"}
+  ]
+}

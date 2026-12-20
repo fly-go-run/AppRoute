@@ -34,10 +34,23 @@ type linkParts struct {
 }
 
 func splitLink(line string) (linkParts, error) {
-	_, rest, _ := strings.Cut(line, "://")
+	scheme, rest, _ := strings.Cut(line, "://")
 	rest, fragment, _ := strings.Cut(rest, "#")
 	rest, rawQuery, _ := strings.Cut(rest, "?")
-	authority, _, _ := strings.Cut(rest, "/")
+	authority, _, hasSlash := strings.Cut(rest, "/")
+	// Standard base64 can contain '/'. Prefer the complete SOCKS payload
+	// when it decodes to an endpoint, retaining ordinary URL path handling.
+	if hasSlash && strings.HasPrefix(lower(scheme), "socks") && !strings.ContainsAny(rest, ":@") {
+		if raw, ok := decodeBase64(rest); ok && utf8.Valid(raw) {
+			addr := string(raw)
+			if _, endpoint, found := cutLast(addr, "@"); found {
+				addr = endpoint
+			}
+			if addressOK(addr) {
+				authority = rest
+			}
+		}
+	}
 
 	var p linkParts
 	hostPart := authority

@@ -17,6 +17,7 @@ enum UDPFlowDecider {
     static func decide<Opened>(
         snapshot: @autoclosure () -> RoutingState.Snapshot, identity: CoreIdentity, hostname: String?,
         fakeIP: Bool, tailnet: Bool, linkScopedLocal: Bool = false, systemResolver: Bool = false,
+        failClosedOnOpenError: Bool = false,
         open: (_ verdict: FlowDecision.Verdict, _ coreView: CoreIdentity, _ decidedUnder: RoutingState.Snapshot) throws -> Opened,
         openFailed: (Error) -> Void = { _ in }
     ) -> UDPFlowOutcome<Opened> {
@@ -30,6 +31,10 @@ enum UDPFlowDecider {
                 return .core(try open(verdict, decidedUnder.index.forCore(identity), decidedUnder), decidedUnder: decidedUnder)
             } catch {
                 openFailed(error)
+                if failClosedOnOpenError {
+                    return .other(.init(action: .close, handling: .failed,
+                                        reason: verdict.strictExit ? FlowReason.strict : FlowReason.coreUnavailable))
+                }
                 // A fake-IP flow stays a fake-IP flow here: the system cannot reach the address, so it is closed.
                 verdict = snapshot().decide(identity: identity, transport: .udp, ownProcess: false,
                                             routing: .coreUnavailable, hostname: hostname, fakeIPDestination: fakeIP,

@@ -1,0 +1,242 @@
+#![cfg(feature = "proxy")]
+use approute_rust::Core;
+use serde_json::{json, Value};
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream, UdpSocket},
+    time::Duration,
+};
+
+fn rpc(c: &Core, v: Value) -> Value {
+    serde_json::from_str(&c.control(&v.to_string()).unwrap()).unwrap()
+}
+
+#[test]
+fn connections_history_and_cancel() {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let c = Core::start(&json!({"version":1,"mixedPort":port,"rules":"MATCH,DIRECT"}).to_string())
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = listener.local_addr().unwrap().port();
+    let connect = |op: u8| {
+        let target = if op == 3 { 0 } else { target };
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(&[5, 1, 0]).unwrap();
+        s.read_exact(&mut [0; 2]).unwrap();
+        s.write_all(&[5, op, 0, 1, 127, 0, 0, 1, (target >> 8) as u8, target as u8])
+            .unwrap();
+        let mut reply = [0; 10];
+        s.read_exact(&mut reply).unwrap();
+        assert_eq!(reply[1], 0);
+        (s, u16::from_be_bytes([reply[8], reply[9]]))
+    };
+    let (mut s, _) = connect(1);
+    let (mut remote, _) = listener.accept().unwrap();
+    s.write_all(b"payload").unwrap();
+    remote.read_exact(&mut [0; 7]).unwrap();
+    let (control, relay) = connect(3);
+    let udp = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+    udp.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let p = udp.local_addr().unwrap().port();
+    let header = [0, 0, 0, 1, 127, 0, 0, 1, (p >> 8) as u8, p as u8, 42];
+    udp.send_to(&header, ("127.0.0.1", relay)).unwrap();
+    let (_, addr) = udp.recv_from(&mut [0; 10]).unwrap();
+    udp.send_to(b"b", addr).unwrap();
+    udp.recv_from(&mut [0; 16]).unwrap();
+    let list = rpc(&c, json!({"op":"connections"}));
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["network"], "udp");
+    assert_eq!(list[0]["up"], 1);
+    assert_eq!(list[1]["rule"], "Match");
+    assert_eq!(list[1]["up"], 7);
+    assert_eq!(
+        rpc(&c, json!({"op":"close","id":list[1]["id"]}))["closed"],
+        1
+    );
+    assert_eq!(s.read(&mut [0; 1]).unwrap(), 0);
+    assert_eq!(rpc(&c, json!({"op":"closeAll"}))["closed"], 1);
+    for _ in 0..100 {
+        if rpc(&c, json!({"op":"connections"})) == json!([]) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let history = rpc(&c, json!({"op":"history"}));
+    assert!(history
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|v| v["end"] != 0 && v["failure"] == "cancelled"));
+    rpc(&c, json!({"op":"clearHistory"}));
+    assert_eq!(rpc(&c, json!({"op":"history"})), json!([]));
+    assert!(c.control(r#"{"op":"close"}"#).is_err());
+    drop(control);
+}
+
+#[test]
+fn chain_validation_and_preview() {
+    let a = json!({"name":"A","server":"127.0.0.1","port":12345,"type":"socks5"});
+    let b = json!({"name":"B","server":"127.0.0.1","port":12346,"type":"trojan","password":"secret-123"});
+    let mut cfg =
+        json!({"version":1,"nodes":[a,b],"chains":[{"node":"B","via":"A"}],"rules":"MATCH,B"});
+    let c = Core::start(&cfg.to_string()).unwrap();
+    let req = json!({"op":"preview","host":"example.test","port":443,"network":"udp"});
+    assert_eq!(rpc(&c, req.clone())["candidateChain"], json!(["A", "B"]));
+    assert!(!c.status().unwrap().contains("secret-123"));
+    cfg["chains"][0]["via"] = json!("missing");
+    c.apply(&cfg.to_string()).unwrap();
+    assert_eq!(rpc(&c, req)["outcome"], "reject");
+    for bad in [
+        json!([{"node":"B","via":"A"},{"node":"A","via":"B"}]),
+        json!([{"node":"B","via":"DIRECT"}]),
+        json!([{"node":"B","via":"B"}]),
+    ] {
+        cfg["chains"] = bad;
+        assert!(c.apply(&cfg.to_string()).is_err());
+    }
+    cfg["chains"] = json!([{"node":"B","via":"A"}]);
+    cfg["nodes"][1]["type"] = json!("hysteria2");
+    assert!(c.apply(&cfg.to_string()).is_err());
+}
+
+#[test]
+fn local_controller_auth_and_compatibility() {
+    let cfg = json!({"version":1,"nodes":[{"name":"fixture","type":"trojan","server":"hidden.test","port":443,"password":"not-public"}],
+        "groups":[{"name":"组","type":"select","initial":"DIRECT","members":["DIRECT","fixture"]}],"rules":"MATCH,组"});
+    let core = Core::start(&cfg.to_string()).unwrap();
+    assert!(core.listen(0, "").is_err());
+    let port = core.listen(0, "local-secret").unwrap();
+    let fetch = |method: &str, path: &str, key: &str, body: &str| {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        write!(s,"{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {key}\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut raw = String::new();
+        s.read_to_string(&mut raw).unwrap();
+        assert!(
+            !raw.contains("hidden.test")
+                && !raw.contains("local-secret")
+                && !raw.contains("not-public")
+        );
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        (
+            head[9..12].to_string(),
+            serde_json::from_str::<Value>(body).unwrap_or(Value::Null),
+        )
+    };
+    assert_eq!(
+        fetch("GET", "/proxies?token=local-secret", "wrong", "").0,
+        "401"
+    );
+    for path in [
+        "/proxies",
+        "/version",
+        "/status",
+        "/metrics",
+        "/connections",
+        "/traffic/summary",
+        "/providers/rules",
+    ] {
+        assert_eq!(fetch("GET", path, "local-secret", "").0, "200");
+    }
+    assert_eq!(
+        fetch(
+            "PUT",
+            "/proxies/%E7%BB%84",
+            "local-secret",
+            r#"{"name":"fixture"}"#
+        )
+        .0,
+        "204"
+    );
+    assert_eq!(
+        fetch("GET", "/proxies/%E7%BB%84", "local-secret", "").1["now"],
+        "fixture"
+    );
+    assert_eq!(
+        fetch(
+            "POST",
+            "/preview",
+            "local-secret",
+            r#"{"host":"local.test"}"#
+        )
+        .1["candidateChain"],
+        json!(["fixture"])
+    );
+    assert_eq!(
+        fetch("DELETE", "/connections/42", "local-secret", "").0,
+        "404"
+    );
+}
+
+#[test]
+fn reload_preserves_last_good_policy_and_diagnosis_respects_rejection() {
+    let c = Core::start(r#"{"version":1,"rules":"MATCH,REJECT"}"#).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let test =
+        json!({"op":"diagnose","host":"127.0.0.1","port":listener.local_addr().unwrap().port()});
+    assert_eq!(rpc(&c, test.clone())["steps"][0]["outcome"], "blocked");
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let port = c.listen(0, "fixture").unwrap();
+    let path = std::env::temp_dir().join(format!("ar-reload-{}-{port}.json", std::process::id()));
+    let mut f = std::fs::File::create_new(&path).unwrap();
+    f.write_all(b"invalid").unwrap();
+    drop(f);
+    c.set_reload_path(path.clone()).unwrap();
+    let reload = || {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(
+            b"POST /reload HTTP/1.1\r\nAuthorization: Bearer fixture\r\nContent-Length: 0\r\n\r\n",
+        )
+        .unwrap();
+        let mut raw = String::new();
+        s.read_to_string(&mut raw).unwrap();
+        raw[9..12].to_owned()
+    };
+    assert_eq!(reload(), "400");
+    assert_eq!(rpc(&c, test.clone())["outcome"], "reject");
+    std::fs::write(&path, r#"{"version":1,"rules":"MATCH,DIRECT"}"#).unwrap();
+    assert_eq!(reload(), "204");
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(rpc(&c, test)["steps"][1]["outcome"], "ok");
+    // The client can finish connect() before the peer becomes readable
+    // on Darwin. Poll the nonblocking listener with a hard deadline.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        match listener.accept() {
+            Ok(_) => break,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => panic!("diagnostic did not reach the listener: {e}"),
+        }
+    }
+}
+
+#[test]
+fn preview_uses_only_valid_system_addresses() {
+    let core = Core::start(r#"{"version":1,"rules":"IP-CIDR,192.0.2.0/24,DIRECT\nMATCH,REJECT"}"#)
+        .unwrap();
+    let request = |ip: &str| {
+        core.control(&json!({"op":"preview","host":"alias.test","ip":ip,"port":443,"network":"tcp","resolve":false}).to_string())
+    };
+    for (ip, outcome) in [("192.0.2.7", "direct"), ("203.0.113.1", "reject")] {
+        let result: Value = serde_json::from_str(&request(ip).unwrap()).unwrap();
+        assert_eq!(result["outcome"], outcome);
+    }
+    for invalid in ["bad", "0.0.0.0", "198.18.0.4"] {
+        assert!(request(invalid).is_err());
+    }
+}

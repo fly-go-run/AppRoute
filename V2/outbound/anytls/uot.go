@@ -121,6 +121,10 @@ func (c *uotConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 func (c *uotConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	return c.ReadFromLazy(func() []byte { return p })
+}
+
+func (c *uotConn) ReadFromLazy(buffer func() []byte) (int, net.Addr, error) {
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
 	fam, err := c.r.ReadByte()
@@ -165,6 +169,7 @@ func (c *uotConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	p := buffer()
 	n := min(int(size), len(p))
 	if _, err := io.ReadFull(c.r, p[:n]); err != nil {
 		return 0, nil, unexpected(err)

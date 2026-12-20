@@ -2,9 +2,18 @@
 
 简体中文 | [English](README.en.md) · [官网](https://approute.recodex.top) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
 
-> **Native macOS per-app proxy with fail-closed strict mode and explainable routing.**
+**按应用、域名或设备选择网络出口。** 让浏览器走代理、网银直连，也可以拦截指定应用。在 Mac 上选中一条连接，就能看到发起它的应用、命中的规则和最终节点。
 
-原生 SwiftUI 编写的 macOS 代理客户端，依托系统透明代理扩展在连接层直接识别每个流量的来源应用与签名；配套共享同一套无 GPL 原生 Go 内核与 `.approute` 配置格式的 **Linux / OpenWrt 软路由（`approuted`）** 与 **iOS 客户端**。
+## 选择平台
+
+| 平台 | 适合的用法 | 获取方式 |
+| --- | --- | --- |
+| macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG](https://github.com/fly-go-run/AppRoute/releases/latest) 或 Homebrew |
+| iOS 18+ | 在 iPhone 上用域名和 IP 规则分流，支持按需连接 | [自行签名与安装](docs/ios-sideload.md) |
+| Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [从源码构建 APK](Android/README.md) |
+| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | [下载 Go 版或构建 Rust 版](deploy/linux/README.md) |
+
+**版本说明**　[v0.1.1](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.1) 提供 Mac 安装包和 Go 路由器程序。下文介绍当前 `main` 分支的功能。macOS、iOS、Android 默认使用 [Rust 内核](rust-core/README.md)，Linux 路由器也提供 Rust 源码构建。移动端需要自行构建。
 
 <p align="center">
   <img src="docs/images/overview-light.png" alt="AppRoute 概览页" width="100%" />
@@ -26,60 +35,37 @@
 
 </details>
 
-## 下载与安装
-
-### Homebrew（推荐）
+## 在 Mac 上安装
 
 ```sh
 brew install --cask fly-go-run/tap/approute
 ```
 
-### 手动下载
+也可以从 [Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载 DMG，把 AppRoute 拖入「应用程序」。首次启动时点击「激活」，在「系统设置 → 通用 → 登录项与扩展 → 网络扩展」中允许 AppRoute。导入订阅或分享链接后，选择节点并连接。卸载前先在应用的「设置 → 高级」移除系统扩展，详见[清理说明](SECURITY.md)。
 
-前往 [GitHub Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载：
+## 分流与连接诊断
 
-- **macOS**（Apple Silicon，macOS 15.0+）：下载已公证的 `AppRoute-<version>-arm64.dmg`，将 `AppRoute.app` 拖入 **`/Applications`**（macOS `sysextd` 要求系统扩展宿主位于「应用程序」目录）。
-  - **首次激活**：打开 AppRoute 点击 **激活…**，并在 **系统设置 → 通用 → 登录项与扩展 → 网络扩展** 中允许 AppRoute；然后导入订阅、Clash YAML 或分享链接，打开开关即可使用。
-  - **卸载**：先在 **设置 → 高级 → 系统扩展 → 移除…** 卸载网络扩展，再删除应用或执行 `brew uninstall --cask approute`（详情见 [SECURITY.md](SECURITY.md)）。
-- **Linux / OpenWrt 软路由**：下载 `approuted-linux-amd64` 或 `approuted-linux-arm64`，部署见 [deploy/linux/README.md](deploy/linux/README.md)。
-- **iOS 配套客户端**：自行签名构建与侧载见 [docs/ios-sideload.md](docs/ios-sideload.md)。
+- **按应用和服务选择出口**　macOS 使用系统透明代理扩展识别应用。可以给浏览器设默认节点，再单独指定 AI 服务、流媒体或即时通信的出口。严格模式下，受保护的连接在代理不可用时会被阻断。局域网例外见[安全说明](SECURITY.md)。
+- **检查一次连接**　在 Mac 的连接列表中查看应用、规则、策略组和节点。还可以在发起请求前输入域名或 IP 试算，排查为什么走了某条线路。
+- **跨设备使用配置**　客户端可导入和导出 `.approute` 配置。普通 iOS 设备按目的地分流，无法沿用 Mac 的应用身份规则。内置 [Tailscale](rust-tailnet/README.md) 使用独立设备身份，从旧版 tsnet 迁移后需重新登录。
+- **自定义模块**　macOS、iOS 和 Android 支持分流规则、作用域内的 HTTP 改写、定时任务与面板。查看[使用说明](docs/route-modules.md)和[示例](docs/examples/)后再启用可信模块。
 
-## 为什么做 AppRoute
+## 协议和配置
 
-| 维度 | AppRoute | Clash Verge / Mihomo Party | Surge (macOS) |
-|---|---|---|---|
-| **开源许可** | MIT 主仓库 + 无 GPL 内核 | GPL-3.0 | 闭源商业 |
-| **前端** | 原生 SwiftUI / AppKit（0 第三方依赖） | Tauri / Electron + Web UI | 原生 AppKit / SwiftUI |
-| **接管方式** | `NETransparentProxyProvider`（OS 原生应用签名） | TUN / 系统代理 + 进程表 | TUN / 增强模式 / 网关 |
-| **单应用防泄漏** | 原生 Fail-Closed 严格模式 | 需手写规则组合 | 支持 |
-| **决策可解释性** | 内置「应用 → 规则 → 策略组 → 节点」检查器与试算 | 仅显示命中规则与节点 | 完整请求诊断 |
-| **内置 Tailscale** | 原生 `tsnet`（支持回环转发与关代理保在线） | 需外部配置 | 需单独配置 |
-| **多端共享** | macOS + Linux/OpenWrt + iOS 共享 `.approute` | Win / Mac / Linux | macOS / iOS / tvOS |
-
-**核心能力一览**：
-- **按应用分流与严格模式**：支持为任意 App 或命令行路径设置「跟随默认 / 代理 / 直连 / 拦截」；开启严格模式后，节点失效、内核重启或网络切换时绝不回退直连（局域网私网地址除外）。
-- **独立 AI 与按服务分流**：内置 **Claude / OpenAI / Gemini / 其他国外 AI / 国内 AI**、流媒体、Telegram、Google、Microsoft、Apple 独立服务分组，桌面应用与浏览器网页端同步生效，一键分别指定美国/日本等不同节点。
-- **可解释路由与试算**：每条连接均可回溯完整决策链，并支持在发起请求前直接试算任意域名或 IP 的去向。
-- **增强模式与本地混合端口**：支持可选 `NEDNSProxyProvider`（Fake-IP DNS）增强模式，以及仅监听 `127.0.0.1` 的 HTTP / SOCKS5 混合代理端口（默认 `7890`，一键拷贝终端导出命令）。
-- **干净的无 GPL 内核**：独立实现分发、策略组、规则集与协议适配，CI 通过 `scripts/license-gate.sh` 持续校验全依赖闭包无 GPL / LGPL / AGPL。
-
-## 协议与配置支持
-
-| 类别 | 支持范围 |
-|---|---|
-| **出站协议** | VLESS（Vision / Reality）、Hysteria 2（Salamander / 端口跳跃）、Trojan、Shadowsocks（含 SS-2022）、VMess、TUIC v5、AnyTLS、SOCKS5、HTTP、Tailscale（`tsnet`） |
-| **传输与链式** | TCP、WebSocket、XHTTP（VLESS）；支持两跳链式代理（`dialer-proxy`） |
-| **配置与节点导入** | Clash YAML（含策略组与规则）、sing-box JSON 订阅、Base64 订阅与文本块、标准与 Shadowrocket 分享链接（`vless://` `vmess://` `hy2://` `ss://` `trojan://` `tuic://` `anytls://` `socks://` `sub://`）、加密 `.approute` 备份 |
-| **规则集** | 内置离线快照 + 每周自动更新的 [approute-rules](https://github.com/fly-go-run/approute-rules)（MIT / 官方源），支持自定义 URL（`text` / `yaml` / `mrs`） |
-
-> 尚未支持的选项（如 WireGuard、gRPC、HTTPUpgrade、Shadowsocks 插件、`smux`）在导入或节点列表中会明确标出，不会静默丢弃。
+| 类型 | 当前源码支持 |
+| --- | --- |
+| 出站 | VLESS（含 REALITY、Vision）、Hysteria 2、Trojan、Shadowsocks（含 SS-2022）、VMess AEAD、TUIC v5、AnyTLS、SOCKS5、HTTP CONNECT |
+| 传输 | TCP、WebSocket、gRPC（VLESS、Trojan、VMess）和 XHTTP（VLESS），组合限制见 [Rust 内核文档](rust-core/README.md) |
+| 导入 | Clash YAML、Base64 订阅、分享链接及加密的 `.approute` 备份。部分字段和协议选项有兼容性限制 |
+| 规则 | 内置 [approute-rules](https://github.com/fly-go-run/approute-rules) 离线快照，支持远程更新和自定义来源 |
 
 ## 从源码构建
 
-需要 Xcode（macOS 15+ SDK）、[XcodeGen](https://github.com/yonaskolb/XcodeGen) 和 Go（`brew install xcodegen go`）。
+需要 Xcode（macOS 15+ SDK）、[XcodeGen](https://github.com/yonaskolb/XcodeGen) 和用 rustup 安装的 Rust（`brew install xcodegen rustup`）。内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链，见 [rust-tailnet/README.md](rust-tailnet/README.md)。Go（`brew install go`）只在构建 Go 版内核或运行 Tailscale 端到端测试时需要。
 
 ```sh
 # 无签名编译与示例数据预览（无需 Apple 开发者账号）
+rustup toolchain install 1.96.1 --profile minimal
 APPROUTE_UNSIGNED=1 scripts/build.sh
 open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample -ApplePersistenceIgnoreState YES
 ```
@@ -98,10 +84,14 @@ scripts/install.sh
 其他常用目标：
 
 ```sh
-scripts/build-core.sh                 # 仅编译 macOS Go 内核
+scripts/build-core.sh                 # 编译 macOS 扩展使用的 Rust 代理内核和 Tailscale 静态库
+scripts/test-rust-macos.sh            # 在本机临时组网中测试，不改变系统代理
+scripts/build.sh APPROUTE_MACOS_CORE=APPROUTE_GO_CORE  # 回退到 Go/V2
 scripts/release-dmg.sh                # Developer ID 签名、公证并打包 DMG
 APPROUTE_UNSIGNED=1 scripts/build-ios.sh  # 构建 iOS 客户端
-scripts/build-router.sh               # 交叉编译 Linux / OpenWrt 软路由二进制
+scripts/build-android.sh              # 构建 Android 客户端，见 Android/README.md
+scripts/build-rust-core.sh router arm64   # 交叉编译 Rust 版软路由守护进程
+scripts/build-router.sh               # 交叉编译 Go/V2 版 Linux / OpenWrt 软路由二进制
 ```
 
 测试与许可证检查步骤详见 [CONTRIBUTING.md](CONTRIBUTING.md)；Homebrew Cask 配方位于 [packaging/homebrew/approute.rb](packaging/homebrew/approute.rb)。
@@ -116,8 +106,11 @@ AppRoute/
 ├── TransparentProxy/    # macOS Network Extension (NETransparentProxyProvider + NEDNSProxyProvider)
 ├── Shared/              # 多端共享 Swift 模型与标识符
 ├── iOS/                 # iOS 客户端 (AppRouteiOS + PacketTunneliOS)
-├── core/                # Go 嵌入式 C ABI、引擎、TUN 栈与软路由守护进程 (cmd/approuted)
-├── V2/                  # 无 GPL 的原生 Go 代理内核（分发、规则集、DNS、出站协议、策略组）
+├── Android/             # Android 客户端 (Kotlin + VpnService)
+├── rust-core/           # 各端代理内核、C 接口、JNI、Rust 软路由守护进程和联调测试
+├── rust-tailnet/        # 内置 Tailscale 的 Rust 后端（tailscale-rs）
+├── core/                # 旧版 Go 嵌入式 C ABI、引擎、TUN 栈与软路由守护进程 (cmd/approuted)
+├── V2/                  # 旧版无 GPL 的 Go 代理内核（分发、规则集、DNS、出站协议、策略组）
 ├── Config/              # XcodeGen 共享与本地签名配置模板
 ├── Tests/               # Swift 单元测试
 ├── deploy/linux/        # 通用 Linux / OpenWrt 部署脚本与示例配置

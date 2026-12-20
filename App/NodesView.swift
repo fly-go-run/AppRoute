@@ -7,16 +7,17 @@ import SwiftUI
     return (live ? nodes.groups : nodes.remembered, live)
 }
 
-/// The `+` of 节点: 添加节点…, 从剪贴板添加 or 添加订阅…. No ⌘V of its own: Edit > 粘贴 owns the key, and a search field must keep it.
+/// The `+` of 节点: 粘贴链接… / 添加节点… / 添加订阅…, the names the iPhone and Android use. No ⌘V of its own: Edit > 粘贴 owns the
+/// key, and a search field must keep it.
 struct AddNodesButton: View {
     @Environment(NavigationModel.self) private var nav
     @EnvironmentObject private var controller: ProxyController
 
     var body: some View {
         Menu {
+            Button("粘贴链接…") { nav.addNodesFromClipboard(canAddSubscription: controller.canEditPolicies) }
             Button("添加节点…") { nav.nodeForm = NodeFormRequest() }
                 .disabled(!controller.canEditPolicies)
-            Button("从剪贴板添加") { nav.addNodesFromClipboard(canAddSubscription: controller.canEditPolicies) }
             Button("添加订阅…") { nav.subscriptionSheet = SubscriptionSheetRequest() }
                 .disabled(!controller.canEditPolicies)
         } label: {
@@ -203,9 +204,9 @@ struct NoNodesView: View {
         ContentUnavailableView {
             Label("还没有节点", systemImage: "server.rack")
         } actions: {
-            Button("添加节点…") { nav.showAddNodes() }
-                .disabled(!controller.canEditPolicies)
             Button("添加订阅…") { nav.subscriptionSheet = SubscriptionSheetRequest() }
+                .disabled(!controller.canEditPolicies)
+            Button("粘贴链接…") { nav.showAddNodes() }
                 .disabled(!controller.canEditPolicies)
         }
     }
@@ -246,7 +247,9 @@ struct NodeTilesDetail: View {
     }
 
     private var shownGroups: (groups: [GroupSnapshot], isLive: Bool) {
-        visibleGroups(nodes, serving: controller.isCoreServing(visible: pageIsActive))
+        let shown = visibleGroups(nodes, serving: controller.isCoreServing(visible: pageIsActive))
+        guard !shown.isLive, !controller.isFixture, !controller.configuration.localSources.isEmpty else { return shown }
+        return (LocalNodeIndex.reconcile(shown.groups, local: controller.savedLocalNames(), profile: controller.configuration.profile), false)
     }
 
     private var group: GroupSnapshot? {
@@ -272,7 +275,7 @@ struct NodeTilesDetail: View {
             } else if role == .home, let error = nodes.actionError {
                 // A switch the core did not take: next to the tiles it was made on, in grey (the selection is back on what the core uses).
                 Text(error).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8)
             }
             if let group, group.availability != .available || group.rows.isEmpty {
                 unavailableGroup(group).frame(maxHeight: .infinity)
@@ -282,7 +285,7 @@ struct NodeTilesDetail: View {
                 // Without a group the grid stays, empty: it is the kept one, ready for the next group.
                 NodeTileGrid(sections: tileSections(for: group, shown: shown, protocols: protocols, isLive: isLive),
                              context: NodeTileContext(group: group?.name ?? "", isChoosable: group?.kind.isManual == true, isLive: isLive),
-                             actions: tileActions(in: group, isLive: isLive), topPadding: role == .home ? 14 : 2, query: query,
+                             actions: tileActions(in: group, isLive: isLive), topPadding: role == .home ? 20 : 2, query: query,
                              sourceAccessory: { sourceAccessory(for: $0) }, scrollRequest: $scrollRequest)
                     .id(group?.name)
                     .accessibilityHidden(!isActive)
@@ -307,13 +310,13 @@ struct NodeTilesDetail: View {
         .onChange(of: nav.nodesGroup) { if !query.isEmpty { query = "" } }
         .sheet(item: $chainTarget) { ChainEntrySheet(landing: $0.id, current: controller.chainEntries[$0.id]) }
         .subscriptionActions($subscriptionActions, isActive: isActive)
-        .alert("删除「\(deleteTarget?.name ?? "")」？",
+        .alert("删除 \(deleteTarget?.name ?? "")？",
                isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
                presenting: deleteTarget) { target in
             Button("删除", role: .destructive) { confirmDelete(target.name) }
             Button("取消", role: .cancel) {}
         } message: { target in
-            Text(target.message)
+            if !target.message.isEmpty { Text(target.message) }
         }
         .alert("操作未完成", isPresented: Binding(get: { isActive && deleteProblem != nil }, set: { if !$0 { deleteProblem = nil } })) {
             Button("好") {}
@@ -350,8 +353,8 @@ struct NodeTilesDetail: View {
 
     /// The way back to the page, the group's name and (for automatic groups) a quiet summary; full timing facts stay in the tooltip.
     private func header(_ group: GroupSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 // The window's title already says 节点: the way back is the chevron, then the group's name.
                 Button { nav.nodesGroup = nil } label: {
                     Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
@@ -379,7 +382,7 @@ struct NodeTilesDetail: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.top, 12)
         .padding(.bottom, 4)
     }
 
@@ -414,8 +417,8 @@ struct NodeTilesDetail: View {
         } description: {
             if group.availability != .notLoaded { Text("流量会被拦截") }
         } actions: {
-            Button("添加节点…") { nav.showAddNodes() }.disabled(!controller.canEditPolicies)
             Button("添加订阅…") { nav.subscriptionSheet = SubscriptionSheetRequest() }.disabled(!controller.canEditPolicies)
+            Button("粘贴链接…") { nav.showAddNodes() }.disabled(!controller.canEditPolicies)
         }
     }
 
@@ -430,9 +433,7 @@ struct NodeTilesDetail: View {
             help: SubscriptionHelp.text(row, isServing: controller.isCoreServing(visible: pageIsActive)),
             trailing: AnyView(HStack(spacing: 8) {
                 if refreshing { ProgressView().controlSize(.small) }
-                if let share = row.usageShare, row.status == nil {
-                    SubscriptionMiniBar(share: share)
-                }
+                // The figures without a bar: a bar turning orange near the quota would be a second coloured value (MW1).
                 SubscriptionTrailing(row: row)
                 RowActionsMenu(name: row.name) { actions() }
             }),
@@ -492,7 +493,21 @@ struct NodeTilesDetail: View {
                 nav.showsNodeInspector = true
             },
             offersDelete: { controller.canEditPolicies && controller.nodeList.entry(named: $0) != nil },
-            delete: { requestDelete($0, list: controller.nodeList) })
+            delete: { requestDelete($0, list: controller.nodeList) },
+            nodeMenu: { name in
+                let manual = controller.nodeList.entry(named: name) != nil
+                return AnyView(Group {
+                    if isLive {
+                        Button("测速") { Task { await nodes.testNodes([name], api: controller.controllerAPI) } }
+                    }
+                    if controller.canEditPolicies {
+                        SourceNodeMenu(name: name, manual: manual, profile: controller.configuration.profile, details: false) {
+                            nav.sourceNode = $0
+                        }
+                        if manual { Button("重命名…") { nav.nodeRename = .init(id: name) } }
+                    }
+                })
+            })
     }
 
     private func canInspect(_ name: String, list: NodeList, sections: [SubscriptionNodeSection]) -> Bool {
@@ -562,29 +577,41 @@ struct NodesSearchEmptyState: View {
 }
 
 /// Monospaced delay: fast green, normal in the text colour, slow and timeout orange (owner, 2026-11-08: grey read too dim); also used by
-/// the menu bar panel.
+/// the menu bar panel. The normal level is the hierarchical primary, so on a selected tile it takes the tile's text tone.
 struct DelayText: View {
     let state: DelayState
     /// On the menu bar panel's accent selection fill every colour but white would be unreadable.
     @Environment(\.menuRowHighlighted) private var onSelection
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if let text = state.text {
             Text(text)
                 .monospacedDigit()
-                .foregroundStyle(onSelection ? Color.white.opacity(0.75) : color)
+                .foregroundStyle(onSelection ? AnyShapeStyle(Color.white.opacity(0.75)) : style)
         } else {
             ProgressView().controlSize(.small)
         }
     }
 
-    private var color: Color {
+    private var style: AnyShapeStyle {
         switch state.level {
-        case .fast: return .green
-        case .normal: return .primary
-        case .slow: return .orange
-        case .timeout: return .orange
+        case .fast: return AnyShapeStyle(DelayColors.fast(scheme))
+        case .normal: return AnyShapeStyle(.primary)
+        case .slow, .timeout: return AnyShapeStyle(DelayColors.slow(scheme))
         }
+    }
+}
+
+/// The two delay colours, the same values as the iPhone app's: the system green and orange read at about 2:1 on a light window
+/// and 1.7:1 on the selected tile's fill; these keep 4.5:1 on both.
+enum DelayColors {
+    static func fast(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0x71 / 255, green: 0xD6 / 255, blue: 0x9B / 255) : Color(red: 0x06 / 255, green: 0x70 / 255, blue: 0x35 / 255)
+    }
+
+    static func slow(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0xFF / 255, green: 0xB3 / 255, blue: 0x6F / 255) : Color(red: 0x9C / 255, green: 0x46 / 255, blue: 0x00 / 255)
     }
 }
 
@@ -692,23 +719,5 @@ struct PolicyGroupsSheet: View {
                 problem = Problem(title: "无法删除策略组", message: message)
             }
         }
-    }
-}
-
-/// Quiet 44×4 pt horizontal quota indicator beside subscription usage text on 节点 headers.
-private struct SubscriptionMiniBar: View {
-    let share: Double
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(CalmTheme.pillTrack(scheme))
-            Capsule()
-                .fill(share >= SubscriptionStanding.nearlyUsedUpShare ? CalmTheme.caution : Color.accentColor)
-                .frame(width: max(3, 44 * share))
-        }
-        .frame(width: 44, height: 4)
-        .accessibilityHidden(true)
     }
 }

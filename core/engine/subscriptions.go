@@ -817,12 +817,17 @@ func (s *subSource) stop() {
 }
 
 func (s *subSource) status() SubscriptionStatus {
-	st := SubscriptionStatus{ID: s.id, Nodes: len(s.nodes) - s.groupDrops, Error: s.errKind, Reason: s.errReason, Skipped: s.parseSkip}
-	st.Duplicates = s.parseDup + s.groupDrops
+	st := s.summary()
 	for _, n := range s.nodes {
 		st.NodeList = append(st.NodeList, listedNode(originalName(n.Name, s.id), n))
 	}
 	st.Renames = renameList(s.id, s.renames)
+	return st
+}
+
+func (s *subSource) summary() SubscriptionStatus {
+	st := SubscriptionStatus{ID: s.id, Nodes: len(s.nodes) - s.groupDrops, Error: s.errKind, Reason: s.errReason, Skipped: s.parseSkip}
+	st.Duplicates = s.parseDup + s.groupDrops
 	if !s.updatedAt.IsZero() {
 		st.UpdatedAt = s.updatedAt.UnixMilli()
 	}

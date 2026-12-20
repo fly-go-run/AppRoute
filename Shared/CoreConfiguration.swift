@@ -1,5 +1,9 @@
 import Foundation
 
+enum HTTPModuleFailure {
+    static let invalid = "HTTP 模块的脚本、表达式或操作无效"
+}
+
 /// Contract between the app and the system extension for the embedded core.
 /// The app writes these keys into `NETunnelProviderProtocol.providerConfiguration`; the extension
 /// reads them in `startProxy` and builds the full core configuration from them. The NE preferences
@@ -19,6 +23,8 @@ enum CoreConfigurationKey {
     /// `RoutingProfile.subscriptions`. A URL can carry a token or credentials, so it never goes into the profile JSON, a
     /// log, a diagnostics bundle or an error. Absent = none; only written when there is one.
     static let secretURLs = "secretURLs"
+    /// Private app-to-extension payload. Never accept this reserved source ID from a profile.
+    static let httpModulePayload = "appRoute.local#httpModules.v1"
     /// Dictionary of String to String. The YAML of each local node source (`RoutingProfile.localSources`, an imported Clash file's
     /// `proxies:`), by source id. It holds node passwords: the same care as the share links (never in the profile, a log, a
     /// diagnostics bundle or an error). The extension hands the core one map of both secret dictionaries (`SecretURLs.read`).

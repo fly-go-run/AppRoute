@@ -4,6 +4,7 @@ import Network
 import NetworkExtension
 import os
 
+#if !APPROUTE_RUST_CORE
 private final class ActiveTunnelRegistry: @unchecked Sendable {
     static let shared = ActiveTunnelRegistry()
     private let lock = NSLock()
@@ -49,6 +50,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         var lastInterfaceAddrs: String = ""
         var lastAppliedDefaultIface: String? = nil
         var lastSystemDNSLog: String = ""
+        var pressure = IOSMemoryPressureGate()
         var lastWasOnline: Bool = true
         var hasBaselinePath: Bool = false
         var didSleep: Bool = false
@@ -121,10 +123,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let mp = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: memoryQueue)
         mp.setEventHandler { [weak self] in
             guard let self, !self.isStopping else { return }
-            // Free Go memory FIRST before allocating any Swift logging objects.
-            AppRouteCoreFreeOSMemory()
+            let critical = self.resourceLock.withLock {
+                self.memoryPressureSource?.data.contains(.critical) == true
+            }
+            let before = self.memorySampler.current()
+            let start = ContinuousClock.now
+            let run = self.stateLock.withLock { state in
+                !state.stopping && state.pressure.admit(now: start, critical: critical, available: before.availableBytes)
+            }
+            guard run else { return }
+            let counters = Self.takeCString(AppRouteCoreRelieveMemoryPressure()) ?? "no counters"
+            let elapsed = start.duration(to: .now).components
+            let ms = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
             let after = self.memorySampler.current()
-            self.writeLog("MEMORY_PRESSURE freed phys=\(IOSByteFormat.megabytes(after.physFootprintBytes)) avail=\(IOSByteFormat.megabytes(after.availableBytes))")
+            let level = critical ? "critical" : "warning"
+            self.writeLog("MEMORY_PRESSURE freed phys=\(IOSByteFormat.megabytes(after.physFootprintBytes)) avail=\(IOSByteFormat.megabytes(after.availableBytes)) before=\(IOSByteFormat.megabytes(before.physFootprintBytes)) level=\(level) elapsed=\(ms)ms \(counters)")
         }
         var installed = false
         resourceLock.lock()
@@ -165,6 +178,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             $0.lastInterfaceAddrs = ""
             $0.lastAppliedDefaultIface = nil
             $0.lastSystemDNSLog = ""
+            $0.pressure = IOSMemoryPressureGate()
             $0.lastWasOnline = true
             $0.hasBaselinePath = false
             $0.didSleep = false
@@ -210,7 +224,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
         // 3. Configure system DNS (read from iOS libresolv BEFORE our tunnel DNS replaces it) and strict destinations.
         refreshSystemDNS(fallbackIfEmpty: true, reason: "boot")
-        _ = Self.applyStrictDestinations(domains: strictDomains, cidrs: strictCIDRs)
+        let strict = IOSStrictDestinations(domains: strictDomains, cidrs: strictCIDRs)
+        guard let json = Self.strictJSON(strict),
+              Self.takeCString(AppRouteCoreSetStrictDestinations(json)) == nil else {
+            writeLog("startTunnel failed: invalid strict destinations")
+            AppRouteCoreCancelGeneration(gen)
+            _ = claimGeneration(gen)
+            cleanupAfterFailedStart()
+            completionHandler(Self.makeError("严格目的地无效，请检查网段设置"))
+            return
+        }
         Self.freeCString(AppRouteCoreSetEnhancedMode(useFakeIP ? 1 : 0, fakeIPRange))
 
         // 4. Start network monitor first and wait briefly on workQueue so DefaultOutboundInterface is
@@ -272,9 +295,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
 
             // Release temporary rule-set parse allocations back to iOS immediately after boot.
-            AppRouteCoreFreeOSMemory()
+            let bootCounters = Self.takeCString(AppRouteCoreRelieveMemoryPressure()) ?? "no counters"
             let postCoreMem = self.memorySampler.current()
-            self.writeLog("core started phys=\(IOSByteFormat.megabytes(postCoreMem.physFootprintBytes)) peak=\(IOSByteFormat.megabytes(postCoreMem.peakFootprintBytes))")
+            self.writeLog("core started phys=\(IOSByteFormat.megabytes(postCoreMem.physFootprintBytes)) peak=\(IOSByteFormat.megabytes(postCoreMem.peakFootprintBytes)) \(bootCounters)")
 
             if let tunErrPtr = AppRouteCoreTUNStart(
                 Int32(IOSTunnelDefaults.mtu),
@@ -347,9 +370,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let stopBegan = CFAbsoluteTimeGetCurrent()
         let mem = memorySampler.current()
         writeLog("stopTunnel begin reason=\(reason.rawValue) phys=\(IOSByteFormat.megabytes(mem.physFootprintBytes)) peak=\(IOSByteFormat.megabytes(mem.peakFootprintBytes))")
-        let gen = stateLock.withLock { state -> UInt64 in
+        let (gen, pressure) = stateLock.withLock { state in
             state.stopping = true
-            return state.coreGeneration
+            return (state.coreGeneration, state.pressure)
         }
         // Cancel any in-flight AppRouteCoreStartOwned synchronously so workQueue drains immediately.
         if gen != 0 {
@@ -372,7 +395,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
             AppRouteCoreFreeOSMemory()
             let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - stopBegan) * 1000)
-            self.writeLog("stopTunnel done reason=\(reason.rawValue) elapsed=\(elapsedMs)ms")
+            self.writeLog("stopTunnel done reason=\(reason.rawValue) elapsed=\(elapsedMs)ms pressureGC=\(pressure.runs) suppressed=\(pressure.skipped)")
             completionHandler()
         }
     }
@@ -496,47 +519,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     // MARK: - Tunnel Network Settings & Path Monitoring
 
-    private func buildTunnelSettings() -> NEPacketTunnelNetworkSettings {
-        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: IOSTunnelDefaults.tunnelRemoteAddress)
-        settings.mtu = NSNumber(value: IOSTunnelDefaults.mtu)
 
-        let ipv4 = NEIPv4Settings(
-            addresses: [IOSTunnelDefaults.tunnelIPv4],
-            subnetMasks: [IOSTunnelDefaults.tunnelIPv4Mask]
-        )
-        ipv4.includedRoutes = [NEIPv4Route.default()]
-        // Explicit LAN/link-local/multicast exclusions; keeps 100.64.0.0/10 (Tailscale) and 198.18.0.0/16 (Fake-IP) inside the tunnel.
-        // Loopback (127.0.0.0/8) is never routed through utun and is rejected by NetworkExtension validation.
-        ipv4.excludedRoutes = [
-            NEIPv4Route(destinationAddress: "10.0.0.0", subnetMask: "255.0.0.0"),
-            NEIPv4Route(destinationAddress: "169.254.0.0", subnetMask: "255.255.0.0"),
-            NEIPv4Route(destinationAddress: "172.16.0.0", subnetMask: "255.240.0.0"),
-            NEIPv4Route(destinationAddress: "192.168.0.0", subnetMask: "255.255.0.0"),
-            NEIPv4Route(destinationAddress: "224.0.0.0", subnetMask: "240.0.0.0"),
-            NEIPv4Route(destinationAddress: "255.255.255.255", subnetMask: "255.255.255.255"),
-        ]
-        settings.ipv4Settings = ipv4
-
-        let ipv6 = NEIPv6Settings(
-            addresses: [IOSTunnelDefaults.tunnelIPv6],
-            networkPrefixLengths: [NSNumber(value: IOSTunnelDefaults.tunnelIPv6Prefix)]
-        )
-        ipv6.includedRoutes = [NEIPv6Route.default()]
-        // Keep fd7a:115c:a1e0::/48 (Tailscale IPv6) inside the tunnel; exclude link-local and multicast.
-        // Loopback (::1/128) is never routed through utun and is rejected by NetworkExtension validation.
-        ipv6.excludedRoutes = [
-            NEIPv6Route(destinationAddress: "fe80::", networkPrefixLength: 10),
-            NEIPv6Route(destinationAddress: "ff00::", networkPrefixLength: 8),
-        ]
-        settings.ipv6Settings = ipv6
-
-        let dns = NEDNSSettings(servers: [IOSTunnelDefaults.tunnelDNSv4, IOSTunnelDefaults.tunnelDNSv6])
-        dns.matchDomains = [""]
-        dns.matchDomainsNoSearch = true
-        settings.dnsSettings = dns
-
-        return settings
-    }
 
     /// Seeds the fallback UDP system DNS server list via libresolv (stripping our own tunnel DNS and loopback).
     /// Once the tunnel is active on iOS, primary Kind==System lookups run per-interface through mDNSResponder
@@ -573,71 +556,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         if let data = try? JSONEncoder().encode(servers), let json = String(data: data, encoding: .utf8) {
             Self.freeCString(AppRouteCoreSetSystemDNS(json))
         }
-    }
-
-    /// Returns a stable sorted fingerprint of non-link-local IPv4 addresses and IPv6 /64 prefixes
-    /// assigned to `interfaceName`, so Wi-Fi A -> Wi-Fi B roams (same `en0`, new subnet) trigger a
-    /// major network change without false triggers on RFC 4941 temporary IPv6 address rotation.
-    private static func interfaceAddressFingerprint(for interfaceName: String) -> String {
-        guard !interfaceName.isEmpty else { return "" }
-        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return "" }
-        defer { freeifaddrs(first) }
-
-        var tokens = Set<String>()
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
-        while let current = cursor {
-            defer { cursor = current.pointee.ifa_next }
-            guard let namePtr = current.pointee.ifa_name,
-                  String(cString: namePtr) == interfaceName,
-                  let sa = current.pointee.ifa_addr
-            else { continue }
-
-            let family = Int32(sa.pointee.sa_family)
-            if family == AF_INET {
-                var sin = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
-                var hostBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                if inet_ntop(AF_INET, &sin.sin_addr, &hostBuf, socklen_t(INET_ADDRSTRLEN)) != nil {
-                    let ip = String(cString: hostBuf)
-                    if !ip.hasPrefix("169.254.") {
-                        tokens.insert("4:\(ip)")
-                    }
-                }
-            } else if family == AF_INET6 {
-                var sin6 = sa.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee }
-                // Skip link-local (fe80::/10) and loopback (::1); hash only the /64 prefix.
-                let prefixBytes = withUnsafeBytes(of: &sin6.sin6_addr) { Array($0.prefix(8)) }
-                if prefixBytes.count == 8 {
-                    let isLinkLocal = prefixBytes[0] == 0xfe && (prefixBytes[1] & 0xc0) == 0x80
-                    let isAllZero = prefixBytes.allSatisfy { $0 == 0 }
-                    if !isLinkLocal && !isAllZero {
-                        let hex = prefixBytes.map { String(format: "%02x", $0) }.joined()
-                        tokens.insert("6:\(hex)")
-                    }
-                }
-            }
-        }
-        return tokens.sorted().joined(separator: ",")
-    }
-
-    private static func selectPhysicalInterface(from path: NWPath) -> (name: String, kind: String) {
-        let excludedPrefixes = ["utun", "lo", "awdl", "llw", "ipsec", "ap", "bridge", "anpi"]
-        let candidates = path.availableInterfaces.filter { iface in
-            let n = iface.name
-            guard !excludedPrefixes.contains(where: { n.hasPrefix($0) }) else { return false }
-            return iface.type == .wifi || iface.type == .wiredEthernet || iface.type == .cellular
-        }
-        if let picked = candidates.first {
-            let kind: String
-            switch picked.type {
-            case .wifi: kind = "wifi"
-            case .wiredEthernet: kind = "ethernet"
-            case .cellular: kind = "cellular"
-            default: kind = "other"
-            }
-            return (picked.name, kind)
-        }
-        return ("", "")
     }
 
     private func startPathMonitor(initialReady: DispatchSemaphore? = nil) {
@@ -729,13 +647,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 self.writeLog("path offline")
                 Self.freeCString(AppRouteCoreNetworkEvent(1, 0))
             case .onlineMajor:
-                self.writeLog("path major iface=\(picked.name) kind=\(picked.kind)")
+                let changeStart = ContinuousClock.now
                 // Update fallback UDP list only on major switches; live System DNS uses per-interface mDNSResponder.
                 if !isFirstPath {
                     self.refreshSystemDNS(fallbackIfEmpty: true, reason: "major:\(picked.name)")
                 }
                 // ChangeMajor (3) resets interface-bound QUIC/Hysteria2/TUIC sessions, UDP associations, and DNS cache immediately.
-                Self.freeCString(AppRouteCoreNetworkEvent(0, 3))
+                // The core reports only aggregate counts. Measure reset work, not end-to-end reachability.
+                let summary = Self.takeCString(AppRouteCoreNetworkEvent(0, 3)) ?? "no stats"
+                let elapsed = changeStart.duration(to: .now).components
+                let ms = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+                self.writeLog("path major iface=\(picked.name) kind=\(picked.kind) reset=\(ms)ms \(summary)")
             case .onlineSame:
                 self.writeLog("path recovered iface=\(picked.name) kind=\(picked.kind)")
                 Self.freeCString(AppRouteCoreNetworkEvent(0, 0))
@@ -781,14 +703,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         case .apply(let shareLinks, let rules, let profileJSON, let secretURLsJSON, let strict):
             applyLock.lock()
             defer { applyLock.unlock() }
+            guard let strictJSON = Self.strictJSON(strict) else {
+                return .failure("无法编码严格目的地")
+            }
             var resultPtr: UnsafeMutablePointer<CChar>?
-            if let errPtr = AppRouteCoreApply(shareLinks, rules, profileJSON, secretURLsJSON, &resultPtr) {
+            if let errPtr = AppRouteCoreApplyMobile(shareLinks, rules, profileJSON, secretURLsJSON, strictJSON, &resultPtr) {
                 Self.freeCString(resultPtr)
                 return .failure(Self.takeCString(errPtr) ?? "应用配置失败")
-            }
-            if let strictErr = Self.applyStrictDestinations(domains: strict.domains, cidrs: strict.cidrs) {
-                Self.freeCString(resultPtr)
-                return .failure("严格目的地无效：\(strictErr)")
             }
             return .success(json: Self.takeCString(resultPtr))
 
@@ -895,16 +816,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     // MARK: - Helpers
 
-    @discardableResult
-    private static func applyStrictDestinations(domains: [String], cidrs: [String]) -> String? {
-        struct Payload: Encodable {
-            var domains: [String]
-            var cidrs: [String]
-        }
-        guard let data = try? JSONEncoder().encode(Payload(domains: domains, cidrs: cidrs)),
-              let json = String(data: data, encoding: .utf8)
-        else { return nil }
-        return takeCString(AppRouteCoreSetStrictDestinations(json))
+    private static func strictJSON(_ strict: IOSStrictDestinations) -> String? {
+        guard let data = try? JSONEncoder().encode(strict) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func mergedSecretsJSON(cfg: [String: Any]) -> String {
@@ -935,5 +849,116 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private static func makeError(_ message: String) -> NSError {
         NSError(domain: AppIdentifiers.iosTunnelBundleID, code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+#endif
+
+extension PacketTunnelProvider {
+    /// Returns a stable sorted fingerprint of non-link-local IPv4 addresses and IPv6 /64 prefixes
+    /// assigned to `interfaceName`, so Wi-Fi A -> Wi-Fi B roams (same `en0`, new subnet) trigger a
+    /// major network change without false triggers on RFC 4941 temporary IPv6 address rotation.
+    static func interfaceAddressFingerprint(for interfaceName: String) -> String {
+        guard !interfaceName.isEmpty else { return "" }
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return "" }
+        defer { freeifaddrs(first) }
+
+        var tokens = Set<String>()
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            defer { cursor = current.pointee.ifa_next }
+            guard let namePtr = current.pointee.ifa_name,
+                  String(cString: namePtr) == interfaceName,
+                  let sa = current.pointee.ifa_addr
+            else { continue }
+
+            let family = Int32(sa.pointee.sa_family)
+            if family == AF_INET {
+                var sin = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
+                var hostBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                if inet_ntop(AF_INET, &sin.sin_addr, &hostBuf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                    let ip = String(decoding: hostBuf.prefix(while: { $0 != 0 }).map(UInt8.init(bitPattern:)), as: UTF8.self)
+                    if !ip.hasPrefix("169.254.") {
+                        tokens.insert("4:\(ip)")
+                    }
+                }
+            } else if family == AF_INET6 {
+                var sin6 = sa.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee }
+                // Skip link-local (fe80::/10) and loopback (::1); hash only the /64 prefix.
+                let prefixBytes = withUnsafeBytes(of: &sin6.sin6_addr) { Array($0.prefix(8)) }
+                if prefixBytes.count == 8 {
+                    let isLinkLocal = prefixBytes[0] == 0xfe && (prefixBytes[1] & 0xc0) == 0x80
+                    let isAllZero = prefixBytes.allSatisfy { $0 == 0 }
+                    if !isLinkLocal && !isAllZero {
+                        let hex = prefixBytes.map { String(format: "%02x", $0) }.joined()
+                        tokens.insert("6:\(hex)")
+                    }
+                }
+            }
+        }
+        return tokens.sorted().joined(separator: ",")
+    }
+
+    static func selectPhysicalInterface(from path: NWPath) -> (name: String, kind: String) {
+        let excludedPrefixes = ["utun", "lo", "awdl", "llw", "ipsec", "ap", "bridge", "anpi"]
+        let candidates = path.availableInterfaces.filter { iface in
+            let n = iface.name
+            guard !excludedPrefixes.contains(where: { n.hasPrefix($0) }) else { return false }
+            return iface.type == .wifi || iface.type == .wiredEthernet || iface.type == .cellular
+        }
+        if let picked = candidates.first(where: { path.usesInterfaceType($0.type) }) ?? candidates.first {
+            let kind: String
+            switch picked.type {
+            case .wifi: kind = "wifi"
+            case .wiredEthernet: kind = "ethernet"
+            case .cellular: kind = "cellular"
+            default: kind = "other"
+            }
+            return (picked.name, kind)
+        }
+        return ("", "")
+    }
+
+
+    func buildTunnelSettings() -> NEPacketTunnelNetworkSettings {
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: IOSTunnelDefaults.tunnelRemoteAddress)
+        settings.mtu = NSNumber(value: IOSTunnelDefaults.mtu)
+
+        let ipv4 = NEIPv4Settings(
+            addresses: [IOSTunnelDefaults.tunnelIPv4],
+            subnetMasks: [IOSTunnelDefaults.tunnelIPv4Mask]
+        )
+        ipv4.includedRoutes = [NEIPv4Route.default()]
+        // Explicit LAN/link-local/multicast exclusions; keeps 100.64.0.0/10 (Tailscale) and 198.18.0.0/16 (Fake-IP) inside the tunnel.
+        // Loopback (127.0.0.0/8) is never routed through utun and is rejected by NetworkExtension validation.
+        ipv4.excludedRoutes = [
+            NEIPv4Route(destinationAddress: "10.0.0.0", subnetMask: "255.0.0.0"),
+            NEIPv4Route(destinationAddress: "169.254.0.0", subnetMask: "255.255.0.0"),
+            NEIPv4Route(destinationAddress: "172.16.0.0", subnetMask: "255.240.0.0"),
+            NEIPv4Route(destinationAddress: "192.168.0.0", subnetMask: "255.255.0.0"),
+            NEIPv4Route(destinationAddress: "224.0.0.0", subnetMask: "240.0.0.0"),
+            NEIPv4Route(destinationAddress: "255.255.255.255", subnetMask: "255.255.255.255"),
+        ]
+        settings.ipv4Settings = ipv4
+
+        let ipv6 = NEIPv6Settings(
+            addresses: [IOSTunnelDefaults.tunnelIPv6],
+            networkPrefixLengths: [NSNumber(value: IOSTunnelDefaults.tunnelIPv6Prefix)]
+        )
+        ipv6.includedRoutes = [NEIPv6Route.default()]
+        // Keep fd7a:115c:a1e0::/48 (Tailscale IPv6) inside the tunnel; exclude link-local and multicast.
+        // Loopback (::1/128) is never routed through utun and is rejected by NetworkExtension validation.
+        ipv6.excludedRoutes = [
+            NEIPv6Route(destinationAddress: "fe80::", networkPrefixLength: 10),
+            NEIPv6Route(destinationAddress: "ff00::", networkPrefixLength: 8),
+        ]
+        settings.ipv6Settings = ipv6
+
+        let dns = NEDNSSettings(servers: [IOSTunnelDefaults.tunnelDNSv4, IOSTunnelDefaults.tunnelDNSv6])
+        dns.matchDomains = [""]
+        dns.matchDomainsNoSearch = true
+        settings.dnsSettings = dns
+
+        return settings
     }
 }

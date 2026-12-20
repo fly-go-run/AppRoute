@@ -32,6 +32,33 @@ final class SubscriptionUITests: XCTestCase {
         for bad in ["", "not a url", "ftp://sub.example.com/x", "https://", "sub.example.com/x"] {
             XCTAssertEqual(SubscriptionEdit.adding(name: "n", url: bad, interval: 43200, id: "x", to: configuration()), .failure(.invalidURL), bad)
         }
+        XCTAssertEqual(SubscriptionEdit.Problem.invalidURL.text, "须以 http:// 或 https:// 开头")
+    }
+
+    /// Plain HTTP is the user's choice (a local or LAN host); the core accepts and downloads it the same way.
+    func testAPlainHTTPAddressIsAccepted() throws {
+        for plain in ["http://192.168.1.2:8080/sub?token=x", "HTTP://nas.lan/sub"] {
+            let added = try SubscriptionEdit.adding(name: "", url: plain, interval: 43200, id: "x", to: configuration()).get()
+            XCTAssertEqual(added.secretURLs["x"], plain)
+        }
+        XCTAssertEqual(SubscriptionEdit.sourceHost("http://192.168.1.2:8080/sub?token=x"), "192.168.1.2")
+    }
+
+    /// What is saved is what the core fetches (`valid_subscription_url`, `check_url`); pasted text and the source line still
+    /// recognise the rest.
+    func testASavedAddressIsOneTheCoreFetches() {
+        for ok in ["http://[fd00::2]/sub", "https://[::1]:8443/sub", "https://sub.example.com:8443/s?email=me@example.org",
+                   "https://sub.example.com/a@b/sub"] {
+            XCTAssertEqual(SubscriptionEdit.validURL(ok), ok, ok)
+        }
+        for bad in ["https://sub.example.com/s#frag", "https://user:pw@sub.example.com/s", "http://nas.local:99999/sub",
+                    "http://nas.local:0/sub", "http://nas.local:/sub", "http://[fd00::2/sub", "http://[nothex]/sub",
+                    "https://sub.example.com/a\\b", "https://sub.example.com/a b"] {
+            XCTAssertNil(SubscriptionEdit.validURL(bad), bad)
+            XCTAssertEqual(SubscriptionEdit.adding(name: "n", url: bad, interval: 43200, id: "x", to: configuration()), .failure(.invalidURL), bad)
+        }
+        XCTAssertEqual(SubscriptionEdit.recognizedURL("https://user:pw@sub.example.com/s#frag"), "https://user:pw@sub.example.com/s#frag")
+        XCTAssertEqual(SubscriptionEdit.sourceHost("https://sub.example.com/s#frag"), "sub.example.com")
     }
 
     // MARK: Manual subscriptions (SUB2)

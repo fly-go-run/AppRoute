@@ -1,0 +1,77 @@
+# Validation fixture. The default selection rejects all traffic.
+mixed-port: 17890
+allow-lan: false
+mode: rule
+proxies:
+  - name: VLESS-WS
+    type: vless
+    server: 127.0.0.1
+    port: 9443
+    uuid: 1327f091-c2bb-4e7e-9b41-321f9b5f1118
+    tls: true
+    servername: proxy.test
+    network: ws
+    ws-opts:
+      path: /fixture
+      headers:
+        Host: origin.test
+  - name: Trojan-gRPC
+    type: trojan
+    server: 127.0.0.1
+    port: 9444
+    password: fixture-only
+    sni: proxy.test
+    network: grpc
+    grpc-opts:
+      grpc-service-name: fixture
+  - name: AnyTLS
+    type: anytls
+    server: 127.0.0.1
+    port: 9445
+    password: fixture-only
+    sni: proxy.test
+    udp: true
+  - name: VLESS-Vision
+    type: vless
+    server: 127.0.0.1
+    port: 9446
+    uuid: 1327f091-c2bb-4e7e-9b41-321f9b5f1118
+    tls: true
+    servername: proxy.test
+    flow: xtls-rprx-vision
+    # Placeholder only. Replace with the public key issued by your server.
+    reality-opts:
+      public-key: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      short-id: "0123456789abcdef"
+  - name: VMess-XUDP
+    type: vmess
+    server: 127.0.0.1
+    port: 9447
+    uuid: 1327f091-c2bb-4e7e-9b41-321f9b5f1118
+    tls: true
+    servername: proxy.test
+    alterId: 0
+    cipher: auto
+    packet-encoding: xudp
+  - name: Hysteria2
+    type: hysteria2
+    server: 127.0.0.1
+    port: 9448
+    password: fixture-only
+    sni: proxy.test
+    udp: true
+  - name: TUIC
+    type: tuic
+    server: 127.0.0.1
+    port: 9449
+    uuid: 1327f091-c2bb-4e7e-9b41-321f9b5f1118
+    password: fixture-only
+    sni: proxy.test
+    udp-relay-mode: native
+    congestion-controller: cubic
+proxy-groups:
+  - name: Pick
+    type: select
+    proxies: [REJECT, VLESS-WS, Trojan-gRPC, AnyTLS, VLESS-Vision, VMess-XUDP, Hysteria2, TUIC]
+rules:
+  - MATCH,Pick

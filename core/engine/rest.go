@@ -62,11 +62,25 @@ func startREST(port int, secret string) error {
 var (
 	restReloadFn      atomic.Pointer[func() error]
 	restStaticUI      atomic.Pointer[http.Handler]
+	restAvailability  atomic.Pointer[func() any]
 	restConfigSummary atomic.Pointer[func() any]
 	restStartedAt     atomic.Int64
 	restBasePath      atomic.Pointer[string]
 	restDeviceNames   atomic.Pointer[func() map[string]string]
+	restTProxyUDP     atomic.Pointer[func() any]
+	restConflicts     atomic.Pointer[func() any]
+	restRouterMode    atomic.Pointer[func(string) error]
 )
+
+// SetRouterModeHandler registers the callback for PUT /router/mode ({"mode": "rule" | "global" | "direct"}); the router
+// stores the mode and reloads. nil removes it.
+func SetRouterModeHandler(fn func(mode string) error) {
+	if fn == nil {
+		restRouterMode.Store(nil)
+		return
+	}
+	restRouterMode.Store(&fn)
+}
 
 // SetRESTBasePath lets the controller also answer under a path prefix (e.g. "/approute" behind a reverse proxy that
 // forwards the full path). Requests without the prefix keep working. "" or "/" turns it off.
@@ -134,6 +148,11 @@ func SetDeviceNamesHandler(fn func() map[string]string) {
 	restDeviceNames.Store(&fn)
 }
 
+// SetAvailabilityHandler supplies router health history to authenticated clients.
+func SetAvailabilityHandler(fn func() any) {
+	restAvailability.Store(&fn)
+}
+
 // SetConfigSummaryHandler registers a redacted config summary provider for GET /router/config.
 func SetConfigSummaryHandler(fn func() any) {
 	if fn == nil {
@@ -141,6 +160,24 @@ func SetConfigSummaryHandler(fn func() any) {
 		return
 	}
 	restConfigSummary.Store(&fn)
+}
+
+// SetTProxyUDPStatsHandler registers a TPROXY UDP session pool telemetry provider included in GET /metrics.
+func SetTProxyUDPStatsHandler(fn func() any) {
+	if fn == nil {
+		restTProxyUDP.Store(nil)
+		return
+	}
+	restTProxyUDP.Store(&fn)
+}
+
+// SetRouterConflictsHandler registers a competing-proxy conflict status provider included in GET /metrics.
+func SetRouterConflictsHandler(fn func() any) {
+	if fn == nil {
+		restConflicts.Store(nil)
+		return
+	}
+	restConflicts.Store(&fn)
 }
 
 // startRESTAddr listens on addr (or 127.0.0.1:port when addr is empty). When addr is explicitly set and secret is empty,
@@ -206,7 +243,16 @@ func newRESTHandlerWithOptions(secret string, allowOpen bool) http.Handler {
 	mux.HandleFunc("GET /status", restStatus)
 	mux.HandleFunc("GET /metrics", restMetrics)
 	mux.HandleFunc("GET /router/config", restRouterConfig)
+	mux.HandleFunc("GET /router/availability", func(w http.ResponseWriter, r *http.Request) {
+		fn := restAvailability.Load()
+		if fn == nil || *fn == nil {
+			http.NotFound(w, r)
+			return
+		}
+		restJSON(w, http.StatusOK, (*fn)())
+	})
 	mux.HandleFunc("GET /router/devices", restRouterDevices)
+	mux.HandleFunc("PUT /router/mode", restSetRouterMode)
 	mux.HandleFunc("GET /proxies", restProxies)
 	mux.HandleFunc("GET /proxies/{name}", restProxy)
 	mux.HandleFunc("PUT /proxies/{name}", restSelect)
@@ -337,6 +383,32 @@ func restReload(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func restSetRouterMode(w http.ResponseWriter, r *http.Request) {
+	fn := restRouterMode.Load()
+	if fn == nil {
+		restError(w, http.StatusNotImplemented, "Router mode not available")
+		return
+	}
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&req); err != nil {
+		restError(w, http.StatusBadRequest, "Body invalid")
+		return
+	}
+	switch req.Mode {
+	case "rule", "global", "direct":
+	default:
+		restError(w, http.StatusBadRequest, "Mode must be rule, global or direct")
+		return
+	}
+	if err := (*fn)(req.Mode); err != nil {
+		restError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func restMetrics(w http.ResponseWriter, _ *http.Request) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
@@ -356,17 +428,25 @@ func restMetrics(w http.ResponseWriter, _ *http.Request) {
 	if started > 0 {
 		uptime = time.Now().Unix() - started
 	}
-	restJSON(w, http.StatusOK, map[string]any{
-		"uptimeSec":       uptime,
-		"memAlloc":        ms.Alloc,
-		"memSys":          ms.Sys,
-		"goroutines":      runtime.NumGoroutine(),
-		"activeConns":     activeCount,
-		"uploadTotal":     uploadTotal,
-		"downloadTotal":   downloadTotal,
-		"bypassedNodeIPs": NodeBypassCount(),
-		"dns":             RouterDNSStats(),
-	})
+	payload := map[string]any{
+		"uptimeSec":        uptime,
+		"memAlloc":         ms.Alloc,
+		"memSys":           ms.Sys,
+		"goroutines":       runtime.NumGoroutine(),
+		"activeConns":      activeCount,
+		"uploadTotal":      uploadTotal,
+		"downloadTotal":    downloadTotal,
+		"bypassedNodeIPs":  NodeBypassCount(),
+		"dns":              RouterDNSStats(),
+		"directUDPSockets": DirectUDPSocketStats(),
+	}
+	if fn := restTProxyUDP.Load(); fn != nil {
+		payload["tproxyUDP"] = (*fn)()
+	}
+	if fn := restConflicts.Load(); fn != nil {
+		payload["conflicts"] = (*fn)()
+	}
+	restJSON(w, http.StatusOK, payload)
 }
 
 // restRouterDevices answers {ip: name}; an empty object when no lookup is registered.

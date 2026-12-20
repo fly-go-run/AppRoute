@@ -170,7 +170,7 @@ enum RuleText {
         func note(_ message: String) -> Diagnostic { Diagnostic(line: number, kind: .note, message: message) }
 
         if text.isEmpty { return (raw, []) }
-        if structuralMarkers.contains(text) {
+        if structuralMarkers.contains(text) || text.hasPrefix("# AppRoute module ") {
             return (raw, [problem("这是 AppRoute 的内部标记，不能手写")])
         }
         if text.hasPrefix("#") { return (raw, []) }

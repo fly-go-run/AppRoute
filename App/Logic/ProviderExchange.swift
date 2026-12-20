@@ -26,8 +26,9 @@ enum ProviderExchange {
         try JSONEncoder().encode(ProviderMessage.applyNodes(shareLinks: shareLinks))
     }
 
-    static func retryRequest(configuration: ProxyConfiguration) throws -> Data {
-        try JSONEncoder().encode(ProviderMessage.retryCore(CoreRetryRequest(
+    static func retryRequest(configuration source: ProxyConfiguration) throws -> Data {
+        let configuration = source.runtimeCopy
+        return try JSONEncoder().encode(ProviderMessage.retryCore(CoreRetryRequest(
             shareLinks: configuration.shareLinks, rules: configuration.rules, appPolicies: configuration.policies,
             profile: configuration.profile.map(RoutingProfileCoding.encode) ?? "", secretURLs: configuration.transportSecrets,
             mode: configuration.outboundMode)))

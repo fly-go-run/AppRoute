@@ -2,6 +2,8 @@ package engine
 
 import (
 	"encoding/json"
+	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +61,10 @@ type Event struct {
 	HasDNSCounts bool
 	DNSAnswered  int64
 	DNSFailed    int64
+
+	// Target is the destination the app opened, "host:port" with the name it used or, without one, the address. Set on a
+	// connection's events; the C callback leaves it out (the extension joins events to its own flow by Token).
+	Target string
 
 	// MissingTargetsChanged marks the one event that is no connection's: the app-policy targets that name no group or
 	// node changed after a publish nobody asked for (a subscription refresh, SUB1). Token and Port are 0 and
@@ -384,6 +390,7 @@ func onConnAdded(info *ConnInfo) {
 	ev.Mode = st.mode
 	ev.Entry = entryOf(entry, ev.Chain)
 	ev.Host, ev.DstIP = st.sniffed(st.md)
+	ev.Target = st.target()
 	ev.At = time.Now()
 	emit(ev)
 }
@@ -444,12 +451,25 @@ func (st *flowState) finish() {
 		ev.Host, ev.DstIP = st.sniffed(f.Metadata)
 	}
 	st.mu.Unlock()
+	ev.Target = st.target()
 	ev.At = time.Now()
 	ev.Closed = true
 	ev.reserved = st.reserved
 	// The port is free the moment the connection ends, whether or not anyone ever reads the event.
 	livePorts.Delete(st.port)
 	emit(ev)
+}
+
+// target is the destination the flow was opened with (Event.Target).
+func (st *flowState) target() string {
+	h := st.openHost
+	if h == "" {
+		h = st.openIP
+	}
+	if h == "" || st.md == nil {
+		return ""
+	}
+	return net.JoinHostPort(h, strconv.Itoa(int(st.md.Port)))
 }
 
 // sniffed returns the host the core sniffed for the flow (TLS SNI / HTTP Host) and the IP the flow was opened with, or

@@ -150,6 +150,11 @@ if [[ ! -d "$app_path" ]]; then
   exit 1
 fi
 
+# A notarized bundle can still fail NetworkExtension category validation.
+if [[ "${APPROUTE_UNSIGNED:-0}" != "1" ]]; then
+  python3 scripts/check-mac-extension.py "$app_path"
+fi
+
 echo "==> Packaging DMG ($dmg_name)..."
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT

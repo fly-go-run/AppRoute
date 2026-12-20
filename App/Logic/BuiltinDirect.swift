@@ -2,8 +2,9 @@ import Foundation
 import Network
 
 /// The rules the core adds to every configuration right after the app policies: the login-page probes and the system
-/// services, all DIRECT. The lists live in `core/engine/config.go` (`captiveHosts`, `systemRules`); this copy is for the
-/// 规则 page and the generated-config view, and a test reads the Go file so the two cannot drift apart.
+/// services, all DIRECT. The lists live in `rust-core/src/builtin.rs` (and `core/engine/config.go` until the Go core retires);
+/// the app does not link the core, so this copy is for the 规则 page and the generated-config view. A Swift test compares it
+/// with the Go file and `swift_display_copies_match` in builtin.rs reads this file, so the copies cannot drift apart.
 enum BuiltinDirect {
     static let captiveHeader = "# 登录页检测（由 AppRoute 内置）"
     static let captiveFooter = "# 登录页检测结束"

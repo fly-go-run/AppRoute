@@ -98,6 +98,11 @@ struct ConfigurationDocument: Codable, Equatable, CustomStringConvertible, Custo
     /// The configuration an import would store, built on `current` (port, secret, pending choices and Tailscale stay this Mac's).
     /// A file without secrets keeps this Mac's nodes, subscriptions and local sources as they are, lists included.
     func candidate(replacing current: ProxyConfiguration) -> ProxyConfiguration {
+        importPlan(replacing: current).configuration
+    }
+
+    /// Keep the menu choice in the same namespace as the imported configuration.
+    func importPlan(replacing current: ProxyConfiguration) -> (configuration: ProxyConfiguration, menuBarGroups: [String]?) {
         var result = current
         result.rules = rules
         let unaddressed = Set(ruleSetsWithoutAddress(replacing: current))
@@ -119,7 +124,11 @@ struct ConfigurationDocument: Codable, Equatable, CustomStringConvertible, Custo
             result.secretURLs = subscriptionURLs ?? [:]
             result.localSources = localSources ?? [:]
         }
-        return ServiceRouting.migrateForeignAISplit(result) ?? result
+        guard let split = ServiceRouting.migrateForeignAISplit(result) else { return (result, menuBarGroups) }
+        let chosen = menuBarGroups.map { names in
+            MenuBarGroups.renamingForeignAI(names, oldNames: [DefaultProfile.legacyForeignAI]) ?? names
+        }
+        return (split, chosen)
     }
 }
 

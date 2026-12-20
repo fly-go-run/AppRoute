@@ -185,7 +185,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         lifecycle.activate()
         events.start()
         networkDiagnostics.start()
+        #if !APPROUTE_RUST_CORE
         reportCoreCrashLog()
+        #endif
         // Policies and the paused flag come first and independent of the core: a restarted extension enforces
         // 禁止联网 and strict mode (and stays paused if it was) even if the core below cannot start.
         let routing = RoutingConfiguration(providerConfiguration: configuration)
@@ -206,7 +208,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         networkWatcher.start()
         // The core reports each connection's rule, chain and traffic here; they are written as `FlowUpdate` lines.
         // Never logged (rule payloads can be hostnames).
-        EmbeddedCore.setEventHandler { [coreFlows, writer, liveFlows, routingState, endChangedFlows, networkDiagnostics] event in
+        EmbeddedCore.setEventHandler { [routingQueue, coreFlows, writer, liveFlows, routingState, endChangedFlows, networkDiagnostics] event in
             if event.isNetworkDiagnostic {
                 if event.token == 0, event.port == 0, let diagnostic = event.diagnostic {
                     networkDiagnostics.append(atMs: event.at, diagnostic: diagnostic)
@@ -214,8 +216,11 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                 return
             }
             if event.isMissingTargetsChange {
-                MissingTargetsSync.apply(state: routingState, currentMissing: { EmbeddedCore.missingTargets },
-                                         currentGroupIssues: { EmbeddedCore.groupIssues }, policyChanged: endChangedFlows)
+                // ArEventHook borrows the core's worker. Read the latest policy after returning.
+                routingQueue.async {
+                    MissingTargetsSync.apply(state: routingState, currentMissing: { EmbeddedCore.missingTargets },
+                                             currentGroupIssues: { EmbeddedCore.groupIssues }, policyChanged: endChangedFlows)
+                }
                 return
             }
             if let update = coreFlows.update(for: event) { writer.append(update) }
@@ -252,6 +257,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         guard lifecycle.launch(settings: settings) else { throw NodeUpdateUnsupported() }
     }
 
+    #if !APPROUTE_RUST_CORE
     /// The Go runtime's crash output goes to core-crash.log; one public line when a crash happened since the last start.
     private func reportCoreCrashLog() {
         let result = EmbeddedCore.setupCrashLog()
@@ -262,6 +268,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             events.append(ExtensionEvents.coreCrashed(crashedAt: crashedAt, at: Date()))
         }
     }
+
+    #endif
 
     private func applyNetworkSettings(_ completionHandler: @escaping (Error?) -> Void) {
         let settings = NETransparentProxyNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
@@ -326,6 +334,14 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     /// (it could quote a rule line): the reply's error is already redacted.
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
         nonisolated(unsafe) let completionHandler = completionHandler
+        #if APPROUTE_RUST_CORE
+        if let request = try? JSONDecoder().decode(SubscriptionNodeRequest.self, from: messageData) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                completionHandler?(EmbeddedCore.cachedNode(request.subscriptionNode))
+            }
+            return
+        }
+        #endif
         routingUpdates.handle(messageData) { [logger] reply in
             var reply = reply
             reply.status?.extensionBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
@@ -441,9 +457,13 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                     pump.start()
                     return true
                 } catch {
-                    // The core cannot take this flow: decide again as if it were unavailable. A strict app's flow is
-                    // closed, a non-strict one goes direct, never the other way round.
                     logger.error("core refused a flow: \(error.localizedDescription, privacy: .public)")
+                    // A DNS flow that policy handed to the core must not fall back
+                    // to the system resolver after a failed open.
+                    if Self.isDNSPort(tcp.remoteFlowEndpoint) {
+                        fail(tcp, remoteEndpoint: remote, identity: identity, reason: FlowReason.coreUnavailable)
+                        return true
+                    }
                     // A fake-IP flow stays a fake-IP flow here: the system cannot reach the address, so it is closed.
                     verdict = routingState.decide(identity: coreIdentity, transport: .tcp, ownProcess: false,
                                                   routing: .coreUnavailable, hostname: hostname, fakeIPDestination: fakeIP,
@@ -573,15 +593,22 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             // (link-local/multicast/broadcast, non-port-53, so AWDL/Continuity/Bonjour keep native macOS sockets).
             fakeIP: isFakeIP(remoteEndpoint), tailnet: Self.isTailnet(remoteEndpoint),
             linkScopedLocal: LocalNetwork.isLinkScoped(remoteEndpoint), systemResolver: systemResolver,
-            open: { verdict, coreView, _ in
+            failClosedOnOpenError: Self.isDNSPort(remoteEndpoint),
+            open: { verdict, coreView, decidedUnder in
                 try coreFlows.begin(onBuffered: { [writer] updates in
                     for update in updates { writer.append(update) }
                 }) { sourcePort, token, flowID in
                     let fd: Int32
                     do {
                         let hint = FlowDestination.udpHint(hostname: context.hostname, endpoint: remoteEndpoint)
+                        var flags = verdict.coreFlags
+                        #if APPROUTE_RUST_CORE
+                        if flags == 0, Self.isDNSPort(remoteEndpoint), decidedUnder.index.resolve(coreIdentity) == .none {
+                            flags = FlowDecision.CoreFlowFlags.dnsByQuery
+                        }
+                        #endif
                         fd = try EmbeddedCore.openUDP(identity: coreView, sourcePort: sourcePort, token: token,
-                                                      flags: verdict.coreFlags, hint: hint)
+                                                      flags: flags, hint: hint)
                     } catch let failure as EmbeddedCore.Failure where failure.isPortInUse {
                         throw CoreFlowTable.PortInUse()
                     }

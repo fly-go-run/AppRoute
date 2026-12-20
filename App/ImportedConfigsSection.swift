@@ -14,25 +14,25 @@ struct ImportedConfigsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("导入的配置")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { CalmDivider(inset: 46) }
+                    if index > 0 { CalmDivider(inset: 44) }
                     HStack(spacing: 12) {
                         RuleRowIcon(systemName: "doc.text")
-                        Text(row.name).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
+                        Text(row.name).font(.system(size: 13)).lineLimit(1)
                         Spacer(minLength: 8)
                         if let failure = row.failure { StatusBadge(word: "无法读取", help: failure) }
                         RowActionsMenu(name: row.name) { actions(row) }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .contextMenu { actions(row) }
                 }
             }
-            .surface(radius: CalmRadius.hero)
+            .surface()
         }
         .alert("无法删除", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("好") {}

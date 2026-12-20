@@ -37,7 +37,7 @@ enum ConfigurationCommit {
     /// Whether the candidate changes anything a rules check looks at. Policies and the outbound mode are generated or chosen from
     /// what exists and never make rules invalid.
     static func changesRouting(_ candidate: ProxyConfiguration, from current: ProxyConfiguration) -> Bool {
-        candidate.rules != current.rules || candidate.profile != current.profile || candidate.shareLinks != current.shareLinks
+        candidate.modules != current.modules || candidate.rules != current.rules || candidate.profile != current.profile || candidate.shareLinks != current.shareLinks
             || candidate.localSources != current.localSources || candidate.secretURLs != current.secretURLs
     }
 
@@ -55,6 +55,7 @@ enum ConfigurationCommit {
         candidate.lastGood = current.lastGood
         var applied = false
         if changesRouting(candidate, from: current) {
+            if let message = candidate.moduleProjection.problem { return .refused(message) }
             if let message = ConfigurationCheck.problem(in: candidate, replacing: current) { return .refused(message) }
             let verdict = await apply(candidate)
             if case let .refused(message) = verdict { return .refused(message) }
@@ -78,7 +79,8 @@ enum ConfigurationCommit {
     /// A start refused the stored rules with a rule error and a last good version exists: the configuration to put back. Policies and
     /// the mode stay current; a policy that names a node the snapshot does not have follows the missing-target rules.
     static func fallback(from current: ProxyConfiguration, coreError: String?) -> ProxyConfiguration? {
-        guard let lastGood = current.lastGood, let coreError, RulesDocument.coreLineNumber(in: coreError) != nil else { return nil }
+        guard let lastGood = current.lastGood, let coreError,
+              RulesDocument.coreLineNumber(in: coreError) != nil || coreError == HTTPModuleFailure.invalid else { return nil }
         var restored = current
         restored.restore(lastGood)
         restored.lastGood = nil

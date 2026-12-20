@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// The 订阅 list: a row per subscription with the facts the user looks for, in the 订阅… sheet of 节点 (UX15). The address is not shown
-/// anywhere; 编辑地址… takes a new one.
+/// anywhere; 编辑… takes a new one.
 struct SubscriptionsSection: View {
     @EnvironmentObject private var controller: ProxyController
     @Environment(NavigationModel.self) private var nav
     let isActive: Bool
-    /// Where 添加… and 编辑地址… open the subscription sheet; the page's own when nil. A sheet of its own presents it itself, as
+    /// Where 添加… and 编辑… open the subscription sheet; the page's own when nil. A sheet of its own presents it itself, as
     /// the window cannot show a second sheet over it.
     var present: ((SubscriptionSheetRequest) -> Void)?
 
@@ -77,7 +77,7 @@ struct SubscriptionsSheet: View {
     }
 }
 
-/// What a subscription action in progress needs shown: the rename sheet, the delete confirmation, or what could not be done.
+/// What a subscription action in progress needs shown: the delete confirmation, or what could not be done.
 /// Held by whoever lists subscriptions (`SubscriptionsSection`, the tiles' source headers) and attached with `.subscriptionActions`.
 struct SubscriptionActionState {
     struct Problem: Identifiable {
@@ -86,18 +86,18 @@ struct SubscriptionActionState {
         let message: String
     }
 
-    var renaming: String?
     var deleting: String?
     /// What an action just taken could not do: an alert, not a paragraph in the section.
     var problem: Problem?
 }
 
-/// 更新 / 编辑地址… / 重命名… / 删除…, the one implementation behind a subscription's ⋯ menu and context menu, wherever it is listed.
+/// 更新 / 编辑… / 删除…, the one implementation behind a subscription's ⋯ menu and context menu, wherever it is listed (the
+/// same three on the iPhone and Android).
 struct SubscriptionActionButtons: View {
     let row: SubscriptionRow
     let refreshing: Bool
     @Binding var state: SubscriptionActionState
-    /// Where 编辑地址… opens the subscription sheet; the page's own when nil.
+    /// Where 编辑… opens the subscription sheet; the page's own when nil.
     var present: ((SubscriptionSheetRequest) -> Void)?
 
     @EnvironmentObject private var controller: ProxyController
@@ -105,12 +105,11 @@ struct SubscriptionActionButtons: View {
     @Environment(NavigationModel.self) private var nav
 
     var body: some View {
-        Button("重命名…") { state.renaming = row.id }
         if controller.isCoreServing(visible: pageIsActive) {
             Button("更新") { refresh() }
                 .disabled(refreshing)
         }
-        Button("编辑地址…") {
+        Button("编辑…") {
             let request = SubscriptionSheetRequest(editing: row.id)
             if let present { present(request) } else { nav.subscriptionSheet = request }
         }
@@ -135,7 +134,7 @@ struct SubscriptionActionButtons: View {
 }
 
 extension View {
-    /// The alerts and the rename sheet behind `SubscriptionActionButtons`. `isActive` keeps a kept page that is off screen from
+    /// The alerts behind `SubscriptionActionButtons`. `isActive` keeps a kept page that is off screen from
     /// presenting them.
     func subscriptionActions(_ state: Binding<SubscriptionActionState>, isActive: Bool) -> some View {
         modifier(SubscriptionActionsModifier(state: state, isActive: isActive))
@@ -148,8 +147,6 @@ private struct SubscriptionActionsModifier: ViewModifier {
 
     @EnvironmentObject private var controller: ProxyController
 
-    private struct Target: Identifiable { let id: String }
-
     func body(content: Content) -> some View {
         content
             .alert(state.problem?.title ?? "", isPresented: Binding(get: { isActive && state.problem != nil }, set: { if !$0 && isActive { state.problem = nil } }),
@@ -158,22 +155,22 @@ private struct SubscriptionActionsModifier: ViewModifier {
             } message: { problem in
                 Text(problem.message)
             }
-            .sheet(item: Binding(get: { state.renaming.map(Target.init) }, set: { state.renaming = $0?.id })) { target in
-                RenameSubscriptionSheet(id: target.id)
-            }
             .alert(deleteTitle, isPresented: Binding(get: { state.deleting != nil }, set: { if !$0 { state.deleting = nil } }),
                    presenting: state.deleting) { id in
                 Button("删除", role: .destructive) { delete(id) }
                 Button("取消", role: .cancel) {}
             } message: { id in
-                Text(deletionMessage(id))
+                let message = deletionMessage(id)
+                if !message.isEmpty { Text(message) }
             }
     }
 
-    /// What breaks: apps, rules and chains that name its nodes, and the groups that draw from it (they go empty, and what points
-    /// at them is blocked).
+    /// The nodes that go with it, then what breaks: apps, rules and chains that name its nodes, and the groups that draw from it
+    /// (they go empty, and what points at them is blocked). Empty when there is nothing to say.
     private func deletionMessage(_ id: String) -> String {
-        var sentences = controller.references(toSubscription: id).deletionSentences(multiple: true)
+        let nodes = SubscriptionEdit.nodeNames(of: id, state: controller.subscriptionStates[id]).count
+        var sentences = nodes > 0 ? ["同时删除 \(nodes) 个节点"] : []
+        sentences += controller.references(toSubscription: id).deletionSentences(multiple: true)
         let groups = controller.groups(using: id)
         if !groups.isEmpty { sentences.append("策略组 \(ClashImport.names(groups)) 用到它，删除后这些组为空，指向它们的流量会被拦截。") }
         return sentences.joined(separator: "\n")
@@ -181,7 +178,7 @@ private struct SubscriptionActionsModifier: ViewModifier {
 
     private var deleteTitle: String {
         guard let id = state.deleting, let name = controller.subscriptionNames[id] else { return "删除订阅？" }
-        return "删除订阅「\(name)」？"
+        return "删除 \(name)？"
     }
 
     private func delete(_ id: String) {
@@ -198,54 +195,6 @@ struct SubscriptionTrailing: View {
             StatusBadge(word: status.word, help: status.help, blocksTraffic: status.blocksTraffic)
         } else if let usage = row.usage {
             Text(usage).foregroundStyle(.secondary).help(row.usageHelp ?? "")
-        }
-    }
-}
-
-/// 重命名…: the display name only; the id, and so every reference to the subscription's nodes, stays.
-private struct RenameSubscriptionSheet: View {
-    let id: String
-
-    @EnvironmentObject private var controller: ProxyController
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft = ""
-    @State private var failure: String?
-    @State private var isSaving = false
-
-    private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var current: String { controller.subscriptionNames[id] ?? "" }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    TextField("名称", text: $draft).onSubmit(save)
-                    if let failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
-                } header: {
-                    Text("重命名 \(current)").font(.headline).foregroundStyle(.primary)
-                }
-            }
-            .formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("重命名", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(isSaving || trimmed.isEmpty || trimmed == current)
-            }
-            .padding([.horizontal, .bottom], 20)
-        }
-        .frame(width: 400)
-        .onAppear { draft = current }
-    }
-
-    private func save() {
-        guard !isSaving, !trimmed.isEmpty, trimmed != current else { return }
-        isSaving = true
-        Task {
-            let message = await controller.renameSubscription(id, to: trimmed)
-            isSaving = false
-            if let message { failure = message } else { dismiss() }
         }
     }
 }

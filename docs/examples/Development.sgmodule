@@ -1,0 +1,8 @@
+#!name=测试环境分流
+#!desc=用保留的 .test 域名验证模块顺序和策略组绑定
+#!version=1.0
+
+[Rule]
+DOMAIN,dev.example.test,DIRECT
+DOMAIN,metrics.example.test,REJECT
+DOMAIN-SUFFIX,example.test,PROXY

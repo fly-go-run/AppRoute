@@ -1,0 +1,20 @@
+{
+  "note": [
+    "PL1 class B tuning per profile: src/platform/defaults.rs (Platform::for_target) must match this table; tests/conformance.rs budget_under_every_profile checks every column on every host.",
+    "pressure: TUN admission per pressure level (0 normal, 1 elevated, 2 critical), the same on every profile; src/tun.rs pressure_admission_matches_conformance_budget asserts it. iOS also samples its own headroom (src/platform/host.rs memory_hysteresis).",
+    "src/ unit tests check that the code reads the instance's Budget: relay.rs (worker chunk), group.rs (default intervals, probe timeout), http_modules/network.rs (module limits).",
+    "Module values are null for the router: HTTP modules compile only for macOS, iOS and Android.",
+    "tcpKeepaliveIdleSecs is the instance's value until its host sends {\"op\":\"network\",\"keepalive\":…} (300-600 s); the iOS host also passes it in the start JSON (\"platform\")."
+  ],
+  "pressure": [
+    {"pressure": 0, "tcpSessions": 256, "udpSessions": 256, "halfOpenTcp": 96, "udpIdleRepliedSecs": 90, "udpIdleUnrepliedSecs": 15, "tcpIdleSecs": 180},
+    {"pressure": 1, "tcpSessions": 160, "udpSessions": 160, "halfOpenTcp": 48, "udpIdleRepliedSecs": 60, "udpIdleUnrepliedSecs": 10, "tcpIdleSecs": 120},
+    {"pressure": 2, "tcpSessions": 64, "udpSessions": 64, "halfOpenTcp": 16, "udpIdleRepliedSecs": 30, "udpIdleUnrepliedSecs": 5, "tcpIdleSecs": 60}
+  ],
+  "platforms": {
+    "macos":   {"relayChunkBytes": 131072, "urlTestIntervalSecs": 300, "fallbackIntervalSecs": 30, "probeTimeoutSecs": 5, "moduleWorkers": 4, "moduleFetches": 4, "moduleFetchBodyBytes": 131072, "moduleBodyBytes": 524288, "moduleHeapBytes": 12582912, "tcpKeepaliveIdleSecs": 60},
+    "ios":     {"relayChunkBytes": 32768, "urlTestIntervalSecs": 1800, "fallbackIntervalSecs": 300, "probeTimeoutSecs": 5, "moduleWorkers": 1, "moduleFetches": 1, "moduleFetchBodyBytes": 131072, "moduleBodyBytes": 131072, "moduleHeapBytes": 4194304, "tcpKeepaliveIdleSecs": 600},
+    "android": {"relayChunkBytes": 131072, "urlTestIntervalSecs": 300, "fallbackIntervalSecs": 30, "probeTimeoutSecs": 7, "moduleWorkers": 4, "moduleFetches": 4, "moduleFetchBodyBytes": 131072, "moduleBodyBytes": 524288, "moduleHeapBytes": 12582912, "tcpKeepaliveIdleSecs": 60},
+    "router":  {"relayChunkBytes": 131072, "urlTestIntervalSecs": 300, "fallbackIntervalSecs": 30, "probeTimeoutSecs": 5, "moduleWorkers": null, "moduleFetches": null, "moduleFetchBodyBytes": null, "moduleBodyBytes": null, "moduleHeapBytes": null, "tcpKeepaliveIdleSecs": 60}
+  }
+}

@@ -1,0 +1,21 @@
+<!-- Ported from App/AppIcon.icon/Assets/ribbon.svg, centered for adaptive icon masks. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1296" android:viewportHeight="1296">
+    <group android:translateX="21" android:translateY="65">
+        <path android:pathData="M333,663 H569 L711,693 C711,705 706,713 697,720 L614,789 C602,799 588,804 573,804 H333 C301,804 275,778 275,746 V722 C275,690 301,663 333,663 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="697" android:centerY="704" android:gradientRadius="230"
+                    android:startColor="#00319B" android:centerColor="#004CDF" android:endColor="#0860FE"/>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M569,664 V484 C569,474 572,467 578,462 C585,455 591,455 602,460 L693,490 C699,492 705,493 711,493 V693 C711,705 707,712 700,715 C694,718 689,716 681,713 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="710" android:startY="488" android:endX="630" android:endY="690"
+                    android:startColor="#002383" android:centerColor="#0055F2" android:endColor="#0063FE"/>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#1065FE" android:pathData="M578,463 L674,380 C686,369 698,362 713,362 H932 C958,362 979,383 979,409 V446 C979,472 958,493 932,493 H710 C703,493 697,491 691,489 L601,460 C591,456 585,456 578,463 Z"/>
+    </group>
+</vector>

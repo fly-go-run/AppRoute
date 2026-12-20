@@ -126,10 +126,12 @@ func TestIntranetBlockPosition(t *testing.T) {
 	if got[n] != "AND,((DOMAIN-SUFFIX,corp),(IN-NAME,approute)),DIRECT" || got[n+len(want)-1] != "AND,((DOMAIN-SUFFIX,corp.test),(IN-NAME,approute)),DIRECT" {
 		t.Errorf("rule form: %q ... %q", got[n], got[n+len(want)-1])
 	}
-	// With Tailscale on, its two rules come first.
-	on := tsConfig(t, tsOptions(t, profileJSON(t, Profile{Tailscale: &ProfileTailscale{Enabled: true, Hostname: "approute-mac"}, IntranetDomains: []string{"corp.test"}}), rules))["rules"].([]any)
-	if !strings.Contains(on[0].(string), TailscaleName) || on[2].(string) != localNetworkRules[0] || on[2+n].(string) != want[0] {
-		t.Errorf("with Tailscale: %v", on[:4])
+	if testHasTailscale {
+		// With Tailscale on, its two rules come first.
+		on := tsConfig(t, tsOptions(t, profileJSON(t, Profile{Tailscale: &ProfileTailscale{Enabled: true, Hostname: "approute-mac"}, IntranetDomains: []string{"corp.test"}}), rules))["rules"].([]any)
+		if !strings.Contains(on[0].(string), TailscaleName) || on[2].(string) != localNetworkRules[0] || on[2+n].(string) != want[0] {
+			t.Errorf("with Tailscale: %v", on[:4])
+		}
 	}
 	// A stored block is replaced, never duplicated.
 	text := IntranetHeader + "\nMATCH,REJECT\n" + IntranetFooter + "\n" + rules

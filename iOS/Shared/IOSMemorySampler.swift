@@ -23,12 +23,13 @@ final class IOSMemorySampler: @unchecked Sendable {
             }
         }
         let footprint: UInt64 = (kr == KERN_SUCCESS) ? UInt64(info.phys_footprint) : 0
+        // The process high-water mark also captures allocations between app polls,
+        // including when the foreground UI has been suspended.
+        let highWater = kr == KERN_SUCCESS ? UInt64(clamping: info.ledger_phys_footprint_peak) : 0
         let resident: UInt64 = (kr == KERN_SUCCESS) ? UInt64(info.resident_size) : 0
         let avail = UInt64(os_proc_available_memory())
         lock.lock()
-        if footprint > peak {
-            peak = footprint
-        }
+        peak = max(peak, highWater, footprint)
         let currentPeak = peak
         lock.unlock()
         return Sample(
@@ -45,22 +46,23 @@ enum IOSByteFormat {
         String(format: "%.1f MiB", Double(bytes) / (1024.0 * 1024.0))
     }
 
+    /// `1.2 MB`: decimal units as Finder shows them, the same text as the Mac's `ByteText` for the same count.
     static func traffic(_ bytes: Int64) -> String {
-        let v = max(0, bytes)
-        if v < 1024 { return "\(v) B" }
-        let kb = Double(v) / 1024.0
-        if kb < 1024.0 { return String(format: "%.1f KB", kb) }
-        let mb = kb / 1024.0
-        if mb < 1024.0 { return String(format: "%.1f MB", mb) }
-        return String(format: "%.2f GB", mb / 1024.0)
+        formatter.string(fromByteCount: max(0, bytes))
     }
 
+    /// `2.2 MB/s`, `13 KB/s`: the same formatter with `/s`; under 1 KB/s whole kilobytes (`0 KB/s`) as the Mac's `RateText`.
     static func rate(_ bytesPerSec: Int64) -> String {
         let v = max(0, bytesPerSec)
-        if v == 0 { return "0 B/s" }
-        if v < 1024 { return "\(v) B/s" }
-        let kb = Double(v) / 1024.0
-        if kb < 1024.0 { return String(format: "%.0f KB/s", kb) }
-        return String(format: "%.1f MB/s", kb / 1024.0)
+        if v < 1000 { return "\(Int((Double(v) / 1000).rounded())) KB/s" }
+        return traffic(v) + "/s"
     }
+
+    /// One formatter for every value (configured once, only read afterwards), as the Mac's `ByteText`.
+    private nonisolated(unsafe) static let formatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter
+    }()
 }

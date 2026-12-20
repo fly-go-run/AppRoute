@@ -18,10 +18,8 @@ enum PolicyGroupList {
 
     static func rows(_ groups: [GroupSnapshot], profile: RoutingProfile?) -> [Row] {
         let stored = Set((profile?.groups ?? []).map(\.name))
-        let protectsLegacy = !stored.contains(DefaultProfile.foreignAI)
         return groups.map { group in
-            let isService = DefaultProfile.serviceGroups.contains(group.name)
-                || (protectsLegacy && group.name == ServiceRouting.legacyForeignAI)
+            let isService = profile.map { ServiceRouting.isService(group.name, in: $0) } ?? false
             return Row(name: group.name, kind: group.kind.label,
                        current: group.availability == .available && !group.currentIsUnknown ? group.listText : nil,
                        isDeletable: stored.contains(group.name) && !isService,
@@ -36,8 +34,7 @@ enum PolicyGroupList {
 enum ProfileGroupEdit {
     static func deleting(_ name: String, from configuration: ProxyConfiguration) -> ProxyConfiguration? {
         guard var profile = configuration.profile, profile.groups.contains(where: { $0.name == name }) else { return nil }
-        let protectsLegacy = !profile.groups.contains(where: { $0.name == DefaultProfile.foreignAI })
-        guard !DefaultProfile.serviceGroups.contains(name), !(protectsLegacy && name == ServiceRouting.legacyForeignAI) else { return nil }
+        guard !ServiceRouting.isService(name, in: profile) else { return nil }
         profile.groups.removeAll { $0.name == name }
         for index in profile.groups.indices { profile.groups[index].members.removeAll { $0 == name } }
         for index in profile.localSources.indices { profile.localSources[index].groups.removeAll { $0 == name } }

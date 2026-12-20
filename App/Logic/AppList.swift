@@ -50,11 +50,14 @@ struct AppEntry: Identifiable {
         }
     }
 
-    /// The one grey word on the trailing side of the list row: the app's policy (代理 / 直连 / 拦截). Nil for an app without
-    /// a policy (every row of 其他应用 would repeat it), for an app nothing can be set for, and for a missing target, which the
-    /// 目标已失效 badge says.
-    var listWord: String? {
+    /// The one grey word on the trailing side of the list row: where the app goes. 代理 is written as its target, the group's or
+    /// the node's name (IA §1; a column of 代理 says nothing, MW1); 直连 and 拦截 as themselves. Nil for an app without a policy
+    /// (every row of 其他应用 would repeat it), for an app nothing can be set for, and for a missing target, which the 目标已失效
+    /// badge says. The target reads as the detail's 使用 menu reads it closed (`ProxyTargets.closedLabel`), so two subscriptions'
+    /// nodes of the same name carry their source in both places.
+    func listWord(_ targets: ProxyTargets = .empty) -> String? {
         guard canSetPolicy, policy != nil, !targetMissing else { return nil }
+        if let target = proxyTarget { return targets.closedLabel(for: target) }
         return choice.label
     }
 
@@ -174,9 +177,7 @@ enum AppList {
     }
 
     /// A group or node name the rule syntax can carry; one with a comma or newline can never be chosen.
-    static func isExpressible(target: String) -> Bool {
-        RoutingRules.rule(for: AppPolicy(match: .executable(path: "/"), displayName: "", action: .proxy(target: target))) != nil
-    }
+    static func isExpressible(target: String) -> Bool { NodeNaming.isExpressible(target) }
 
     /// The bundle policy the extension would apply to a flow of this app: `AppPolicyIndex.lookup` finds a bundle policy
     /// by `CoreIdentity.user` (bundle identifier, else the signing identifier), and bundle policies win over executable

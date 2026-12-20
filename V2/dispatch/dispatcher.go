@@ -395,7 +395,9 @@ func (d *Dispatcher) dial(f *Flow, x Exit, fp *FirstPacket) (DialResult, error) 
 			return res, nil
 		}
 		var de *DialError
-		if errors.As(err, &de) && de.Final {
+		// A bare DIRECT dial already tried its candidate addresses. A proxy
+		// or group can still recover by changing nodes on the next attempt.
+		if errors.As(err, &de) && (de.Final || (x.Kind() == exit.KindDirect && de.Kind == KindRefused)) {
 			break
 		}
 		if i+1 == maxAttempts || !bo.wait(ctx) {

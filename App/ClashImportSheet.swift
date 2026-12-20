@@ -51,7 +51,10 @@ struct ClashImportSheet: View {
                     Section("没有导入") { lines(preview.notImported) }
                 }
                 if !preview.replaced.isEmpty {
-                    Section("替换") { lines(preview.replaced) }
+                    Section("替换") {
+                        lines(preview.replaced)
+                        Text("重新导入会覆盖对同一配置中节点的本地修改。")
+                    }
                 }
                 if !preview.removedGroups.isEmpty {
                     Section("删除的策略组") {

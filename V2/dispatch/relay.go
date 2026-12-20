@@ -30,6 +30,8 @@ var (
 	smallPool = sync.Pool{New: func() any { b := make([]byte, relayFirst); return &b }}
 )
 
+type relayReadWaiter interface{ WaitForRelayRead() }
+
 type closeWriter interface{ CloseWrite() error }
 
 // session is one established connection: the app side, the destination, and the tracker counting between them.
@@ -72,6 +74,7 @@ func (s *session) run() {
 //
 //   - A direction whose source is a plain socket (the app's socket pair, a DIRECT connection) waits for readability
 //     through the runtime's poller and takes its buffer inside that callback, only when there is data (rawRead).
+//   - A TUN stream can signal readiness without a file descriptor. It borrows a frame for each transfer.
 //   - Any other source (a protocol's stream) cannot be waited on without a buffer. It waits with a small one (2 KiB); a read
 //     that fills it says the stream is bursting, and from then on it keeps a 16 KiB one until the connection ends: what
 //     such a stream returns is one record or frame at a time (16 KiB at most), so a bigger buffer buys nothing. Giving the
@@ -177,8 +180,16 @@ func (s *session) pump(dst net.Conn, src io.Reader, up bool) {
 // direction is over.
 func (s *session) pumpBuffered(dst net.Conn, src io.Reader, count func(int), end func(error) bool, refreshHalfClose func()) bool {
 	pc, _ := src.(*peekConn)
-	sp := smallPool.Get().(*[]byte)
-	var bp *[]byte
+	// Only the drained app connection can advertise readiness. Never wait
+	// on the underlying transport while the peek buffer still has data.
+	var ready relayReadWaiter
+	if pc != nil && pc.drained.Load() {
+		ready, _ = pc.Conn.(relayReadWaiter)
+	}
+	var sp, bp *[]byte
+	if ready == nil {
+		sp = smallPool.Get().(*[]byte)
+	}
 	defer func() {
 		if sp != nil {
 			smallPool.Put(sp)
@@ -188,6 +199,10 @@ func (s *session) pumpBuffered(dst net.Conn, src io.Reader, count func(int), end
 		}
 	}()
 	for {
+		if ready != nil {
+			ready.WaitForRelayRead()
+			bp = framePool.Get().(*[]byte)
+		}
 		var buf []byte
 		if bp != nil {
 			buf = *bp
@@ -208,6 +223,11 @@ func (s *session) pumpBuffered(dst net.Conn, src io.Reader, count func(int), end
 		}
 		if end(rerr) {
 			return false
+		}
+		if ready != nil {
+			framePool.Put(bp)
+			bp = nil
+			continue
 		}
 		if pc != nil && pc.drained.Load() {
 			if rawOf(src) != nil {

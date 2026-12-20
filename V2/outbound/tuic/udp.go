@@ -178,6 +178,10 @@ func (a *assoc) Close() error {
 }
 
 func (a *assoc) ReadFrom(b []byte) (int, net.Addr, error) {
+	return a.ReadFromLazy(func() []byte { return b })
+}
+
+func (a *assoc) ReadFromLazy(buffer func() []byte) (int, net.Addr, error) {
 	// One timer per association, reused by every call (see the Hysteria 2 association); Close wakes the reader.
 	a.rmu.Lock()
 	defer a.rmu.Unlock()
@@ -204,11 +208,11 @@ func (a *assoc) ReadFrom(b []byte) (int, net.Addr, error) {
 		}
 		select {
 		case d := <-a.rx:
-			return copy(b, d.data), d.from, nil
+			return copy(buffer(), d.data), d.from, nil
 		case <-a.done:
 			select { // a datagram that arrived before the close is still delivered
 			case d := <-a.rx:
-				return copy(b, d.data), d.from, nil
+				return copy(buffer(), d.data), d.from, nil
 			default:
 			}
 			return 0, nil, net.ErrClosed

@@ -201,4 +201,16 @@ final class ConnectionColumnFitTests: XCTestCase {
         XCTAssertEqual(result[0], 58)
         XCTAssertEqual(result.reduce(0, +), 1000, accuracy: 0.001)
     }
+
+    func testANarrowPaneHidesDurationThenTrafficSoTheTargetKeepsItsMinimum() {
+        let minimums: [(id: String, min: CGFloat)] = [("time", 58), ("app", 96), ("target", 110), ("outcome", 92), ("traffic", 58), ("duration", 66)]
+        let order = ["duration", "traffic"]
+        // 20 pt of padding and 10 pt per column.
+        func room(_ width: CGFloat) -> (Int) -> CGFloat { { width - 20 - 10 * CGFloat($0) } }
+        XCTAssertEqual(ConnectionColumnFit.hidden(minimums: minimums, dropOrder: order, room: room(560)), [])
+        XCTAssertEqual(ConnectionColumnFit.hidden(minimums: minimums, dropOrder: order, room: room(520)), ["duration"])
+        XCTAssertEqual(ConnectionColumnFit.hidden(minimums: minimums, dropOrder: order, room: room(450)), ["duration", "traffic"])
+        // Narrower still: nothing else goes; the table scrolls.
+        XCTAssertEqual(ConnectionColumnFit.hidden(minimums: minimums, dropOrder: order, room: room(300)), ["duration", "traffic"])
+    }
 }

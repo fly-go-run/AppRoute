@@ -39,4 +39,36 @@ enum ShareLinks {
         let scheme = line[line.startIndex..<range.lowerBound].lowercased()
         return knownSchemes.contains(scheme) && range.upperBound < line.endIndex
     }
+
+    /// Names that could be displaced by a new group. Shared by macOS and iOS,
+    /// including the Shadowrocket links whose display name lives in the query.
+    static func containsNode(namedAnyOf names: Set<String>, in text: String) -> Bool {
+        text.components(separatedBy: .newlines).contains { raw in
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.hasPrefix("#"), let separator = line.range(of: "://") else { return false }
+            let body = line[separator.upperBound...]
+            let main = body.prefix { $0 != "#" }
+            if line[..<separator.lowerBound].lowercased() == "vmess", !main.contains("?"), !main.contains("@") {
+                var base64 = main.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+                base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+                if let data = Data(base64Encoded: base64),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let name = json["ps"] as? String {
+                    return names.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            if let hash = body.firstIndex(of: "#"), body.index(after: hash) != body.endIndex {
+                let fragment = String(body[body.index(after: hash)...])
+                return names.contains((fragment.removingPercentEncoding ?? fragment).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            guard let query = main.firstIndex(of: "?") else { return false }
+            for pair in main[main.index(after: query)...].split(separator: "&") {
+                let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                guard parts.count == 2, parts[0].removingPercentEncoding == "remarks" else { continue }
+                let value = parts[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+                return names.contains(value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            }
+            return false
+        }
+    }
 }

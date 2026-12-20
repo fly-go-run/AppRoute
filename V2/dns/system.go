@@ -35,32 +35,27 @@ type systemList struct {
 	at      time.Time
 }
 
-// systemUpstream asks every resolver the system lists, in parallel, over UDP.
-type systemUpstream struct{ r *Resolver }
-
-func (s *systemUpstream) reset() {}
-
-func (s *systemUpstream) exchange(ctx context.Context, q *query) (*dns.Msg, error) {
-	if s.r.o.SystemExchange != nil {
-		m, err := s.r.o.SystemExchange(ctx, q.q.Name, q.q.Qtype)
+// askSystem applies EDNS fallback per physical server, before the system resolver race.
+func (r *Resolver) askSystem(ctx context.Context, q *dns.Msg, do bool, gen uint64) (*dns.Msg, error) {
+	question := q.Question[0]
+	if r.o.SystemExchange != nil {
+		r.sent.Add(1)
+		m, err := r.o.SystemExchange(ctx, question.Name, question.Qtype)
 		if err == nil {
-			if m.Rcode != dns.RcodeSuccess && m.Rcode != dns.RcodeNameError {
-				return nil, rcodeError(m.Rcode)
-			}
-			return m, nil
+			return checkedReply(m)
 		}
 		if !errors.Is(err, ErrSystemExchangeFallback) {
 			return nil, err
 		}
 	}
-	servers, port, err := s.r.systemServers()
+	servers, port, err := r.systemServers()
 	if err != nil {
 		return nil, err
 	}
 	if len(servers) == 0 {
 		return nil, ErrNoServers
 	}
-	m, err := raceHoldingNegative(ctx, len(servers), q, func(ctx context.Context, i int) (*dns.Msg, error) {
+	return raceHoldingNegative(ctx, len(servers), question.Qtype, func(ctx context.Context, i int) (*dns.Msg, error) {
 		addr := servers[i]
 		if _, _, splitErr := net.SplitHostPort(addr); splitErr != nil {
 			p := port
@@ -69,18 +64,8 @@ func (s *systemUpstream) exchange(ctx context.Context, q *query) (*dns.Msg, erro
 			}
 			addr = net.JoinHostPort(addr, p)
 		}
-		u, err := s.r.upstream(Server{Kind: UDP, Addr: addr})
-		if err != nil {
-			return nil, err
-		}
-		m, err := u.exchange(ctx, q)
-		if err == nil && m.Rcode != dns.RcodeSuccess && m.Rcode != dns.RcodeNameError {
-			// A resolver that answers SERVFAIL or REFUSED has failed: a slower healthy one may still win the race.
-			return nil, rcodeError(m.Rcode)
-		}
-		return m, err
+		return r.ask(ctx, Server{Kind: UDP, Addr: addr}, q, do, gen)
 	})
-	return m, err
 }
 
 // isNegative reports whether m answers NXDOMAIN, or NOERROR with no record of the asked type.
@@ -101,7 +86,7 @@ func isNegative(m *dns.Msg, qtype uint16) bool {
 // the grace ends or every server has replied. A positive answer wins as soon as it arrives. A single server is asked
 // directly. A negative answer every server gave is returned as it came; one that a silent or failed server did not
 // confirm has its negative TTL capped to contestedNegativeTTL.
-func raceHoldingNegative(ctx context.Context, n int, q *query, call func(ctx context.Context, i int) (*dns.Msg, error)) (*dns.Msg, error) {
+func raceHoldingNegative(ctx context.Context, n int, qtype uint16, call func(ctx context.Context, i int) (*dns.Msg, error)) (*dns.Msg, error) {
 	if n == 1 {
 		return call(ctx, 0)
 	}
@@ -132,7 +117,7 @@ func raceHoldingNegative(ctx context.Context, n int, q *query, call func(ctx con
 				if first == nil {
 					first = res.err
 				}
-			case !isNegative(res.m, q.q.Qtype):
+			case !isNegative(res.m, qtype):
 				return res.m, nil
 			default:
 				negatives++

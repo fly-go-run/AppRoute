@@ -95,7 +95,7 @@ enum UserRules {
         let domain = domain.trimmingCharacters(in: .whitespaces).lowercased()
         guard isValid(domain: domain) else { return nil }
         let builtin = target == RoutingRules.direct || target == RoutingRules.reject
-        guard builtin || AppList.isExpressible(target: target) else { return nil }
+        guard builtin || NodeNaming.isExpressible(target) else { return nil }
         return "\(type.rawValue),\(domain),\(target)"
     }
 

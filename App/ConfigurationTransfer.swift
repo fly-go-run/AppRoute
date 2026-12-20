@@ -243,15 +243,15 @@ final class ConfigurationImportFlow: ObservableObject {
         guard case let .summary(document) = phase, !isWorking else { return }
         isWorking = true
         Task {
-            let candidate = document.candidate(replacing: controller.configuration)
+            let plan = document.importPlan(replacing: controller.configuration)
             let menuBefore = menuBar.chosen
             let enhancedBefore = EnhancedModeSwitch.isOn()
             let result: Outcome
-            switch await controller.replaceConfiguration(with: candidate) {
+            switch await controller.replaceConfiguration(with: plan.configuration) {
             case let .refused(reason):
                 result = .failed(reason)
             case let .replaced(previous, warning):
-                menuBar.replace(chosen: document.menuBarGroups)
+                menuBar.replace(chosen: plan.menuBarGroups)
                 if document.enhancedMode != enhancedBefore { await controller.setEnhancedMode(document.enhancedMode) }
                 result = .imported(Undo(configuration: previous, menuBarGroups: menuBefore, enhancedMode: enhancedBefore), warning: warning)
             }
@@ -367,6 +367,7 @@ struct ConfigurationImportSheet: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(password.isEmpty || flow.isWorking)
                 } else {
+                    Text("替换含节点的配置会覆盖已编辑的节点。").font(.caption)
                     Button("替换当前配置") { flow.apply(controller: controller, menuBar: menuBar) }
                         .keyboardShortcut(.defaultAction)
                         .disabled(flow.isWorking)

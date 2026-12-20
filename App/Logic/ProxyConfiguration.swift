@@ -2,9 +2,12 @@ import Foundation
 
 /// What the app keeps in `NETunnelProviderProtocol.providerConfiguration` (keys in `CoreConfigurationKey`).
 /// The NE preferences are the only place the share links live; this value is never logged or written elsewhere.
-struct ProxyConfiguration: Equatable {
+struct ProxyConfiguration: Equatable, ImportedSourceDocument {
     var shareLinks: String
     var rules: String
+    var modules: [RouteModule] = []
+    /// Generated only by runtimeCopy. Keep code out of profile JSON, rule diagnostics and exports.
+    var compiledHTTP: String?
     /// Groups, rule sets and system-DNS domains the rules refer to; nil = none stored (an older configuration, see `ProfileMigration`).
     var profile: RoutingProfile?
     /// Per-app choices from the 应用 page; absent key = none.
@@ -46,12 +49,14 @@ struct ProxyConfiguration: Equatable {
     /// Everything the rules depend on, taken together so that restoring it starts: app policies and the mode stay current.
     struct LastGood: Equatable {
         var rules: String
+        var modules: [RouteModule]
         var profile: RoutingProfile?
         var shareLinks: String
         var localSources: [String: String]
         var secretURLs: [String: String]
 
-        init(rules: String, profile: RoutingProfile?, shareLinks: String, localSources: [String: String] = [:], secretURLs: [String: String] = [:]) {
+        init(rules: String, modules: [RouteModule] = [], profile: RoutingProfile?, shareLinks: String, localSources: [String: String] = [:], secretURLs: [String: String] = [:]) {
+            self.modules = modules
             self.rules = rules
             self.profile = profile
             self.shareLinks = shareLinks
@@ -62,11 +67,12 @@ struct ProxyConfiguration: Equatable {
 
     /// What `lastGood` would hold if this version were the last good one.
     var snapshot: LastGood {
-        LastGood(rules: rules, profile: profile, shareLinks: shareLinks, localSources: localSources, secretURLs: secretURLs)
+        LastGood(rules: rules, modules: modules, profile: profile, shareLinks: shareLinks, localSources: localSources, secretURLs: secretURLs)
     }
 
     /// Puts a snapshot back; policies, mode and the rest stay as they are.
     mutating func restore(_ snapshot: LastGood) {
+        modules = snapshot.modules
         rules = snapshot.rules
         profile = snapshot.profile
         shareLinks = snapshot.shareLinks
@@ -77,7 +83,16 @@ struct ProxyConfiguration: Equatable {
     /// Reads a stored provider configuration; missing values fall back to the defaults, and a
     /// secret is generated when none was stored yet (it becomes permanent on the first save).
     init(providerConfiguration: [String: Any]?, makeSecret: () -> String = ProxyConfiguration.generateSecret) {
-        let stored = providerConfiguration ?? [:]
+        var stored = providerConfiguration ?? [:]
+        // The standard provider keys always contain ready-to-run rules, including for older extensions.
+        if let base = stored["moduleBase"] as? [String: Any],
+           let data = base["sources"] as? Data,
+           let sources = try? JSONDecoder().decode([RouteModule].self, from: data) {
+            modules = sources
+            stored[CoreConfigurationKey.rules] = base[CoreConfigurationKey.rules]
+            stored[CoreConfigurationKey.profile] = base[CoreConfigurationKey.profile]
+            stored[CoreConfigurationKey.secretURLs] = base[CoreConfigurationKey.secretURLs]
+        }
         shareLinks = stored[CoreConfigurationKey.shareLinks] as? String ?? ""
         // The template only fills in a missing key; a stored empty string means the owner cleared the rules on purpose.
         rules = stored[CoreConfigurationKey.rules] as? String ?? CoreDefaults.rulesTemplate
@@ -93,7 +108,9 @@ struct ProxyConfiguration: Equatable {
         localSources = stored[CoreConfigurationKey.localSources] as? [String: String] ?? [:]
         pendingSelections = stored[CoreConfigurationKey.pendingSelections] as? [String: String] ?? [:]
         lastGood = (stored[CoreConfigurationKey.lastGoodRules] as? String).map {
-            LastGood(rules: $0, profile: RoutingProfileCoding.decode(stored[CoreConfigurationKey.lastGoodProfile] as? String),
+            LastGood(rules: $0, modules: (stored["lastGoodModules"] as? Data).flatMap {
+                        try? JSONDecoder().decode([RouteModule].self, from: $0)
+                     } ?? [], profile: RoutingProfileCoding.decode(stored[CoreConfigurationKey.lastGoodProfile] as? String),
                      shareLinks: stored[CoreConfigurationKey.lastGoodShareLinks] as? String ?? "",
                      localSources: stored[CoreConfigurationKey.lastGoodLocalSources] as? [String: String] ?? [:],
                      secretURLs: stored[CoreConfigurationKey.lastGoodSecretURLs] as? [String: String] ?? [:])
@@ -104,6 +121,14 @@ struct ProxyConfiguration: Equatable {
     }
 
     var providerConfiguration: [String: Any] {
+        if !modules.isEmpty {
+            var result = runtimeCopy.providerConfiguration
+            var base: [String: Any] = [CoreConfigurationKey.rules: rules, CoreConfigurationKey.secretURLs: secretURLs]
+            base["sources"] = try? JSONEncoder().encode(modules)
+            if let profile { base[CoreConfigurationKey.profile] = RoutingProfileCoding.encode(profile) }
+            result["moduleBase"] = base
+            return result
+        }
         var configuration: [String: Any] = [
             CoreConfigurationKey.shareLinks: shareLinks,
             CoreConfigurationKey.rules: rules,
@@ -114,10 +139,15 @@ struct ProxyConfiguration: Equatable {
         ]
         if let profile { configuration[CoreConfigurationKey.profile] = RoutingProfileCoding.encode(profile) }
         if outboundMode != .rule { configuration[CoreConfigurationKey.outboundMode] = outboundMode.rawValue }
-        if !secretURLs.isEmpty { configuration[CoreConfigurationKey.secretURLs] = secretURLs }
-        if !localSources.isEmpty { configuration[CoreConfigurationKey.localSources] = localSources }
+        var privateURLs = secretURLs
+        privateURLs[CoreConfigurationKey.httpModulePayload] = compiledHTTP
+        if !privateURLs.isEmpty { configuration[CoreConfigurationKey.secretURLs] = privateURLs }
+        var privateSources = localSources
+        privateSources.removeValue(forKey: CoreConfigurationKey.httpModulePayload)
+        if !privateSources.isEmpty { configuration[CoreConfigurationKey.localSources] = privateSources }
         if !pendingSelections.isEmpty { configuration[CoreConfigurationKey.pendingSelections] = pendingSelections }
         if let lastGood {
+            if !lastGood.modules.isEmpty { configuration["lastGoodModules"] = try? JSONEncoder().encode(lastGood.modules) }
             configuration[CoreConfigurationKey.lastGoodRules] = lastGood.rules
             if let profile = lastGood.profile { configuration[CoreConfigurationKey.lastGoodProfile] = RoutingProfileCoding.encode(profile) }
             configuration[CoreConfigurationKey.lastGoodShareLinks] = lastGood.shareLinks
@@ -133,14 +163,11 @@ struct ProxyConfiguration: Equatable {
 
     /// What the extension hands the core as one map by id: the subscription and rule-set URLs and the local sources' YAML (ids are
     /// unique across kinds). `nil` while there is none, so a message from a configuration without them keeps the core's.
-    var transportSecrets: [String: String] { localSources.merging(secretURLs) { _, url in url } }
-
-    /// Whether any node source exists besides share links: a subscription or a local YAML source.
-    var hasNodeSource: Bool {
-        hasShareLinks || !(profile?.subscriptions.isEmpty ?? true) || !(profile?.localSources.isEmpty ?? true)
+    var transportSecrets: [String: String] {
+        var payload = localSources.merging(secretURLs) { _, url in url }
+        payload[CoreConfigurationKey.httpModulePayload] = compiledHTTP
+        return payload
     }
-
-    var hasShareLinks: Bool { ShareLinks.summary(of: shareLinks).links > 0 }
 
     /// 32 random bytes as 64 hex characters.
     static func generateSecret() -> String {

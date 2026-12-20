@@ -8,7 +8,7 @@ import "time"
 // Lengthen internal housekeeping intervals so standby battery impact is negligible (macOS and Linux stay unchanged).
 func init() {
 	recheckPoll = 30 * time.Second
-	trafficSampleEvery = 60 * time.Second
+	mobileMaintenance = true // one minute boundary for accounting and periodic saves
 	trafficFlushEvery = 5 * time.Minute
 	diagnosticWindow = 5 * time.Minute
 	fakeStateInterval = 5 * time.Minute

@@ -5,10 +5,14 @@ enum LaunchOptions {
     static let fixture = value(after: "--fixture")
     /// `--page overview|nodes|apps|connections|rules`: opens that page first (design review); without it the window opens on the page last shown, else 概览.
     static let page = value(after: "--page")
-    /// `--select <name>`: selects the app or policy group with that name on the opened page, or on 连接 the newest flow to that host or from that app (design review).
+    /// `--select <name>`: selects the app or policy group with that name on the opened page, or on 连接 the newest flow to that host or from that app;
+    /// with `--show menubar`, opens that group's node page in the panel (design review).
     static let select = value(after: "--select")
-    /// `--show subscriptions|menubar|events|network-check|rules-generated|add-nodes|add-nodes-pasted|add-nodes-failed|add-nodes-tested|node-form-vless|node-form-hysteria2|node-form-vmess|node-form-tuic|node-form-anytls|node-form-edit|node-form-error|add-rule|add-app-path|path-from-process|add-rule-set|edit-rule-set|rule-sets|intranet|system-direct|local-network|settings|add-subscription|import-preview|import-preview-expanded|import-preview-blocked|imported`: opens the menu bar panel, 概览's full event list, the settings window (fixture only), the 节点 page's 订阅… sheet, the 规则 page's generated-config sheet, add-rule sheet, 内网域名 sheet or a 内置直连 sheet, the add-subscription sheet, the Clash import preview of a sample file, or starts from the sample after that import (design review).
+    /// `--show subscriptions|menubar|events|network-check|rules-generated|add-nodes|add-nodes-pasted|add-nodes-failed|add-nodes-tested|node-form-vless|node-form-hysteria2|node-form-vmess|node-form-tuic|node-form-anytls|node-form-edit|node-form-error|add-rule|add-app-path|path-from-process|add-rule-set|edit-rule-set|rule-sets|rule-sets-end|custom-rules|service-row|intranet|system-direct|local-network|settings|add-subscription|edit-subscription|import-preview|import-preview-expanded|import-preview-blocked|imported`: opens the menu bar panel, 概览's full event list, the settings window (fixture only), the 节点 page's 订阅… sheet, the 规则 page's generated-config sheet, add-rule sheet, 内网域名 sheet or a 内置直连 sheet, the add-subscription sheet, the Clash import preview of a sample file, or starts from the sample after that import (design review). `custom-rules` opens 规则 on 自定义规则; `rule-sets-end` (fixture only) on 规则集与内置, scrolled to the end of 内置规则集; `service-row` (on 概览, `--select <service>` or the first) presses that row of 常用分流 after two seconds.
     static let show = value(after: "--show")
+    /// `--route-test <text>` (fixture only, on 规则's 分流策略): types that text into the route tester and tries it after a second, e.g.
+    /// `not a host` for 域名或 IP 格式无效, or a host with `--stopped` (已停止) or `--core-down` (内核没有响应) (design review).
+    static let routeTest = value(after: "--route-test")
     static var isFixture: Bool { fixture != nil }
     /// `--settings-tab general|tailscale|advanced` (with `--show settings`): the tab the settings window opens on (design review).
     static let settingsTab = value(after: "--settings-tab")
@@ -61,6 +65,19 @@ enum LaunchOptions {
 
     /// `--tailscale-busy` (with `--fixture sample`): the Tailscale tab shows its working spinner, as while 登录 runs (design review).
     static let tailscaleBusy = ProcessInfo.processInfo.arguments.contains("--tailscale-busy")
+
+    /// `--menubar-groups <name>,<name>` (with `--show menubar`): the groups the panel lists, as if chosen in Settings (kept in memory only).
+    static let menuBarGroups = value(after: "--menubar-groups").map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+
+    /// `--menubar-search <text>` (with `--show menubar --select <group>`): the node page opens with this search typed.
+    static let menuBarSearch = value(after: "--menubar-search")
+
+    /// `--menubar-rates wide` (with `--show menubar`): the sample core moves 12.4 MB/s down and 980 KB/s up, for the widest rate tile.
+    static let menuBarRates = value(after: "--menubar-rates")
+
+    /// `--menubar-testing` (with `--show menubar --select <group>`): the node page starts 测速 and the sample core never answers it,
+    /// so the page stays in its testing state (design review).
+    static let menuBarTesting = ProcessInfo.processInfo.arguments.contains("--menubar-testing")
 
     /// `--problems one|several|vpn` (with `--fixture sample`): the menu bar panel shows synthetic problems; without it the sample has none (design review).
     static let problems = value(after: "--problems")

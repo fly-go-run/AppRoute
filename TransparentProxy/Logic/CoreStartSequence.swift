@@ -31,6 +31,12 @@ final class CoreStartSequence: @unchecked Sendable {
         var errorDescription: String? { "The core configuration is invalid." }
     }
 
+    struct SubscriptionUnavailable: Error {}
+
+    struct InvalidHTTPModule: LocalizedError {
+        var errorDescription: String? { HTTPModuleFailure.invalid }
+    }
+
     /// The core is up but an update that arrived during its start could not be applied (routing stays off).
     struct SwitchOnFailed: Error, LocalizedError {
         var errorDescription: String? { "The core started but its pending updates could not be applied." }
@@ -40,7 +46,9 @@ final class CoreStartSequence: @unchecked Sendable {
     static func message(for error: Error) -> String {
         switch error {
         case is TimedOut: timedOutMessage
+        case is InvalidHTTPModule: HTTPModuleFailure.invalid
         case is InvalidConfiguration: invalidConfigurationMessage
+        case is SubscriptionUnavailable: "订阅下载失败，暂无可用节点"
         default: failedMessage
         }
     }

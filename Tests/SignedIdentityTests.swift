@@ -357,7 +357,7 @@ final class SignedIdentityAppTests: XCTestCase {
         XCTAssertEqual(entry.choice, .direct)
         XCTAssertNil(entry.proxyTarget)
         XCTAssertFalse(entry.isStrict)
-        XCTAssertEqual(entry.listWord, "直连")
+        XCTAssertEqual(entry.listWord(), "直连")
         // Its old target going missing does not block it: it is 直连.
         let missing = AppList.sections(stats: [], policies: [stored], missingTargets: ["HK"], home: "/Users/me").all[0]
         XCTAssertFalse(missing.targetMissing)

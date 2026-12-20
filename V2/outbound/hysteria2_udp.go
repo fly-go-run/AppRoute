@@ -83,6 +83,10 @@ func (p *h2packets) shut() {
 }
 
 func (p *h2packets) ReadFrom(b []byte) (int, net.Addr, error) {
+	return p.ReadFromLazy(func() []byte { return b })
+}
+
+func (p *h2packets) ReadFromLazy(buffer func() []byte) (int, net.Addr, error) {
 	// One timer per association, reused by every call: the engine sets a deadline before each read, and a timer made
 	// per call is an allocation (264 bytes, 4 allocations) per datagram. Readers are serialised, which a packet
 	// connection's reads are anyway; Close wakes the one that waits.
@@ -111,11 +115,11 @@ func (p *h2packets) ReadFrom(b []byte) (int, net.Addr, error) {
 		}
 		select {
 		case d := <-p.rx:
-			return copy(b, d.data), p.parse(d.from), nil
+			return copy(buffer(), d.data), p.parse(d.from), nil
 		case <-p.done:
 			select { // a datagram that arrived before the close is still delivered
 			case d := <-p.rx:
-				return copy(b, d.data), p.parse(d.from), nil
+				return copy(buffer(), d.data), p.parse(d.from), nil
 			default:
 			}
 			return 0, nil, net.ErrClosed
