@@ -1,8 +1,10 @@
 # AppRoute
 
-简体中文 | [English](README.en.md) · [官网](https://approute.recodex.top) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
+简体中文 | [English](README.en.md) · [官网](https://approute.recodex.top/) · [使用文档](https://approute.recodex.top/docs/) · [性能实测](https://approute.recodex.top/docs/benchmarks/) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
 
 **按应用、域名或设备选择网络出口。** 让浏览器走代理、网银直连，也可以拦截指定应用。在 Mac 上选中一条连接，就能看到发起它的应用、命中的规则和最终节点。
+
+[平台分流对照](https://approute.recodex.top/docs/choose/) · [Rust 内核架构](https://approute.recodex.top/docs/architecture/) · [连接诊断](https://approute.recodex.top/docs/inspect/)
 
 ## 选择平台
 

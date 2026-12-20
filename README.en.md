@@ -1,8 +1,10 @@
 # AppRoute
 
-[简体中文](README.md) | English · [Website](https://approute.recodex.top) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
+[简体中文](README.md) | English · [Website](https://approute.recodex.top/en/) · [Documentation](https://approute.recodex.top/en/docs/) · [Benchmarks](https://approute.recodex.top/en/docs/benchmarks/) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
 
 **Route traffic by app, destination or device.** Send your browser through a proxy, keep banking direct and block another app. On Mac, select a connection to see which app opened it, which rule matched and where the traffic went.
+
+[Compare routing methods](https://approute.recodex.top/en/docs/choose/) · [Rust architecture](https://approute.recodex.top/en/docs/architecture/) · [Inspect a connection](https://approute.recodex.top/en/docs/inspect/)
 
 ## Choose your platform
 
