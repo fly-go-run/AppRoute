@@ -4,7 +4,7 @@ import Network
 /// Office intranet names (IN1, `docs/specs/IN1-intranet-and-split-dns.md`). The built-in habitual suffixes and the owner's own
 /// (`RoutingProfile.intranetDomains`) get the core's built-in 内网域名 rules (DIRECT for non-strict flows), the address the system
 /// resolved for an intranet DIRECT dial, and plaintext DNS forwarding to the resolver the app chose. Suffixes match on a label
-/// boundary. `core/engine/intranet.go` has the same lists and rules; a test reads that file.
+/// boundary. `rust-core/src/builtin.rs` has the same lists and rules; a test reads that file.
 enum IntranetDomains {
     /// Habitual internal suffixes public DNS does not answer. Only `internal` is reserved for private use (ICANN, 2024).
     static let builtin = ["corp", "home", "internal", "intranet", "lan", "localdomain"]
@@ -99,7 +99,7 @@ enum IntranetDomains {
 
     // MARK: rules
 
-    /// One rule per suffix, as the core writes them (`intranetRules` in core/engine/intranet.go): DIRECT for a non-strict flow.
+    /// One rule per suffix, as the core writes them (rust-core/src/builtin.rs): DIRECT for a non-strict flow.
     static func rules(user: [String]) -> [String] {
         effective(user: user).map { "AND,((DOMAIN-SUFFIX,\($0)),(IN-NAME,approute)),DIRECT" }
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The core's reading of a Clash file (`AppRouteCoreAnalyzeClash`, `core/engine/import_clash.go`). It holds secrets (node
+/// The core's reading of a Clash file. It holds secrets (node
 /// passwords in `localYAML`, provider and rule-set URLs with tokens): it lives only as long as the preview and goes into the
 /// configuration's secret stores, never into the profile, a log or a message shown to the owner.
 struct ClashAnalysis: Decodable, Equatable, Sendable {

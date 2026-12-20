@@ -29,18 +29,13 @@ final class TailscaleTests: XCTestCase {
         }
     }
 
-    func testBuiltinBlockMatchesTheCore() throws {
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("core/engine/tailscale.go")
-        let go = try String(contentsOf: source, encoding: .utf8)
-        XCTAssertTrue(go.contains("TailscaleHeader = \"\(TailscaleBuiltin.header)\""))
-        XCTAssertTrue(go.contains("TailscaleFooter = \"\(TailscaleBuiltin.footer)\""))
-        XCTAssertTrue(go.contains("TailscaleName = \"\(TailscaleStatus.outboundName)\""))
-        // The two rule lines, as the core writes them (the name is a constant there).
-        for rule in TailscaleBuiltin.rules {
-            let parts = rule.components(separatedBy: ",")
-            XCTAssertTrue(go.contains("\"\(parts[0]),\(parts[1]),\" + TailscaleName + \",\(parts[3])\""), rule)
-        }
+    func testBuiltinBlockRoutesBothFamiliesWithoutDNS() {
+        let target = TailscaleStatus.outboundName
+        XCTAssertEqual(target, "Tailscale")
+        XCTAssertEqual(TailscaleBuiltin.rules, [
+            "IP-CIDR,100.64.0.0/10,\(target),no-resolve",
+            "IP-CIDR6,fd7a:115c:a1e0::/48,\(target),no-resolve",
+        ])
     }
 
     func testComposedTextPutsTheTailscaleBlockFirst() {

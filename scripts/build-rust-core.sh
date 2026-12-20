@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The standalone Rust engine and the small optional Go keyword index have
-# separate Cargo output paths so building one cannot replace the other.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 router_out="${ROUTER_OUT_DIR:-$root/.build/router}"
@@ -58,7 +56,6 @@ case "${1:-host}" in
       fi
       python3 ../scripts/check-rust-stack.py --objdump "$objdump" "$binary"
     fi
-    # Keep the standalone and experimental router artifacts separate from Go.
     mkdir -p "$router_out"
     name="approute-rs-linux-$arch"
     if [[ "$1" == router ]]; then name="approuted-rs-linux-$arch"; fi
@@ -82,12 +79,7 @@ case "${1:-host}" in
     mv -f "$tmp" "$router_out/$name"
     mv -f "$tmp.sha256" "$router_out/$name.sha256"
     echo "$router_out/$name" ;;
-  keywords)
-    target="${2:-$(rustc -vV | awk '/^host:/ {print $2}')}"
-    export CARGO_TARGET_DIR="$PWD/target/keywords"
-    cargo rustc --locked --release --no-default-features --lib --target "$target" --crate-type staticlib
-    echo "$CARGO_TARGET_DIR/$target/release/libapproute_rust.a" ;;
-  *) echo "usage: $0 host|ios|android|linux|router|keywords [target]" >&2; exit 2 ;;
+  *) echo "usage: $0 host|ios|android|linux|router [target]" >&2; exit 2 ;;
 esac
 
 # Inspect the actual library before the host copies it into a package: its

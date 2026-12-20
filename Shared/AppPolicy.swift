@@ -129,8 +129,7 @@ enum OutboundMode: String, Codable, Sendable, CaseIterable {
     case rule, global, direct
 
     /// The rules text the extension composes with, from the stored rules: 规则 passes them unchanged (the stored text is
-    /// never rewritten); 全局 and 直连 replace them with one `MATCH` in a generated block, which the core recognises
-    /// (core/engine/config.go, ModeHeader / ModeFooter).
+    /// never rewritten); 全局 and 直连 replace them with one `MATCH` in a generated block, which the core recognises.
     func rules(stored: String) -> String {
         switch self {
         case .rule: return stored
@@ -159,7 +158,7 @@ enum RoutingRules {
 
     /// Appended to the target of a non-strict 代理 policy: the core then routes it through a hidden `fallback` group
     /// [<target>, 自动选择, DIRECT] ([自动选择, DIRECT] when the target is 自动选择), so a dead node falls back to another node, then direct, within one health-check interval. A strict policy's
-    /// target stays plain (no way out to DIRECT). The core (core/engine/config.go, FallbackSuffix) recognises the suffix;
+    /// target stays plain (no way out to DIRECT). The core recognises the suffix;
     /// keep both identical. The app hides groups with this suffix from its group lists.
     static let fallbackSuffix = " · 可回退"
 
@@ -194,7 +193,7 @@ enum RoutingRules {
         return "\(type),\(value),\(target)"
     }
 
-    /// Markers around the generated policy rules. The core (core/engine/config.go, PolicyHeader / PolicyFooter) treats
+    /// Markers around the generated policy rules. The core treats
     /// only the lines between them as policy rules (an unknown target there becomes REJECT); keep both pairs identical.
     static let policyHeader = "# 应用策略（由 AppRoute 生成）"
     static let policyFooter = "# 应用策略结束"

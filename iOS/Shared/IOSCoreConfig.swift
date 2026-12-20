@@ -51,8 +51,6 @@ enum IOSAppGroup {
 enum IOSProviderKey {
     static let strictDomains = "ios.strictDomains"
     static let strictCIDRs = "ios.strictCIDRs"
-    static let memLimitMiB = "ios.memLimitMiB"
-    static let gogc = "ios.gogc"
     static let keepAliveIdleSec = "ios.keepAliveIdleSec"
     static let filterAAAA = "ios.filterAAAA"
     static let fakeIP = "ios.fakeIP"
@@ -77,8 +75,6 @@ enum IOSTunnelDefaults {
 
 /// Shared tuning clamps used identically by SettingsTabView and PacketTunnelProvider.
 enum IOSMobileTuningBounds {
-    static let memLimitRange = 14...24
-    static let gogcRange = 25...60
     static let keepAliveRange = 300...600
 }
 
@@ -91,29 +87,21 @@ struct IOSAutomationSettings: Codable, Equatable, Sendable {
     var cellularAutoConnect: Bool = true
 }
 
-/// Mobile memory and radio-wakeup tuning passed into the embedded Go core.
+/// Mobile memory and radio-wakeup tuning passed into the packet tunnel.
 struct IOSMobileTuning: Codable, Equatable, Sendable {
-    var memLimitMiB: Int = 22
-    var gogc: Int = 45
     var keepAliveIdleSec: Int = 600
     var filterAAAA: Bool = true
     var fakeIP: Bool = true
 }
 
-/// Combined memory + Go runtime + TUN telemetry snapshot returned by PacketTunneliOS.
+/// Memory and TUN telemetry snapshot returned by PacketTunneliOS.
 struct IOSRuntimeSnapshot: Codable, Equatable, Sendable {
     var physFootprintBytes: UInt64
     var peakFootprintBytes: UInt64
     var residentBytes: UInt64
-    var goHeapAllocBytes: UInt64
-    var goHeapInuseBytes: UInt64
-    var goSysBytes: UInt64
-    var goNumGC: UInt32
-    var goGoroutines: Int
     var activeConns: Int64
     var uploadTotal: Int64
     var downloadTotal: Int64
-    var memoryLimitMiB: Int64
     var defaultIface: String?
     var packetsIn: UInt64
     var packetsOut: UInt64
@@ -142,10 +130,8 @@ enum IOSExtensionRequest: Codable, Sendable {
     case refreshSubscription(id: String)
     case previewRoute(host: String, port: Int, network: String)
     case diagnose(host: String, port: Int)
-    #if APPROUTE_RUST_CORE
     case subscriptionNode(String)
     case select(group: String, member: String)
-    #endif
     case freeMemory
 }
 

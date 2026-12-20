@@ -164,10 +164,10 @@ struct NodeEntry: Identifiable, Equatable, Sendable, CustomStringConvertible, Cu
     var debugDescription: String { description }
 }
 
-/// How the core names nodes (`fixNames` in `core/engine/config.go`), so the app shows the name the core uses, and which names
+/// How the core names nodes, so the app shows the name the core uses, and which names
 /// a node may be given.
 enum NodeNaming {
-    /// The rule-update group the core creates for the profile's rule sets (`ruleUpdateGroup` in `core/engine/rulesets.go`).
+    /// The rule-update group the core creates for the profile's rule sets.
     static let ruleUpdateGroup = "规则更新 · 内置"
 
     /// Names a node cannot take besides built-in targets: the profile's groups, the core's rule-update group and the hidden
@@ -809,7 +809,7 @@ private struct ParsedLink: Equatable, Sendable {
         return identity
     }
 
-    /// AnyTLS and SOCKS5 links, cut the way the core cuts them (`splitLink` in `V2/node/links_simple.go`): `#`, then `?`, then the
+    /// AnyTLS and SOCKS5 links, cut the way the core cuts them: `#`, then `?`, then the
     /// first `/`, the userinfo up to the last `@`. AnyTLS needs its userinfo (the password) and defaults to port 443; a SOCKS5
     /// proxy needs a port, and its credentials are optional. A query Go's `url.ParseQuery` rejects makes the link unreadable.
     private static func plainProxyForm(scheme: String, body: String) -> Reading {
@@ -880,7 +880,7 @@ private struct ParsedLink: Equatable, Sendable {
                                 identity: identity(scheme: scheme, beforeQuery: beforeQuery, items: items.filter { $0.0 != "remarks" })))
     }
 
-    /// What the core accepts as an AnyTLS `hpkp` (`parsePin` in `V2/outbound/pin.go`): a SHA-256 as 64 hex digits, colons allowed;
+    /// What the core accepts as an AnyTLS `hpkp`: a SHA-256 as 64 hex digits, colons allowed;
     /// the browser names of the TLS fingerprint option are refused.
     static func isCertificatePin(_ text: String) -> Bool {
         let digits = text.replacingOccurrences(of: ":", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1092,7 +1092,7 @@ private struct Query {
 }
 
 /// What the core does with a VLESS link before it builds a node. Ported from `normalizeShadowrocketLink` and
-/// `vlessTransportReason` in `core/engine/sharelink_shadowrocket.go`: keep the order of the checks, the reasons and their
+/// the core transport validation: keep the order of the checks, the reasons and their
 /// texts identical, so that a link the core refuses is shown as unsupported with the core's reason and is not counted as a node
 /// (not for 至少保留一个节点, name pinning or de-duplication). The core's negative cases are in `NodeListTests`.
 private enum VLESSRule {

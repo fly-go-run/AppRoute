@@ -1,11 +1,10 @@
 import XCTest
 
-/// The controller's answers recorded in `core/engine/testdata/rest` (the Go test `TestRESTAnswersMatchTheRecordedMihomoController…`
-/// compares the engine's own controller with them field by field), decoded by the models the app uses.
+/// Verify the app can still read recorded controller responses.
 final class ControllerFixtureTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try Data(contentsOf: root.appendingPathComponent("core/engine/testdata/rest/\(name)"))
+        return try Data(contentsOf: root.appendingPathComponent("rust-core/tests/fixtures/rest/\(name)"))
     }
 
     private func proxies(lowercasingTypes: Bool) throws -> ProxiesResponse {

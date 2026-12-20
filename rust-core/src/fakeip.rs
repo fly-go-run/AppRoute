@@ -1,4 +1,4 @@
-// The address layout and wrap order are shared with V2/fakeip.
+// Preserve the address layout and wrap order of existing AFIP journals.
 use ipnet::Ipv4Net;
 use std::{
     collections::HashMap,

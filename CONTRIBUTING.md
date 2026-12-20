@@ -4,7 +4,7 @@
 
 ## 开发环境准备
 
-1. 安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 rustup（内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链）。Go 只在构建或测试旧版 Go 内核（`core/`、`V2/`）时需要：
+1. 安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 rustup（内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链）。Go 只在运行独立的 Tailscale 测试对端时需要：
    ```sh
    brew install xcodegen rustup
    brew install go   # 可选
@@ -21,19 +21,15 @@
 
 ## 核心约束
 
-### 1. 许可证合规闸门（强制）
+### 1. 许可证检查
 
-AppRoute 的发布产物中**严禁链接或复制 GPL / LGPL / AGPL 代码**（包括 `github.com/metacubex/*`、`github.com/sagernet/*`、`github.com/Dreamacro/*`）。允许使用 MIT、BSD-2/3、Apache-2.0、ISC、MPL-2.0、CC0-1.0、Unlicense 许可的依赖。
+AppRoute 原创代码采用 [MIT](LICENSE)。新增依赖或第三方代码时，请在 [THIRD_PARTY.md](THIRD_PARTY.md) 中记录来源、版本、许可证及使用范围，保留上游声明。发布构建只引入经核对的宽松许可依赖。
 
-- 任何涉及 `core/go.mod`、`V2/go.mod` 或新增第三方代码片段的 PR，必须：
-  1. 在 [THIRD_PARTY.md](THIRD_PARTY.md) 中如实登记出处、版本、许可证与使用范围；
-  2. 在改编文件顶部保留 `// Adapted from <project> <path> (<license>)` 注释；
-  3. 运行 `scripts/license-gate.sh` 并确保通过。
-- `scripts/license-gate.sh` 只检查 Go。修改 `rust-core/Cargo.lock` 后运行 `python3 scripts/rust-dependencies.py`，更新并核对 [Cargo 清单](rust-core/DEPENDENCIES.md)。
+修改 Cargo 依赖或 SDK 补丁后，运行 `python3 scripts/rust-dependencies.py`，核对[内核](rust-core/DEPENDENCIES.md)和 [Tailscale](rust-tailnet/DEPENDENCIES.md) 两份清单。脚本检查构建和运行依赖声明的许可，复制的代码和数据仍需人工核对。
 
 ### 2. 网络不变量
 
-修改 `TransparentProxy/`、`rust-core/`、`core/` 或 `V2/` 路由与 DNS 逻辑时，请务必保证：
+修改 `TransparentProxy/`、`rust-core/` 或 `rust-tailnet/` 路由与 DNS 逻辑时，请务必保证：
 - 严格模式应用绝不因节点失败、内核重启或网络切换而回退直连；
 - 日志、错误信息与控制器响应中绝不输出密码、密钥或完整订阅 URL。
 
@@ -55,10 +51,10 @@ scripts/check-platform-cfg.sh
 scripts/test-rust-core.sh --native
 scripts/test-rust-macos.sh
 
-# 2. 旧版 Go 内核与许可证闸门（修改 core/ 或 V2/ 时）
-(cd V2 && go vet ./... && go test ./...)
-(cd core && go vet ./... && go test ./...)
-scripts/license-gate.sh
+# 2. Tailscale 和许可证检查
+rust-tailnet/cargo.sh test --release --lib
+python3 scripts/rust-dependencies.py --check
+python3 -B scripts/test_credits.py
 
 # 3. macOS 无签名构建与 Swift 单元测试
 APPROUTE_UNSIGNED=1 scripts/build.sh

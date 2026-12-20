@@ -26,41 +26,15 @@ class CreditsTests(unittest.TestCase):
         with open(os.path.join(here, "..", "THIRD_PARTY.md"), encoding="utf-8") as f:
             items = gen.entries(f.read())
         by_name = {re.sub(r"\s*\([^)]*\)\s*$", "", i["name"]): i for i in items}
-        # MPL-2.0 needs the notice and the source address with the build.
-        for name in ["XTLS/Xray-core"]:
-            self.assertEqual(by_name[name]["license"], "MPL-2.0", name)
+        for name, license in [("tailscale-rs", "BSD-3-Clause"), ("geiserx_ts_tka", "BSD-3-Clause"),
+                              ("smoltcp", "0BSD"), ("kameo", "MIT OR Apache-2.0")]:
+            self.assertEqual(by_name[name]["license"], license, name)
             self.assertTrue(by_name[name]["url"], name)
-        for name, license in [("apernet/hysteria", "MIT"), ("apernet/quic-go", "MIT"), ("tailscale.com", "BSD-3-Clause"),
-                              ("refraction-networking/utls", "BSD-3-Clause"),
-                              ("gopkg.in/yaml.v3", "MIT and Apache-2.0"), ("dlclark/regexp2", "MIT"),
-                              ("Go standard library and runtime", "BSD-3-Clause")]:
-            self.assertEqual(by_name.get(name, {}).get("license"), license, name)
         page = gen.render(items)
-        for shown in ["Xray-core", "Hysteria", "tsnet", "uTLS"]:
-            self.assertIn(shown.lower(), page.lower(), shown)
-        # A dependency group lists its members in the panel, not only its own heading.
-        group = next(i for i in items if i["name"].startswith("Xray-core's other dependencies"))
-        self.assertIn("google.golang.org/grpc", group["includes"])
-        self.assertIn("google.golang.org/grpc", page)
-
-    def test_every_direct_dependency_of_the_go_modules_is_in_third_party_md(self):
-        with open(os.path.join(here, "..", "THIRD_PARTY.md"), encoding="utf-8") as f:
-            doc = f.read().lower()
-        for module in ["core", "V2"]:
-            with open(os.path.join(here, "..", module, "go.mod"), encoding="utf-8") as f:
-                text = f.read()
-            mod_match = re.search(r"^module\s+(\S+)", text, re.M)
-            own_root = mod_match.group(1).rsplit("/", 1)[0] + "/" if mod_match else ""
-            for block in re.findall(r"require \((.*?)\)", text, re.S):
-                for line in block.strip().splitlines():
-                    if "// indirect" in line:
-                        continue
-                    path = line.split()[0]
-                    if own_root and path.startswith(own_root):
-                        continue  # our own module
-                    parts = path.split("/")
-                    key = "/".join(parts[1:3]) if parts[0] == "github.com" else path
-                    self.assertIn(key.lower(), doc, f"{module}/go.mod requires {path}, which THIRD_PARTY.md does not mention")
+        for shown in ["QuickJS-NG", "Hyper", "tailscale-rs"]:
+            self.assertIn(shown, page)
+        for obsolete in ["Xray-core", "MPL-2.0", "tsnet", "dyn-eq"]:
+            self.assertNotIn(obsolete, page)
 
     def test_a_heading_without_a_licence_is_not_an_entry_and_ends_the_previous_one(self):
         items = gen.entries("## A — MIT\n- Project: https://a.example/a\n### Ours\n- Project: https://b.example/b\n"

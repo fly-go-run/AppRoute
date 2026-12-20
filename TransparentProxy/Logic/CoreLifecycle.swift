@@ -1,7 +1,7 @@
 import Foundation
 
 /// The embedded core's start and stop as the lifecycle needs them, always by generation (`EmbeddedCore` in the
-/// extension, a fake with the same rules in tests; the rules live in `core/engine/lifecycle.go`).
+/// extension, a fake with the same rules in tests).
 struct CoreControl: Sendable {
     /// A fresh token; supersedes every earlier one. Called before a start is queued.
     var reserve: @Sendable () -> UInt64

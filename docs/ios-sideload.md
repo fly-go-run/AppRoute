@@ -16,7 +16,7 @@ AppRoute iOS 从 0.1.2 开始默认将 Rust 内核静态链接到 `PacketTunneli
 ## 环境要求
 
 - macOS + Xcode（含 iOS 18+ SDK）
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 Rust 工具链。首次构建执行 `rustup target add aarch64-apple-ios` 和 `rustup target add --toolchain 1.96.1 aarch64-apple-ios`（内置 Tailscale 的 Rust 模块使用 1.96.1）。只有 Go 内核构建需要 Go 1.27.2 或兼容的更新版。
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 Rust 工具链。首次构建执行 `rustup target add aarch64-apple-ios` 和 `rustup target add --toolchain 1.96.1 aarch64-apple-ios`（内置 Tailscale 的 Rust 模块使用 1.96.1）。
 - **Apple 开发者账号**（付费 Apple Developer Program 成员资格；iOS `PacketTunnel` Network Extension 权限不支持免费个人账号长期签名）
 
 ---
@@ -56,9 +56,6 @@ APPROUTE_UNSIGNED=1 scripts/build-ios.sh
 
 # Release 签名编译
 CONFIGURATION=Release scripts/build-ios.sh
-
-# 可选，使用原 Go 内核和同一应用标识
-CONFIGURATION=Release scripts/build-ios.sh APPROUTE_IOS_CORE=
 ```
 
 ---

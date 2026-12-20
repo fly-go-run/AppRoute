@@ -22,7 +22,7 @@ scripts/build-rust-core.sh router arm64
 stage="$(mktemp -d "$ROUTER_OUT_DIR/rr1-tests.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/tests"
-cp "$ROUTER_OUT_DIR"/approuted-rs-linux-arm64{,.sha256} core/cmd/approuted/testdata/rr1.yaml "$stage/"
+cp "$ROUTER_OUT_DIR"/approuted-rs-linux-arm64{,.sha256} rust-core/tests/fixtures/rr1.yaml "$stage/"
 cp "$ROUTER_OUT_DIR"/approute-rs-linux-arm64{,.sha256} rust-core/examples/local.json "$stage/"
 (
   cd rust-core

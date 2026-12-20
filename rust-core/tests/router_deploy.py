@@ -2,7 +2,7 @@
 
 Every daemon and script runs inside a fresh network namespace. We substitute
 paths in copies of the actual deployment scripts, simulate procd and WAN HTTP
-status, and use real curl, nft, dnsmasq, nslookup and both gateway binaries.
+status, and use real curl, nft, dnsmasq, nslookup and two copies of the Rust gateway.
 """
 import contextlib
 import json
@@ -80,7 +80,7 @@ esac
 """
 
 
-def install(root, scripts, rust, go):
+def install(root, scripts, rust):
     def shell(name, body):
         f = root / name
         f.write_text("#!/bin/sh\n" + body)
@@ -102,7 +102,7 @@ def install(root, scripts, rust, go):
     shell("logger", "exit 0\n")
     shell("dns-init", DNSMASQ)
     shell("ap-init", INIT)
-    shutil.copy2(go, root / "approuted")
+    shutil.copy2(rust, root / "approuted")
     shutil.copy2(rust, root / "approuted-rs")
     (root / "gateway.yaml").write_text(CONFIG.replace("HOME", str(root / "state")))
 
@@ -226,7 +226,7 @@ def exercise(root, ns):
         (root / "fail-once").touch()
         assert "ROLLBACK_COMPLETE" in run("./switch_core.sh", "rust", ok=False)
         assert not live.is_symlink() and ready.exists()
-        assert (root / "approuted-go").read_bytes() == live.read_bytes()
+        assert (root / "approuted-backup").read_bytes() == live.read_bytes()
         assert "CORE_HEALTHY_OK rust" in run("./switch_core.sh", "rust")
         assert live.resolve() == root / "approuted-rs"
         for path in ["/", "/ui", "/ui/index.html", "/approute/", "/approute/ui/", "/approute/ui/index.html"]:
@@ -240,8 +240,8 @@ def exercise(root, ns):
         eventually(lambda: not api("/router/config")["filterAAAA"])
         assert api("/router/config")["dnsMode"] == "real-ip" and ready.exists()
         config.write_text(cfg)
-        assert "CORE_HEALTHY_OK go" in run("./switch_core.sh", "go")
-        assert live.resolve() == root / "approuted-go"
+        assert "CORE_HEALTHY_OK backup" in run("./switch_core.sh", "backup")
+        assert live.resolve() == root / "approuted-backup"
         assert "CORE_HEALTHY_OK rust" in run("./switch_core.sh", "rust")
         wrapper = (root / "wrapper.pid").read_text().strip()
         pids = []
@@ -256,14 +256,14 @@ def exercise(root, ns):
         eventually(lambda: not ready.exists() and not (root / "dnsmasq.d/99-approuted.conf").exists())
         run("nft", "list", "table", "inet", "approuted", ok=False)
         assert "0x50005734" not in run("ip", "rule", "show")
-        print("RR1e: Go/Rust cutover, rollback, HUP, supervisor activation and crash cleanup passed")
+        print("RR1e: Rust upgrade, rollback, HUP, supervisor activation and crash cleanup passed")
     finally:
         run("./ap-init", "stop")
 
 
 def main():
-    if not __debug__ or len(sys.argv) != 4:
-        raise SystemExit("router_deploy.py DEPLOY_R66S RUST_BIN GO_BIN (enable assertions)")
+    if not __debug__ or len(sys.argv) != 3:
+        raise SystemExit("router_deploy.py DEPLOY_R66S RUST_BIN (enable assertions)")
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         root = Path(tmp)
         install(root, *map(Path, sys.argv[1:]))

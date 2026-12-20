@@ -230,7 +230,7 @@ impl Gateway {
     }
 }
 
-const UI: &str = include_str!("../../../core/router/ui/index.html");
+const UI: &str = include_str!("ui/index.html");
 
 impl crate::gateway::Controller for Gateway {
     fn base(&self) -> &str {

@@ -62,24 +62,12 @@ final class RuleSetRowsTests: XCTestCase {
         XCTAssertEqual(RuleSetRow.age(of: now.addingTimeInterval(60), now: now), "刚刚", "a clock a little behind never shows a negative age")
     }
 
-    func testBuiltinDirectMatchesTheCore() throws {
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("core/engine/config.go")
-        let go = try String(contentsOf: source, encoding: .utf8)
-        func block(_ start: String) -> [String] {
-            let lines = go.components(separatedBy: "\n")
-            guard let begin = lines.firstIndex(where: { $0.hasPrefix(start) }),
-                  let end = lines[begin...].firstIndex(of: "}") else { return [] }
-            return lines[(begin + 1)..<end].compactMap { line in
-                let parts = line.components(separatedBy: "\"")
-                return parts.count >= 3 ? parts[1] : nil
-            }
-        }
-        XCTAssertEqual(block("var captiveHosts"), BuiltinDirect.captiveHosts)
-        XCTAssertEqual(block("var systemRules"), BuiltinDirect.systemRules)
-        XCTAssertTrue(go.contains("\"\(BuiltinDirect.captiveHeader)\""))
-        XCTAssertTrue(go.contains("\"\(BuiltinDirect.systemFooter)\""))
+    func testDisplayIncludesAllAppleDirectRules() {
+        // swift_display_copies_match in builtin.rs checks the ordered lists.
         XCTAssertEqual(BuiltinDirect.count, 17)
+        let text = BuiltinDirect.composed(policies: [], rules: "")
+        for host in BuiltinDirect.captiveHosts { XCTAssertTrue(text.contains(host)) }
+        for rule in BuiltinDirect.systemRules { XCTAssertTrue(text.contains(rule)) }
     }
 
     func testComposedTextPutsTheBuiltinBlocksAfterThePolicyBlock() {

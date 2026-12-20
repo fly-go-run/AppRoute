@@ -4,7 +4,7 @@ import Foundation
 /// configuration, the core builds an outbound for each outside the running configuration, measures it with the 节点 page's URL
 /// test and closes it. The links are credentials: they travel in `ProviderMessage.testNodes` and are never logged.
 
-/// What one request may hold (the core refuses more; keep both identical, `NodeTestMaxLinks` in `core/engine/nodetest.go`).
+/// What one request may hold.
 enum NodeTestLimits {
     static let maxLinks = 64
     static let maxLinkBytes = 16 << 10

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the standalone proxy, its C ABI and the opt-in V2 bridge.
+# Exercise the Rust proxy and its C ABI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_TARGET_DIR="$PWD/rust-core/target"
@@ -12,7 +12,7 @@ if [[ $(uname -s) == Linux ]]; then features=(--no-default-features --features p
   cargo fmt --check
   cargo clippy --release --locked --all-targets ${features[@]+"${features[@]}"} -- -D warnings
   cargo test --release --locked ${features[@]+"${features[@]}"}
-  python3 ../scripts/rust-dependencies.py --check
+  python3 ../scripts/rust-dependencies.py --check --core-only
   python3 -B bench/duel/test_report.py
   cargo build --release --locked ${features[@]+"${features[@]}"}
   frameworks=()
@@ -30,24 +30,11 @@ if [[ $(uname -s) == Linux ]]; then features=(--no-default-features --features p
     # Compile the actual app codec without linking the Network Extension.
     sed -n '/^enum FlowCloseKind:/,/^}/p' ../TransparentProxy/Logic/FlowCloseCode.swift > target/release/FlowCloseKind.swift
     swiftc -module-cache-path target/mac-check/module-cache -import-objc-header include/approute_rust.h target/release/FlowCloseKind.swift \
-      -DAPPROUTE_RUST_CORE apple/CoreABI.swift ../TransparentProxy/Logic/UDPWire.swift tests/udp.swift target/release/libapproute_rust.a \
+      apple/CoreABI.swift ../TransparentProxy/Logic/UDPWire.swift tests/udp.swift target/release/libapproute_rust.a \
       "${frameworks[@]}" -o target/release/udp-swift-test
     target/release/udp-swift-test
     swiftc -module-cache-path target/mac-check/module-cache -parse-as-library -import-objc-header include/approute_rust.h tests/backup.swift \
         target/release/libapproute_rust.a "${frameworks[@]}" -o target/release/backup-swift-test
     target/release/backup-swift-test
   fi
-)
-if [[ "${1:-}" == --native ]]; then exit 0; fi
-lib=$(scripts/build-rust-core.sh keywords)
-(
-  cd V2
-  go test ./rule -bench '^BenchmarkDomainKeywords$' -benchmem -benchtime=300ms
-  go test -tags approute_rust -ldflags "-extldflags='$lib'" ./rule \
-    -bench '^BenchmarkDomainKeywords$' -benchmem -benchtime=300ms
-)
-(
-  cd core
-  go test -tags approute_no_tailscale,approute_rust -ldflags "-extldflags='$lib'" \
-    ./engine -run '^Test(ParseProfileMixedPortValidation|MixedProxySOCKS5HTTPAndHotReload)$'
 )

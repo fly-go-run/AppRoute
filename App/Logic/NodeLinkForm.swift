@@ -65,7 +65,7 @@ enum NodeLinkForm {
         var label: String { self == .auto ? "自动" : rawValue }
     }
 
-    /// `knownFingerprints` of `V2/node/build.go`; `none` is not offered (Reality refuses it).
+    /// Supported client fingerprints; `none` is not offered (Reality refuses it).
     static let fingerprints = ["chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random"]
 
     /// The ciphers `buildShadowsocks` serves.

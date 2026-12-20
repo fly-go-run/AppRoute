@@ -277,7 +277,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("approute-blocked-{}", std::process::id()));
         fs::create_dir_all(&base).unwrap();
         let yaml = base.join("approuted.yaml");
-        let fixture = include_str!("../../../core/cmd/approuted/testdata/rr1.yaml");
+        let fixture = include_str!("../../tests/fixtures/rr1.yaml");
         fs::write(&yaml, format!("{fixture}\nhome_dir: {}\n", base.display())).unwrap();
         let mut cfg = Config::read(&yaml, None).unwrap();
         let (broken, main) = (sub("broken", 3600), sub("main", 3600));
@@ -368,7 +368,7 @@ mod tests {
         fs::create_dir_all(&base).unwrap();
         let yaml = base.join("approuted.yaml");
         let port = 20000 + std::process::id() % 20000;
-        let fixture = include_str!("../../../core/cmd/approuted/testdata/rr1.yaml")
+        let fixture = include_str!("../../tests/fixtures/rr1.yaml")
             .replace("127.0.0.1:11053", &format!("127.0.0.1:{port}"));
         let main = sub("main", 3600);
         let text = format!(

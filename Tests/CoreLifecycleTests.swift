@@ -17,7 +17,7 @@ private func settings(policies: [AppPolicy] = [], profile: String? = nil) -> Cor
     return try! CoreStartSettings(providerConfiguration: config)
 }
 
-/// Mirrors the ownership rules of `core/engine/lifecycle.go` (the Go tests prove them on the real core): one core
+/// Simulates the embedded core's ownership rules: one core
 /// at a time behind a mutex, a start only proceeds while its generation is the latest, a stop only stops the core
 /// its generation started. Each start can be held at a gate so a test decides when it "finishes downloading".
 private final class FakeCore: @unchecked Sendable {

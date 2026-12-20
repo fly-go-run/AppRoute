@@ -3,8 +3,7 @@
 // the Host of an HTTP/1 request (RFC 9112 3.2, 7.2). Apps that resolve names
 // themselves (HTTPDNS) reach the core with an address only; without the name
 // no domain rule applies and the flow falls through to the IP rules and MATCH.
-// Ported from the Go dispatcher (V2/dispatch/sniff.go). TLS is never
-// terminated: every byte read here is replayed to the exit unchanged.
+// TLS is never terminated: every byte read here is replayed to the exit unchanged.
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
@@ -40,8 +39,7 @@ pub(crate) fn port(port: u16) -> bool {
 }
 
 // The local network and the tailnet keep their address, so the built-in local
-// network rules still match them and a strict flow stays exempt there (Go:
-// LocalNetworkRanges and the Tailscale ranges in core/engine/v2dispatch.go).
+// network rules still match them and a strict flow stays exempt there.
 pub(crate) fn skips_address(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v) => {

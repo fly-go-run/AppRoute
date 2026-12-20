@@ -1,4 +1,4 @@
-// See V2/ruleset/mrs.go. Reuse the ordinary domain and CIDR validators
+// Reuse the ordinary domain and CIDR validators
 // after unpacking the trie or ranges, including when restoring disk cache.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{io::Read, net::Ipv6Addr};

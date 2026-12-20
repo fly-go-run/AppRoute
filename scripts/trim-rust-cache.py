@@ -73,7 +73,7 @@ def main():
     for p in paths:
         if p == PRIVATE_GO:
             # Let Go manage only this project's temporary benchmark cache.
-            subprocess.run(["go", "clean", "-cache"], check=True, cwd=ROOT / "core",
+            subprocess.run(["go", "clean", "-cache"], check=True, cwd=ROOT / "rust-core",
                            env={**os.environ, "GOCACHE": str(PRIVATE_GO)})
         elif p.is_dir():
             shutil.rmtree(p)

@@ -552,9 +552,6 @@ final class IOSProxyManager {
         guard !stateLoadPendingUnlock, state.modules == original else { return "模块已变化，请重新打开" }
         let check = projected(next)
         if let message = check.problem { return message }
-        #if !APPROUTE_RUST_CORE
-        if !check.http.isEmpty { return "HTTP 操作、脚本和面板需要 Rust 内核" }
-        #endif
         if check.http.contains(where: { !$0.rules.isEmpty }), state.profile?.mixedPort == nil {
             return "请先在断开连接时开启本机混合代理端口"
         }
@@ -586,8 +583,6 @@ final class IOSProxyManager {
             CoreConfigurationKey.fakeIPRange: CoreDefaults.fakeIPRange,
             IOSProviderKey.strictDomains: state.strictDestinations.domains,
             IOSProviderKey.strictCIDRs: state.strictDestinations.cidrs,
-            IOSProviderKey.memLimitMiB: state.tuning.memLimitMiB,
-            IOSProviderKey.gogc: state.tuning.gogc,
             IOSProviderKey.keepAliveIdleSec: state.tuning.keepAliveIdleSec,
             IOSProviderKey.filterAAAA: state.tuning.filterAAAA,
             IOSProviderKey.fakeIP: state.tuning.fakeIP,
@@ -676,20 +671,11 @@ final class IOSProxyManager {
         #if APPROUTE_REVIEW_DEMO
         if IOSDemo.select(self, group: group, node: node) { return }
         #endif
-        #if APPROUTE_RUST_CORE
         // Serialize selection with policy replacement in the extension.
         guard let reply = await sendExtensionRequest(.select(group: group, member: node)), reply.ok else {
             selectError = "刷新节点列表后重试"
             return
         }
-        #else
-        do {
-            try await controllerClient.select(group: group, node: node)
-        } catch {
-            selectError = error.localizedDescription
-            return
-        }
-        #endif
         lastError = nil
         await refreshProxies()
     }
@@ -940,11 +926,7 @@ final class IOSProxyManager {
     // A link or subscription edit is successful only after the local save.
     // Never push an unsaved edit to the tunnel or iCloud.
     func cachedNode(_ name: String) async -> String? {
-        #if APPROUTE_RUST_CORE
         return await sendExtensionRequest(.subscriptionNode(name))?.jsonPayload
-        #else
-        return nil
-        #endif
     }
 
     func saveSourceNode(_ document: IOSNodeDocument) -> String? {
@@ -1357,9 +1339,7 @@ final class IOSProxyManager {
         } catch CocoaError.fileReadNoSuchFile {
             // A fresh installation has no legacy links. Do not promote newly
             // imported links into pre-upgrade exceptions on a later launch.
-            #if APPROUTE_RUST_CORE
             UserDefaults.standard.set(true, forKey: Self.migrationKey)
-            #endif
             stateLoadPendingUnlock = false
             return
         } catch {
@@ -1371,7 +1351,6 @@ final class IOSProxyManager {
         }
         do {
             let loaded = try JSONDecoder().decode(PersistedState.self, from: data)
-            #if APPROUTE_RUST_CORE
             // Preserve the exact pre-upgrade file before any profile migrations.
             // The extension can also use this snapshot to match legacy cache IDs to URLs.
             if !UserDefaults.standard.bool(forKey: Self.migrationKey) {
@@ -1390,7 +1369,6 @@ final class IOSProxyManager {
                 appendAppLog("migration 0.1.2 sourcesUnchanged=\(preserved)")
                 UserDefaults.standard.set(true, forKey: Self.migrationKey)
             }
-            #endif
             state = loaded
             stateLoadPendingUnlock = false
         } catch {
@@ -1748,7 +1726,7 @@ final class IOSProxyManager {
         }
     }
 
-    /// Strict ASCII DNS-label sanitizer matching `core/engine/tailscale.go` (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`).
+    /// Strict ASCII DNS-label sanitizer (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`).
     static func sanitizeHostname(_ raw: String) -> String {
         var out = ""
         out.reserveCapacity(min(raw.count, 63))

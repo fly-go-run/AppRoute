@@ -1,9 +1,9 @@
 import Foundation
 
 /// A pattern for an executable path (AP3, docs/specs/AP3-path-pattern-policies.md). `*` stands for any run of characters
-/// including `/`, `?` for one, case-insensitive. The core's `PROCESS-PATH-WILDCARD` (V2/rule/leaf.go, `wildcard`) reads the same
+/// including `/`, `?` for one, case-insensitive. The core's `PROCESS-PATH-WILDCARD` (rust-core/src/rules.rs) reads the same
 /// text the same way, so the extension's lookup and the generated rule always pick the same flows; both sides pin the same
-/// cases in their tests (`PathPatternTests`, `TestPathPatternAP3` in V2/rule).
+/// cases in their tests (`PathPatternTests`, rust-core/src/rules.rs).
 enum PathPattern {
     /// Why a typed pattern cannot be stored; the sheet shows the sentence under the field.
     enum Problem: Error, Equatable, Sendable {
@@ -91,7 +91,7 @@ enum PathPattern {
     /// The lookup per flow: the caller lowers the pattern once and the path once for all patterns. Bytewise like the core, whose `?`
     /// is one byte.
     static func matches(loweredPattern pattern: String, loweredPath path: String) -> Bool {
-        // The same steps as V2/rule/leaf.go `wildcard` (our own code on both sides): backtracking only to the last `*`.
+        // The same steps as the Rust wildcard matcher (our own code on both sides): backtracking only to the last `*`.
         let pattern = Array(pattern.utf8), s = Array(path.utf8)
         if pattern.isEmpty { return s.isEmpty }
         let star = UInt8(ascii: "*"), question = UInt8(ascii: "?")

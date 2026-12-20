@@ -13,7 +13,7 @@
 | macOS 15+ · Apple Silicon | Route by app identity or executable path and inspect decisions | [Notarized DMG 0.1.2](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-0.1.2-arm64.dmg) or Homebrew |
 | iOS 18+ | Route by domain or IP and connect on demand | [Build, sign and install](docs/ios-sideload.md) |
 | Android 10+ · ARM64 | Route by app with VpnService, no root required | [APK 0.3.7](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [Install guide](Android/README.md) |
-| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) <br> Go [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-amd64) |
+| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) |
 
 [Release notes and SHA-256 files](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) · [Router setup](deploy/linux/README.md)
 
@@ -73,7 +73,7 @@ You can also download the DMG from [Releases](https://github.com/fly-go-run/AppR
 
 ## Building from Source
 
-Requires Xcode (macOS 15+ SDK), [XcodeGen](https://github.com/yonaskolb/XcodeGen) and Rust installed with rustup (`brew install xcodegen rustup`). The Rust Tailscale module uses a pinned 1.96.1 toolchain, see [rust-tailnet/README.md](rust-tailnet/README.md). Go (`brew install go`) is needed only for the Go core or the Tailscale end-to-end tests.
+Requires Xcode (macOS 15+ SDK), [XcodeGen](https://github.com/yonaskolb/XcodeGen) and Rust installed with rustup (`brew install xcodegen rustup`). The Rust Tailscale module uses a pinned 1.96.1 toolchain, see [rust-tailnet/README.md](rust-tailnet/README.md). Go (`brew install go`) is needed only for the isolated Tailscale test peer.
 
 ```sh
 # Unsigned build and sample UI preview (no Apple Developer account required)
@@ -98,12 +98,11 @@ Other build targets:
 ```sh
 scripts/build-core.sh                     # Build the Rust core and Tailscale archive for the macOS extension
 scripts/test-rust-macos.sh                # Local test network, no system proxy changes
-scripts/build.sh APPROUTE_MACOS_CORE=APPROUTE_GO_CORE  # Build with Go/V2
 scripts/release-dmg.sh                    # Developer ID sign, notarize, and package DMG
 APPROUTE_UNSIGNED=1 scripts/build-ios.sh  # Build iOS companion app
 scripts/build-android.sh                  # Build the Android app, see Android/README.md
 scripts/build-rust-core.sh router arm64   # Cross-compile the Rust router daemon
-scripts/build-router.sh                   # Cross-compile the Go/V2 Linux / OpenWrt router binaries
+scripts/build-router.sh                   # Cross-compile the Rust Linux / OpenWrt router binaries
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for test and license-gate commands; the Homebrew Cask lives in [packaging/homebrew/approute.rb](packaging/homebrew/approute.rb).
@@ -121,8 +120,6 @@ AppRoute/
 ├── Android/             # Android app (Kotlin + VpnService)
 ├── rust-core/           # Proxy engine for every client, C ABI, JNI, Rust router daemon and integration tests
 ├── rust-tailnet/        # Rust backend of the built-in Tailscale (tailscale-rs)
-├── core/                # Legacy Go embedded C ABI, engine, TUN stack & router daemon (cmd/approuted)
-├── V2/                  # Legacy GPL-free Go proxy core (dispatch, rule sets, DNS, outbounds, groups)
 ├── Config/              # XcodeGen shared defaults and local signing template
 ├── Tests/               # Swift unit tests
 ├── deploy/linux/        # Generic Linux / OpenWrt deployment scripts and sample config
@@ -135,4 +132,4 @@ AppRoute/
 - Contributing guidelines & test commands: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Third-party dependencies & licenses: [THIRD_PARTY.md](THIRD_PARTY.md)
 
-Original code in this repository is licensed under the **[MIT License](LICENSE)**. A small set of protocol adapter files adapted from `XTLS/Xray-core` retain their upstream file-level **MPL-2.0** headers as documented in [THIRD_PARTY.md](THIRD_PARTY.md).
+AppRoute is licensed under the **[MIT License](LICENSE)**. Third-party dependencies and bundled data retain their [own licenses](THIRD_PARTY.md).

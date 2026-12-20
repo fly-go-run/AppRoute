@@ -1,10 +1,9 @@
 # AppRoute Rust 代理内核
 
-macOS、iOS 和 Android 使用 Rust 代理内核。Linux 和 OpenWrt 可从源码构建 Rust 守护进程。
+macOS、iOS、Android 和 Linux 路由器共用 Rust 内核。
 
 - **独立进程或库**用 Rust 实现规则、解析、TCP/UDP、TUN 和代理握手。运行不需要 Go、Mihomo、sing-box 或 Concord。依赖 Tokio、smoltcp、rustls、ring 等 [Cargo 包](DEPENDENCIES.md)。ring 包含 C 和汇编。系统套接字、VPN 权限、界面及平台回调仍由宿主提供。
-- **嵌入式客户端**用 Swift 或 Kotlin 调用 [C 接口](include/approute_rust.h)。macOS 和 iOS 的扩展链接 Rust 静态库。Android 通过 JNI 调用 Rust，不构建 Go 内核。内置 Tailscale 由 [rust-tailnet](../rust-tailnet/README.md)（tailscale-rs）提供，不需要 Go。Go tsnet 桥 `V2/tsbridge` 已于 2026-12-18 删除。切换前请先阅读下方的平台限制。
-- **关键词索引**可以单独嵌入 Go，只加速 V2 的一部分规则。它和完整 Rust 内核的构建开关相互独立。
+- **嵌入式客户端**用 Swift 或 Kotlin 调用 [C 接口](include/approute_rust.h)。macOS 和 iOS 的扩展链接 Rust 静态库。Android 通过 JNI 调用 Rust。内置 Tailscale 由 [rust-tailnet](../rust-tailnet/README.md)（tailscale-rs）提供，不需要 Go。切换前请先阅读下方的平台限制。
 
 ## 在 macOS 上运行
 
@@ -64,7 +63,7 @@ Clash YAML 限制为回环地址、rule 模式、支持的节点与组、内联 
 - 宿主负责创建和配置 TUN、系统路由和出站回环保护。Linux 可使用 `approute-rs --tun-fd FD CONFIG` 传入已继承的非阻塞裸 IP 文件描述符，MTU 1500，不能带包信息头。命令本身不修改路由。Android 通过 ar_tun_attach_fd 使用同样的通路，库会复制 fd。iOS 通过 ar_tun_inject、ar_tun_read 交换批量数据，关闭时先 cancel，等待读取线程结束后 stop。
 - TUN 使用 smoltcp 处理 IPv4/IPv6 TCP 与 UDP，正常内存压力下，每实例最多 256 个 TCP 会话（含最多 96 个半开连接）和 256 个普通 UDP 会话。半开超时 10 秒，半关闭且无进展超时 30 秒，收发队列均为空且无数据进展 300 秒时回收已建立连接。UDP 路由创建失败后短暂缓存 2 秒，切网或重载时清空。UDP 未收到回包时空闲 15 秒到期，收到回包后双向空闲 90 秒到期。满载时优先清理已过期会话，再按空闲时长回收无回包至少 10 秒或双向空闲至少 45 秒的 UDP 会话。TCP 满载时只替换长期空闲且收发队列为空的连接，正常压力下已建立连接的回收门槛为 180 秒。发往 tunServers 的 UDP DNS 查询单独处理，最多同时处理 64 个请求，完成后释放。iOS 进程余量低于 16 / 8 MiB 时分别降为偏紧 / 危险，回升到 10 / 18 MiB 后逐档解除。两端也可由宿主上报压力。偏紧和危险时 TCP、UDP 各自的新增准入上限降至 160 / 64，已有活跃连接继续工作。查看 traffic 中的 tunDnsBusy、tunUdpFull、tunTcpFull 可分别核对 DNS、UDP、TCP 因容量不足丢弃的次数，重传可能重复计数。批次最多 64 帧、512 KiB。iOS 入站拥塞时暂停读包，缩小批次并最多重试 5 次。出站发送前预留队列空间。tunInputFull 统计被拒绝的帧次（含重试），tunOutputFull 统计出站拥塞事件。iOS 容量快照的 tunInputDropped 和 tunOutputDropped 分别记录宿主最终放弃的入站帧和系统写入失败的出站帧。暂不支持 IP 分片、IPv6 扩展头和完整 ICMP。状态接口提供字节数、活跃连接、DNS 计数和策略组状态。手动测速的 ar_core_probe 或 ar_link_probe 会复制节点引用，调用 ar_probe_run_and_free 消费一次。默认通过节点访问 www.gstatic.com/generate_204，最多四路并发，Android 手动测速限时七秒，其他平台五秒。计数不跨进程保存。
 
-TUN 和 macOS 透明代理中按地址打开的 TCP 连接，若目标端口为 443、8443（TLS）或 80、8080 至 8880（HTTP），内核先读取 TLS SNI 或 HTTP Host，再用该域名重新匹配规则。与 Go 的 V2 一致，这样自带 HTTPDNS 的应用（如抖音图片）也能命中域名规则。首字节最多等 1 秒，其余部分最多再等 1 秒。读到的字节原样先发给出口。IP 规则使用应用连接的地址，不另行解析域名。代理出口收到域名。直连先连应用选择的地址，失败或 2 秒未连上时再解析域名，与原连接并发补拨（SN1）。内网后缀、有单独 DNS 路由或交给系统解析的域名只连应用地址。严格流的 IP 规则同样使用应用地址，仍禁止直连。本地网络、Tailnet、Fake-IP、主机强制路由和截获的 DNS 不嗅探。同一目标连续读不出域名时，10 分钟内不再等待。
+TUN 和 macOS 透明代理中按地址打开的 TCP 连接，若目标端口为 443、8443（TLS）或 80、8080 至 8880（HTTP），内核先读取 TLS SNI 或 HTTP Host，再用该域名重新匹配规则。这样自带 HTTPDNS 的应用（如抖音图片）也能命中域名规则。首字节最多等 1 秒，其余部分最多再等 1 秒。读到的字节原样先发给出口。IP 规则使用应用连接的地址，不另行解析域名。代理出口收到域名。直连先连应用选择的地址，失败或 2 秒未连上时再解析域名，与原连接并发补拨（SN1）。内网后缀、有单独 DNS 路由或交给系统解析的域名只连应用地址。严格流的 IP 规则同样使用应用地址，仍禁止直连。本地网络、Tailnet、Fake-IP、主机强制路由和截获的 DNS 不嗅探。同一目标连续读不出域名时，10 分钟内不再等待。
 
 iOS 在切网和唤醒时通过 network 控制请求更新系统 DNS 上游，保留 Fake-IP 映射和手动选择。network 请求还可带 interface（物理网卡序号，0 为不绑定）和 keepalive（TCP 保活空闲秒数，限定在 300 至 600），只作用于收到请求的实例；只带这两项的请求不触发切网处理。iOS 宿主每次路径变化时发送这两项，回环目标不绑定网卡。自动测速和基于内核的手动测速使用当前策略的真实地址解析器。独立分享链接测速没有内核配置，使用系统解析。
 
@@ -158,16 +157,16 @@ HTTP 模块由 Cargo 默认特性 `modules` 提供，macOS、iOS、Android 构�
 
 ### Linux ARM64 验证（RR1a）
 
-在仓库根目录运行 `rustup target add aarch64-unknown-linux-musl`，然后运行 `scripts/build-rust-core.sh linux arm64`。ARM64 需要 Python 3 和 llvm-objdump（可用 `LLVM_OBJDUMP` 指定）。交叉编译时可用 `LLVM_STRIP` 指定 llvm-strip，找不到工具时保留符号。脚本将独立代理和校验文件写到 `.build/router/approute-rs-linux-{arm64,amd64}` 和同名 `.sha256`，可用 `ROUTER_OUT_DIR` 修改输出目录。此阶段独立代理仍读取自己的配置，不能替换运行中的 Go 守护进程 `approuted`。
+在仓库根目录运行 `rustup target add aarch64-unknown-linux-musl`，然后运行 `scripts/build-rust-core.sh linux arm64`。ARM64 需要 Python 3 和 llvm-objdump（可用 `LLVM_OBJDUMP` 指定）。交叉编译时可用 `LLVM_STRIP` 指定 llvm-strip，找不到工具时保留符号。脚本将独立代理和校验文件写到 `.build/router/approute-rs-linux-{arm64,amd64}` 和同名 `.sha256`，可用 `ROUTER_OUT_DIR` 修改输出目录。此阶段独立代理仍读取自己的配置，不能替换运行中的 路由器守护进程 `approuted`。
 
 - 在 Apple Silicon 上启动 Apple Container 后运行 `scripts/test-rust-linux.sh`。测试容器断网，只读挂载本次构建的测试程序、独立代理及示例配置。ARM64 Linux 测试机可直接运行同一脚本。
 - 在一次性 Linux 虚拟机内安装 Python 3.12+、iproute2 和 nftables，使用具备 CAP_SYS_ADMIN 和 CAP_NET_ADMIN 的账户运行 `python3 rust-core/tests/router_netns.py`。它在三个临时网络命名空间内验证原始目的地址、出站标记和透明回包。预检使用测试套接字。下两节的 TCP、UDP 端到端测试运行真实 Rust 守护进程。
 
 ### Linux TCP 透明代理（RR1b）
 
-`scripts/build-rust-core.sh router arm64` 生成路由器守护进程 `.build/router/approuted-rs-linux-arm64` 和校验文件。`router amd64` 构建 x86_64 版。两者都使用 Cargo 的 `router` 特性，沿用 Go 版的防火墙和 procd 脚本。
+`scripts/build-rust-core.sh router arm64` 生成路由器守护进程 `.build/router/approuted-rs-linux-arm64` 和校验文件。`router amd64` 构建 x86_64 版。两者都使用 Cargo 的 `router` 特性，使用统一的防火墙和 procd 脚本。
 
-- 配置用例见 [rr1.yaml](../core/cmd/approuted/testdata/rr1.yaml)。支持 IPv4 TCP REDIRECT、手工节点、设备和严格目标规则、规则文件、内置快照、进程内节点绕过及 SIGHUP。默认最多 8192 个活动流，I/O 线程数取可用并行度，最多 32。可通过 `inbound.max_flows` 和 `inbound.workers` 覆盖。
+- 配置用例见 [rr1.yaml](tests/fixtures/rr1.yaml)。支持 IPv4 TCP REDIRECT、手工节点、设备和严格目标规则、规则文件、内置快照、进程内节点绕过及 SIGHUP。默认最多 8192 个活动流，I/O 线程数取可用并行度，最多 32。可通过 `inbound.max_flows` 和 `inbound.workers` 覆盖。
 - 只测 TCP 时可保留回环 DNS 监听地址和带密钥的回环控制器，保持 `tproxy_port` 为 0，`socks_listen` 为空。局域网监听、状态目录和重载行为见 RR1d。
 - `scripts/test-rust-linux.sh` 检查出站套接字和解析器调用位置、构建两个 ARM64 程序并运行 Rust 测试。Apple Container 测试还移除全部 capabilities，验证标记失败时进程拒绝启动。
 - 在上一节的隔离 Linux 环境，运行 `python3 rust-core/tests/router_tcp.py .build/router/approuted-rs-linux-arm64`。脚本自行创建临时客户端、路由器和上游网络，使用真实 Rust 守护进程及模拟 DNS、SOCKS 服务，测试 HTTP 首包、节点绕过、DNS 截断重试、并发和重载。QUIC 测试核对初始出站数据包及标记，不依赖外部节点。进程和测试程序各需超过 2100 个可用文件描述符。
@@ -208,16 +207,15 @@ udp_limits:
 - **磁盘和订阅**　Rust 状态写到 `home_dir/rust/`，包括出站模式、选择（`selections.v2.json`）、今日流量（`traffic.v1.json`）、Fake-IP 日志、订阅和规则缓存、可用性及崩溃记录。OpenWrt 的 `/var` 在内存盘上，`home_dir` 应放在闪存（R66S 用 `/etc/approuted/state`），位于内存盘时启动日志会提示。可读取 Go 的模式、选择和可用性历史作为初始值，不覆盖 Go 文件。远端订阅可用 HTTPS 或 HTTP，外部规则集要求 HTTPS。订阅间隔缺省为 86400 秒，约每分钟检查到期情况。已有缓存先用缓存，未缓存的远端来源在启动时下载并校验。`-check` 和 `-print-dns-mode` 不下载，缺少缓存时仅能验证静态部分，`-check` 会明确提示。启动时下载或编译失败不会报告就绪。
 - **防火墙**　守护进程用 `nft -f -` 更新已有的 `inet approuted node_bypass_v4`，集合未就绪时每 2 秒重试。每 30 秒只读检查其他代理规则和进程。冲突且本机 UDP 异常活跃时，本机会话上限临时降至最多 16，查询失败保留上次已知冲突。基础 nftables、策略路由和 dnsmasq 仍由外部配置。
 
-在同一个隔离测试环境中运行下列命令。第二条命令中的 Go 参考程序可从 `core/` 用 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags approute_no_tailscale -o ../.build/router/rr1d-go ./cmd/approuted` 构建。带第二个二进制参数时仅运行 Go 端的共同字段检查。设置 `RR1_TEST_CONFLICT=1` 可单独加测真实冲突规则下 64 条本机 UDP 会话触发限额以及冲突清除后的恢复，约需一分钟。
+在隔离的 Linux 测试环境中运行以下命令。
 
 ```sh
 RR1_TEST_HISTORY=1 python3 -B rust-core/tests/router_gateway.py .build/router/approuted-rs-linux-arm64
-python3 -B rust-core/tests/router_gateway.py .build/router/approuted-rs-linux-arm64 .build/router/rr1d-go
 ```
 
 ### 客户端构建
 
-- macOS 使用 `scripts/build.sh`。默认的 `APPROUTE_MACOS_CORE=APPROUTE_RUST_CORE` 把 Rust 代理和 [rust-tailnet](../rust-tailnet/README.md) 合成一个静态库，内置 Tailscale 和 ICMP 线路识别也用 Rust。使用 `scripts/build.sh APPROUTE_MACOS_CORE=APPROUTE_GO_CORE` 构建原 Go/V2 版本，它自带 tsnet 和 V2/lineprobe。两种构建的头文件和静态库分目录保存。iOS 见[独立构建说明](../docs/ios-sideload.md)。
+- macOS 使用 `scripts/build.sh` 构建。Rust 代理和 [rust-tailnet](../rust-tailnet/README.md) 合成一个静态库。iOS 见[独立构建说明](../docs/ios-sideload.md)。
 - 运行 `scripts/test-rust-macos.sh` 验证扩展链接、桌面端控制器、内置规则、切网、256 条并发 UDP 路径下的增强 DNS、重启恢复、内核的订阅刷新、旧缓存迁移和临时 Tailscale 网络。测试独立进程使用专用构建标签和临时目录，不安装系统扩展，不登录现有账户。
 - macOS 的 Tailscale 地址范围为 `100.64.0.0/10` 和 `fd7a:115c:a1e0::/48`。开启时按目标地址交给内置节点，失败不回退到物理网络。Rust 版的身份保存在内核目录下的 `tailscale-rust/`，Go 版沿用 `tailscale/`，两者互不读写。增强模式通过本机节点的设备列表回答所属 MagicDNS 域的地址查询。仅 Tailscale 模式不下载订阅。
 - Mac 的内置和自定义内网域名使用非严格模式直连规则。系统补充解析器的域名仅影响 DNS 和已决定直连的 TCP 连接，不自动获得直连权限。动态更新清除 DNS 缓存。标记为可回退的应用策略优先使用指定目标，在自动选择组连续两轮探测失败后可改用健康成员，最后直连。严格策略不会放宽为直连，选中拒绝的组保持拒绝。缺失目标和空组会报告给界面。
@@ -227,17 +225,6 @@ python3 -B rust-core/tests/router_gateway.py .build/router/approuted-rs-linux-ar
 - macOS 支持带 token 的连接事件、路由诊断、受支持 Clash 子集的导入预览和规则集探测。Apple 与 Android 支持外部文本和 YAML 规则集，加载时由宿主显式提供。部分 Clash 字段仍不支持。
 - Mac 在原内核目录沿用 `fakeip.v2`，手动选择和今日流量存在 `selections.v2.json`、`traffic.v1.json`。旧的 `selections.v1.json`、`traffic.json` 由内核并入新文件，写入成功后删除。订阅和外部规则集由内核的订阅源保存在同一目录，按设置的周期更新，手动更新的订阅不定时下载，离线时不下载。没有可用节点的新正文不替换上次可用的配置。PL2-M3 之前扩展自己写的 `mac-subscriptions/`、Go 的 `subscriptions/`、`rulesets/` 和旧键的规则缓存在启动时导入内核，能读的都导入，全部读到并写入后删除，有读不出的就全部保留到下次。
 - Mac 透明代理对发往 53 端口的 UDP 使用单独配额。网络接口变化时按本地地址清理连接，主要网络变化时关闭旧连接并刷新 DNS、UDP、QUIC 和线路探测状态。iOS 和 Android 的 TUN 端口绑定由各自的包隧道管理。
-
-## 让现有 App 使用 Rust 关键词索引
-
-在原有构建环境中设置 `APPROUTE_RUST_KEYWORDS=1`。对应脚本只链接关键词库，关闭 Rust proxy feature，不创建第二个网络运行时。以下示例把实验产物与默认构建分开。
-
-```sh
-APPROUTE_MACOS_CORE=APPROUTE_GO_CORE APPROUTE_RUST_KEYWORDS=1 APPROUTE_CORE_OUTPUT=.build/check-mac scripts/build-core.sh
-APPROUTE_RUST_KEYWORDS=1 APPROUTE_CORE_OUTPUT=.build/check-ios scripts/build-core-ios.sh
-```
-
-macOS、iOS 已分别链接测试程序。正常构建时省略 APPROUTE_CORE_OUTPUT。只有连续域名规则段里至少有 32 条关键词，且该段没有正则或通配符时才启用索引。精确匹配、后缀、原始顺序、AND 条件及续查仍由 V2 协调。Rust 构建索引失败时保留 Go 的逐条判断。Linux/OpenWrt 现有纯 Go 构建保持不变。
 
 ## 控制构建目录大小
 
@@ -266,12 +253,9 @@ scripts/test-rust-jni.sh
 (cd rust-core && python3 -B tests/interop.py)
 # 仅复测本轮协议
 (cd rust-core && python3 -B tests/interop.py ss22 hops chain hysteria2 tuic vmess reality vision xudp)
-# 额外验证 Go 索引和原内核
-scripts/test-rust-core.sh
-
 ```
 
-JNI 联调使用本机 JDK、Kotlin 编译产物和模拟网卡。基准额外使用 Python 3 生成临时 Go 构建覆盖文件。Cargo.lock 固定依赖。[依赖清单](DEPENDENCIES.md)按四个目标平台生成，区分独立内核和关键词库。更新 Cargo.lock 后运行 `python3 scripts/rust-dependencies.py` 并检查差异。现有 Go 许可检查不覆盖 Cargo，分发 Rust 产物前还需核对并附上适用的许可文本。
+JNI 联调使用本机 JDK、Kotlin 编译产物和模拟网卡。更新 Cargo.lock 后运行 `python3 scripts/rust-dependencies.py` 并检查两份依赖清单。
 
 ### 移动端验证
 

@@ -26,14 +26,10 @@ final class OutboundModeTests: XCTestCase {
         XCTAssertEqual(OutboundMode.global.rules(stored: ""), OutboundMode.global.rules(stored: stored), "the stored text plays no part")
     }
 
-    func testMarkersMatchTheCore() throws {
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("core/engine/config.go")
-        let go = try String(contentsOf: source, encoding: .utf8)
-        XCTAssertTrue(go.contains("ModeHeader = \"\(OutboundMode.blockHeader)\""))
-        XCTAssertTrue(go.contains("ModeFooter = \"\(OutboundMode.blockFooter)\""))
-        XCTAssertTrue(go.contains("case \"MATCH,\" + SelectGroup:"))
+    func testModeBlockUsesReservedSelectGroup() {
         XCTAssertEqual(CoreDefaults.selectGroup, "节点选择")
+        XCTAssertEqual(OutboundMode.global.rules(stored: stored).components(separatedBy: "\n"),
+                       [OutboundMode.blockHeader, "MATCH,\(CoreDefaults.selectGroup)", OutboundMode.blockFooter])
     }
 
     func testComposeKeepsTheStoredRulesInRuleMode() {

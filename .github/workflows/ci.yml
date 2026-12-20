@@ -9,46 +9,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  GOTOOLCHAIN: auto
-
 jobs:
-  go-and-license-gate:
-    name: Go Core, V2 & License Gate
-    runs-on: ubuntu-latest
+  licenses:
+    name: Rust dependencies and third-party credits
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache: true
-          cache-dependency-path: |
-            core/go.sum
-            V2/go.sum
-            V2/tools/licensegate/go.sum
-
-      - name: Verify THIRD_PARTY.md credits format
-        run: python3 -m unittest discover -s scripts -p 'test_credits.py'
-
-      - name: Run license gate self-test
-        run: scripts/license-gate-test.sh
-
-      - name: Run license gate on core, V2, and tool
-        run: scripts/license-gate.sh
-
-      - name: Vet and test V2 kernel
-        working-directory: V2
-        run: |
-          go vet ./...
-          go test -p 2 ./...
-
-      - name: Vet and test Go core
-        working-directory: core
-        run: |
-          go vet ./...
-          go test ./...
+      - uses: dtolnay/rust-toolchain@1.96.1
+      - run: python3 scripts/rust-dependencies.py --check
+      - run: python3 -B scripts/test_credits.py
+      - run: rust-tailnet/cargo.sh test --release --lib
 
   rust:
     name: Rust Core, C ABI & TUN
@@ -123,14 +93,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Go
+      - name: Set up Go for the isolated test peer
         uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version-file: rust-tailnet/tests/peer/go.mod
           cache: true
-          cache-dependency-path: |
-            core/go.sum
-            V2/go.sum
+          cache-dependency-path: rust-tailnet/tests/peer/go.sum
 
       - uses: dtolnay/rust-toolchain@1.91.1
         with:
