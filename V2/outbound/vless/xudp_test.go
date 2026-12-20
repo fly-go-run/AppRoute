@@ -366,6 +366,11 @@ func TestXUDPConcurrentWriters(t *testing.T) {
 		t.Run(k.String(), func(t *testing.T) {
 			pc := listen(t, newNode(t, nodeConfig(e, k)))
 			const writers, each = 8, 50
+			// Keep all writers racing without overflowing the loopback UDP
+			// receive queue on small CI runners. Every reply is still checked.
+			pending := make(chan struct{}, 64)
+			done := make(chan struct{})
+			defer close(done)
 			var wg sync.WaitGroup
 			for w := 0; w < writers; w++ {
 				wg.Add(1)
@@ -373,6 +378,11 @@ func TestXUDPConcurrentWriters(t *testing.T) {
 					defer wg.Done()
 					d := []*net.UDPAddr{udpAddr(e.UDPEcho), udpAddr(e.UDPEcho2), udpAddr6(e.UDPEcho6)}[w%3]
 					for i := 0; i < each; i++ {
+						select {
+						case pending <- struct{}{}:
+						case <-done:
+							return
+						}
 						msg := bytes.Repeat([]byte(fmt.Sprintf("w%d-%03d;", w, i)), 1+i%40)
 						if _, err := pc.WriteTo(msg, d); err != nil {
 							t.Error(err)
@@ -398,6 +408,11 @@ func TestXUDPConcurrentWriters(t *testing.T) {
 					t.Fatalf("reply of writer %d from %v, want %v", w, from, d)
 				}
 				seen[fmt.Sprintf("%d/%d", w, k)]++
+				select {
+				case <-pending:
+				default:
+					t.Fatal("reply without an outstanding write")
+				}
 			}
 			wg.Wait()
 			if len(seen) != writers*each {
