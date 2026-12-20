@@ -19,7 +19,8 @@ def packages(tailnet):
     command = [str(folder / "cargo.sh"), "tree"] if tailnet else ["cargo", "tree", "--locked"]
     result = {}
     for target in CLIENTS if tailnet else CLIENTS + LINUX:
-        options = ["--target", target, "-e", "normal,build", "--prefix", "none",
+        # CI forces ANSI colors even on pipes, including around Cargo's (*) marker.
+        options = ["--color", "never", "--target", target, "-e", "normal,build", "--prefix", "none",
                    "--format", "{p}|{l}"]
         if target in LINUX:
             options += ["--no-default-features", "--features", "router"]
