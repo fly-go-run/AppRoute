@@ -283,13 +283,16 @@ def check_sources(root, report):
 def exported_symbols(path):
     """The defined ar_* / Ar* symbols of a Mach-O or ELF artifact, or None."""
     try:
-        elf = path.read_bytes()[:4] == b"\x7fELF"
+        with path.open("rb") as artifact:
+            elf = artifact.read(4) == b"\x7fELF"
     except OSError:
         return None
     if elf:  # a shared library: its dynamic table survives stripping
         cmd = ["nm", "-D", "--defined-only", str(path)]
     elif sys.platform == "darwin":
-        cmd = ["nm", "-gU", str(path)]
+        # Inspect native Mach-O exports even if rustc embedded bitcode from
+        # a newer LLVM than the one bundled with the runner's Xcode.
+        cmd = ["xcrun", "llvm-nm", "--no-llvm-bc", "-gU", str(path)]
     else:
         cmd = ["nm", "-g", "--defined-only", str(path)]
     result = subprocess.run(cmd, capture_output=True, text=True)
