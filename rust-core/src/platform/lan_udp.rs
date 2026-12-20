@@ -121,7 +121,10 @@ mod imp {
                 let size = (*c).cmsg_len as usize;
                 let header = libc::CMSG_LEN(0) as usize;
                 let offset = c as usize - msg.msg_control as usize;
-                if size < header || offset + size > msg.msg_controllen as usize {
+                // glibc uses size_t here, musl uses socklen_t.
+                #[allow(clippy::unnecessary_cast)]
+                let control_len = msg.msg_controllen as usize;
+                if size < header || offset + size > control_len {
                     break;
                 }
                 let data = libc::CMSG_DATA(c);
