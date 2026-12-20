@@ -707,3 +707,42 @@ func startProfileForBench(b *testing.B, profileText, rulesText string) {
 	}
 	b.Cleanup(Stop)
 }
+
+func TestRestoreNestedForeignAISelections(t *testing.T) {
+	const oldName, newName, holder = "国外 AI", "其他国外 AI", "办公"
+	group := func(name string, members ...V2X.Exit) *nativeSelect {
+		x, err := nativeGroup(groupSpec{Name: name, Kind: kindSelect}, members)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.(*nativeSelect)
+	}
+	before := group(oldName, theReject)
+	after := group(newName, theReject)
+	old := &snapshot{exits: map[string]V2X.Exit{holder: group(holder, before, theDirect), oldName: before}}
+	ns := nodeSet{profileGroups: []renderedGroup{{name: holder, initial: "DIRECT"}}}
+	for _, tt := range []struct {
+		name                  string
+		old                   *snapshot
+		stored, pending, want string
+	}{
+		{"cold", nil, oldName, "", newName},
+		{"live", old, "DIRECT", "", newName},
+		{"pending", nil, "DIRECT", oldName, newName},
+		{"keep explicit choice", old, oldName, "DIRECT", "DIRECT"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parent := group(holder, theDirect, after)
+			exits := map[string]V2X.Exit{holder: parent, newName: after}
+			next := restoreNativeSelections(exits, tt.old, ns, map[string]string{holder: tt.stored}, map[string]string{holder: tt.pending}, nil)
+			if parent.Now() != tt.want || next[holder] != tt.want {
+				t.Fatalf("live=%q stored=%q want %q", parent.Now(), next[holder], tt.want)
+			}
+		})
+	}
+	parent := group(holder, theDirect, before, after)
+	restoreNativeSelections(map[string]V2X.Exit{holder: parent, newName: after, oldName: before}, nil, ns, map[string]string{holder: oldName}, nil, nil)
+	if parent.Now() != oldName {
+		t.Fatal("an existing member was renamed")
+	}
+}

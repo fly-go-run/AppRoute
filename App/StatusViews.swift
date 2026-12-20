@@ -20,22 +20,38 @@ struct StatusBadge: View {
 
 /// A row that leads to another page or item: the whole row is the target, with a trailing value and a chevron
 /// (System Settings' rows), not a blue word.
+/// The row's margins and height are part of the button, so its whole area (margins included) takes the click, not only the text.
 struct ChevronRow<Label: View, Trailing: View>: View {
     var value: String?
+    /// The row's leading and trailing margin inside a card; 0 in a `Form`, which lays its rows out itself.
+    var inset: CGFloat = 0
+    var minHeight: CGFloat?
     let action: () -> Void
     /// Left of the value and the chevron: a `StatusBadge`.
-    @ViewBuilder let trailing: Trailing
-    @ViewBuilder let label: Label
+    let trailing: Trailing
+    let label: Label
+
+    init(value: String? = nil, inset: CGFloat = 0, minHeight: CGFloat? = nil, action: @escaping () -> Void,
+         @ViewBuilder trailing: () -> Trailing, @ViewBuilder label: () -> Label) {
+        self.value = value
+        self.inset = inset
+        self.minHeight = minHeight
+        self.action = action
+        self.trailing = trailing()
+        self.label = label()
+    }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 label
                 Spacer(minLength: 8)
                 trailing
                 if let value { Text(value).foregroundStyle(.secondary) }
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, inset)
+            .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -43,8 +59,9 @@ struct ChevronRow<Label: View, Trailing: View>: View {
 }
 
 extension ChevronRow where Trailing == EmptyView {
-    init(value: String? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
-        self.init(value: value, action: action, trailing: { EmptyView() }, label: label)
+    init(value: String? = nil, inset: CGFloat = 0, minHeight: CGFloat? = nil, action: @escaping () -> Void,
+         @ViewBuilder label: () -> Label) {
+        self.init(value: value, inset: inset, minHeight: minHeight, action: action, trailing: { EmptyView() }, label: label)
     }
 }
 
@@ -62,7 +79,7 @@ struct NodeNameCell: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(NodeFlag.prefixed(name)).lineLimit(1).help(name).layoutPriority(1)
                 if let note, !note.isProblem {
-                    Text(note.text).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(note.help ?? "")
+                    Text(note.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).help(note.help ?? "")
                 }
             }
             if let exitHelp {

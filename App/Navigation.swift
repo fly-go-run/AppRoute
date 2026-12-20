@@ -46,6 +46,25 @@ final class NavigationModel {
     var searchSubmitCount = 0
     var nodesQuery = ""
     var rulesQuery = ""
+    enum RulesTab: Hashable { case services, custom, sets, modules }
+    var rulesTab: RulesTab = switch LaunchOptions.show {
+    case "rule-sets": .sets
+    case "custom-rules" where LaunchOptions.isFixture: .custom
+    case "rule-sets-end" where LaunchOptions.isFixture: .sets
+    default: .services
+    }
+
+    /// The service group a row of 概览's 常用分流 opened: 按服务分流 brings that row into view and marks it, then clears this.
+    var serviceRoutingFocus: String?
+
+    /// 规则's 按服务分流, with `focus`'s row brought into view.
+    func showServiceRouting(focus: String? = nil) {
+        rulesQuery = ""
+        rulesTab = .services
+        serviceRoutingFocus = focus
+        page = .rules
+    }
+
     var appsSort = AppList.Sort(rawValue: UserDefaults.standard.string(forKey: "AppListSort") ?? "") ?? .name {
         didSet { UserDefaults.standard.set(appsSort.rawValue, forKey: "AppListSort") }
     }
@@ -91,6 +110,9 @@ final class NavigationModel {
     var addNodes: AddNodesRequest?
     /// 添加节点… / 编辑…: the node form.
     var nodeForm: NodeFormRequest?
+    var sourceNode: SourceNodeEdit?
+    struct NodeRename: Identifiable { let id: String }
+    var nodeRename: NodeRename?
     @ObservationIgnored private let clipboardTarget = ClipboardImportTarget()
     /// Link lines (LNK1) for the add sheet that is already open; the sheet takes them and clears this.
     var joiningLines: String?
@@ -103,7 +125,7 @@ final class NavigationModel {
     /// Why the extension did not apply the outbound mode picked on 节点与策略组 (an alert there); the control shows the mode in force.
     var outboundModeFailure: String?
     /// One of the sheets the main window presents is open.
-    var hasSheet: Bool { addNodes != nil || nodeForm != nil || subscriptionSheet != nil || clashImport != nil || showsEvents || pathSheet != nil }
+    var hasSheet: Bool { sourceNode != nil || nodeRename != nil || addNodes != nil || nodeForm != nil || subscriptionSheet != nil || clashImport != nil || showsEvents || pathSheet != nil }
     /// Apps added with + (or dropped) that have not connected and have no policy yet; they sit under 已设置
     /// with 跟随默认 until the owner picks something, and are not stored.
     private(set) var pendingApps: [AppIdentity] = []
@@ -180,7 +202,7 @@ final class NavigationModel {
         showsSubscriptions = true
     }
 
-    /// 添加节点…: the add sheet over 节点 in whatever view it shows (from the 应用 page, the menu bar panel, or the toolbar).
+    /// 粘贴链接…: the add sheet over 节点 in whatever view it shows (from the 应用 page, the menu bar panel, or the toolbar).
     func showAddNodes(prefill: String? = nil) {
         page = .nodes
         addNodes = AddNodesRequest(prefill: prefill)
@@ -200,14 +222,14 @@ final class NavigationModel {
     /// (when subscriptions can be edited, else the add sheet shows it as a failed row with 添加订阅…).
     func showPasted(_ text: String, canAddSubscription: Bool) {
         let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        if canAddSubscription, lines.count == 1, let address = SubscriptionEdit.validURL(lines[0]) {
+        if canAddSubscription, lines.count == 1, let address = SubscriptionEdit.recognizedURL(lines[0]) {
             subscriptionSheet = SubscriptionSheetRequest(prefillAddress: address)
         } else {
             showAddNodes(prefill: text)
         }
     }
 
-    /// `+` → 从剪贴板添加: a paste action started by the owner's click, whatever has the focus (a search field would take the
+    /// `+` → 粘贴链接…: a paste action started by the owner's click, whatever has the focus (a search field would take the
     /// responder chain's paste). `ClipboardImportTarget` is the responder it goes to.
     func addNodesFromClipboard(canAddSubscription: Bool) {
         clipboardTarget.canAddSubscription = canAddSubscription
@@ -222,7 +244,7 @@ final class NavigationModel {
     }
 }
 
-/// 添加节点… from the menu bar panel, which lives outside the main window's environment: the request waits here until the
+/// 粘贴链接… from the menu bar panel, which lives outside the main window's environment: the request waits here until the
 /// main window (opened for it if need be) takes it.
 @MainActor
 final class AddNodesLauncher: ObservableObject {
@@ -334,7 +356,7 @@ private struct NonFloatingListHeaders: NSViewRepresentable {
     }
 }
 
-/// The receiver of 从剪贴板添加. macOS 15.4+ can alert when an app reads the pasteboard programmatically, except for access that is
+/// The receiver of `+` → 粘贴链接…. macOS 15.4+ can alert when an app reads the pasteboard programmatically, except for access that is
 /// user-originated and paste-related. A `paste:` action sent from the owner's click is both, so the read lives in the paste action
 /// of a responder of its own; the text goes to the add sheet, or the sheet opens empty (with its PasteButton) when there is none.
 @MainActor

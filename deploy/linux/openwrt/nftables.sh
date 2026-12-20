@@ -3,7 +3,7 @@
 #   - TCP: NAT REDIRECT -> :7894 (zero policy-routing / FullCone conflicts, matches proven OpenWrt pattern)
 #   - UDP: TPROXY       -> :7893 (dual-mark + ct direction reply + Tailscale 0x00ff0000 mask exemption)
 #   - DNS: Hijacks BOTH IPv4 and IPv6 LAN port-53 -> :1053 (prevents ISP IPv6 DNS leaks & AAAA bypass)
-# Usage: nftables.sh start|stop|status
+# Usage: nftables.sh start|stop|status|activate|deactivate
 
 set -eu
 
@@ -21,6 +21,90 @@ PROXY_LOCAL="${APPROUTED_PROXY_LOCAL:-1}"
 # Reject LAN-to-WAN public IPv6 TCP/UDP while running IPv4-only proxy so clients with cached AAAA,
 # DoH, or literal IPv6 addresses fall back immediately (Happy Eyeballs) to IPv4 instead of bypassing rules.
 BLOCK_IPV6_LEAK="${APPROUTED_BLOCK_IPV6_LEAK:-1}"
+CONF="${APPROUTED_CONF:-/etc/approuted/config.yaml}"
+# Fast-reject stale LAN Fake-IP traffic (198.18.0.0/15, e.g. from mobile VPNs just toggled off)
+# when approuted runs in real-ip DNS mode. Values: auto (default), 1 (force on), 0 (force off).
+REJECT_STALE_FAKEIP="${APPROUTED_REJECT_STALE_FAKEIP:-auto}"
+
+PROG="${APPROUTED_PROG:-/usr/bin/approuted}"
+
+resolve_fakeip_policy() {
+	local mode
+	case "$REJECT_STALE_FAKEIP" in
+		0|false|no|off) REJECT_STALE_FAKEIP=0; return ;;
+		1|true|yes|on)  REJECT_STALE_FAKEIP=1; return ;;
+	esac
+	# Prefer the running daemon's startup mode. For standalone use, ask the
+	# same Go config loader before touching any installed firewall rules.
+	mode="${APPROUTED_DNS_MODE:-}"
+	if [ -z "$mode" ]; then
+		mode="$("$PROG" -config "$CONF" -print-dns-mode)"
+	fi
+	case "$mode" in
+		real-ip) REJECT_STALE_FAKEIP=1 ;;
+		fake-ip) REJECT_STALE_FAKEIP=0 ;;
+		*) echo "unknown DNS mode" >&2; return 1 ;;
+	esac
+}
+
+detect_dnsmasq_conf_dir() {
+	local cfgid conf_file dir
+	cfgid="$(uci -q show "dhcp.@dnsmasq[0]" 2>/dev/null | awk 'NR==1 {split($0, a, /[.=]/); print a[2]}')"
+	conf_file="/var/etc/dnsmasq.conf.${cfgid}"
+	if [ -n "$cfgid" ] && [ -f "$conf_file" ]; then
+		dir="$(awk -F '=' '/^conf-dir=/ {print $2; exit}' "$conf_file")"
+		dir="${dir%/}"
+		if [ -n "$dir" ]; then
+			echo "$dir"
+			return
+		fi
+	fi
+	echo "/tmp/dnsmasq.d"
+}
+
+setup_dnsmasq() {
+	local conf_dir dropin probe
+	conf_dir="$(detect_dnsmasq_conf_dir)"
+	dropin="${conf_dir}/99-approuted.conf"
+	mkdir -p "$conf_dir"
+	cat > "$dropin" <<EOF
+# Managed by approuted
+no-resolv
+server=127.0.0.1#${DNS_PORT}
+EOF
+	probe="$(mktemp /tmp/approuted-ecs.XXXXXX)"
+	printf 'add-subnet=32,128\n' > "$probe"
+	if dnsmasq --test -C "$probe" >/dev/null 2>&1; then
+		printf 'add-subnet=32,128\n' >> "$dropin"
+	fi
+	rm -f "$probe"
+	/etc/init.d/dnsmasq restart
+	wait_dns 53
+}
+
+wait_dns() {
+	local port="$1" attempt
+	for attempt in 1 2 3 4; do
+		"$PROG" -probe-dns "$port" && return 0
+		sleep 1
+	done
+	logger -t approuted "DNS readiness failed on 127.0.0.1:$port"
+	return 1
+}
+
+cleanup_dnsmasq() {
+	local conf_dir dropin changed=0
+	conf_dir="$(detect_dnsmasq_conf_dir)"
+	for dropin in "${conf_dir}/99-approuted.conf" "/tmp/dnsmasq.d/99-approuted.conf"; do
+		if [ -f "$dropin" ]; then
+			rm -f "$dropin"
+			changed=1
+		fi
+	done
+	if [ "$changed" = "1" ]; then
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	fi
+}
 
 set_tproxy_sysctl() {
 	sysctl -w net.ipv4.conf.all.rp_filter=0 >/dev/null 2>&1 || true
@@ -34,6 +118,7 @@ set_tproxy_sysctl() {
 }
 
 start_rules() {
+	resolve_fakeip_policy
 	stop_rules >/dev/null 2>&1 || true
 	set_tproxy_sysctl
 
@@ -166,6 +251,24 @@ table ${TABLE} {
 }
 EOF
 	fi
+
+	if [ "$REJECT_STALE_FAKEIP" = 1 ]; then
+		nft -f - <<EOF
+add element ${TABLE} bypass_v4 { 198.18.0.0/15 }
+table ${TABLE} {
+	# 6. Fast-reject stale LAN Fake-IP traffic (198.18.0.0/15, e.g. from mobile VPNs just turned off)
+	# in real-ip DNS mode so apps fail fast and re-resolve instead of stalling on a WAN blackhole.
+	chain forward_stale_fakeip {
+		type filter hook forward priority filter - 1; policy accept;
+		iifname != "${LAN_IFACE}" return
+		oifname { "${LAN_IFACE}", "tailscale0" } return
+		ip daddr != 198.18.0.0/15 return
+		ip protocol tcp counter reject with tcp reset
+		ip protocol udp counter reject with icmp type port-unreachable
+	}
+}
+EOF
+	fi
 }
 
 stop_rules() {
@@ -181,11 +284,22 @@ status_rules() {
 }
 
 case "${1:-}" in
+	# Run at top level under set -e. The supervisor rolls back any partial
+	# activation, including a failed drop-in write, restart or DNS query.
+	activate)
+		wait_dns "$DNS_PORT"
+		start_rules
+		setup_dnsmasq
+		;;
+	deactivate)
+		stop_rules
+		cleanup_dnsmasq
+		;;
 	start)  start_rules ;;
 	stop)   stop_rules ;;
 	status) status_rules ;;
 	*)
-		echo "Usage: $0 {start|stop|status}" >&2
+		echo "Usage: $0 {start|stop|status|activate|deactivate}" >&2
 		exit 1
 		;;
 esac

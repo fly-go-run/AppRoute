@@ -28,6 +28,7 @@ enum TailscaleText {
         guard coreRunning else { return "已停止" }
         guard let status else { return "正在读取状态" }
         if status.problem == "start-failed" { return "无法启动" }
+        if status.problem == "tailnet-lock" { return "Tailnet Lock 验证未通过" }
         switch status.state {
         case .running: return "已连接"
         case .needsLogin: return "需要登录"
@@ -55,6 +56,7 @@ enum TailscaleText {
     static func menuBarLine(enabled: Bool, status: TailscaleStatus?, coreRunning: Bool) -> String? {
         guard enabled, coreRunning, let status, status.enabled, status.state != .running else { return nil }
         if status.problem == "start-failed" { return "Tailscale 无法启动" }
+        if status.problem == "tailnet-lock" { return "Tailnet Lock 验证未通过" }
         switch status.state {
         case .running: return nil
         case .needsLogin: return "Tailscale 需要登录"

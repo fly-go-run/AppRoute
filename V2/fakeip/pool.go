@@ -59,6 +59,7 @@ type Pool struct {
 	last     uint32 // the broadcast; never issued
 	info     Info
 	persistE atomic.Uint64
+	dirty    atomic.Bool
 
 	// Lock order: persistMu -> mu. persistMu serializes pool mutations with disk I/O (append, rewrite, sync, close)
 	// so disk latency never blocks Host/Len/Snapshot/Lookup-hit readers on mu.
@@ -72,7 +73,15 @@ type Pool struct {
 	offset uint32 // the cursor: the last address issued, first-1 before any
 	cycle  bool   // the cursor wrapped at least once
 	byHost map[string]uint32
-	byAddr map[uint32]string
+	byAddr map[uint32]*addressPage
+}
+
+// Issued addresses are consecutive. Index the low six bits directly instead
+// of maintaining a second hash entry per domain. Allocate pages on demand,
+// even for very large prefixes. The bitmap distinguishes "" from a free slot.
+type addressPage struct {
+	used  uint64
+	names [64]string
 }
 
 func addrToU32(a netip.Addr) uint32 {
@@ -106,28 +115,23 @@ func Open(o Options) (*Pool, error) {
 	}
 	p := &Pool{
 		prefix: o.Prefix.Masked(), base: base, gateway: gateway, first: first, last: last,
-		offset: first - 1, byHost: map[string]uint32{}, byAddr: map[uint32]string{},
+		offset: first - 1, byHost: map[string]uint32{}, byAddr: map[uint32]*addressPage{},
 	}
 	if o.Path == "" {
 		return p, nil
 	}
-	st, info, err := openStateFile(o.Path, p.prefix)
+	st, info, err := p.openStateFile(o.Path)
 	if err != nil {
 		return nil, err
 	}
 	p.info = info
-	for _, e := range st.entries {
-		if v := addrToU32(e.Addr); v >= p.first && v < p.last { // a state of another range was refused by the header; this is damage
-			p.set(v, e.Host)
-		}
-	}
 	if st.cursorSet && st.cursor >= p.first && st.cursor < p.last {
 		p.offset = st.cursor
 	}
 	p.cycle = st.cycle
 	p.log = st.file
 	p.records = st.records
-	p.compactIfNeededLocked(len(p.byAddr))
+	p.compactIfNeededLocked(len(p.byHost))
 	return p, nil
 }
 
@@ -174,7 +178,7 @@ func (p *Pool) Host(ip netip.Addr) (string, bool) {
 		return "", false
 	}
 	p.mu.RLock()
-	h, ok := p.byAddr[v]
+	h, ok := p.hostLocked(v)
 	p.mu.RUnlock()
 	return h, ok
 }
@@ -210,18 +214,19 @@ func (p *Pool) Lookup(host string) netip.Addr {
 	var brokenSnap fileState
 	needBrokenRewrite := p.log != nil && p.log.broken
 	if needBrokenRewrite {
-		brokenSnap = p.snapshotWithPendingLocked(v, host, nextCycle)
+		brokenSnap = p.snapshotLocked()
+		brokenSnap.cursor, brokenSnap.cursorSet, brokenSnap.cycle = v, true, nextCycle
+		brokenSnap.pending = &host
 	}
 	p.mu.RUnlock()
 
 	// Persist BEFORE publishing to byHost/byAddr so no concurrent Lookup can observe and hand out
 	// an address before the OS has accepted its state-file write.
 	if p.log != nil {
+		p.dirty.Store(true)
 		if needBrokenRewrite {
 			if err := p.log.rewrite(brokenSnap); err != nil {
 				p.persistE.Add(1)
-			} else {
-				p.records = len(brokenSnap.entries)
 			}
 		} else {
 			if wrapped {
@@ -237,24 +242,47 @@ func (p *Pool) Lookup(host string) netip.Addr {
 	p.offset = v
 	p.cycle = nextCycle
 	p.set(v, host)
-	live := len(p.byAddr)
+	live := len(p.byHost)
 	p.mu.Unlock()
 
 	if p.log != nil {
+		if needBrokenRewrite && !p.log.broken {
+			p.records = live
+		}
 		p.compactIfNeededLocked(live)
 	}
 	return u32ToAddr(v)
 }
 
-// set maps v to host, evicting the name that held v.
+func (p *Pool) hostLocked(v uint32) (string, bool) {
+	page := p.byAddr[v>>6]
+	if page == nil || page.used&(1<<(v&63)) == 0 {
+		return "", false
+	}
+	return page.names[v&63], true
+}
+
+// set maps v to host, evicting the name that held v. Replay can move
+// an existing name to another page or repeat the same record.
 func (p *Pool) set(v uint32, host string) {
-	if old, ok := p.byAddr[v]; ok {
+	if old, ok := p.hostLocked(v); ok {
 		delete(p.byHost, old)
 	}
-	if prev, ok := p.byHost[host]; ok && prev != v { // a host has one address
-		delete(p.byAddr, prev)
+	if prev, ok := p.byHost[host]; ok {
+		page := p.byAddr[prev>>6]
+		page.names[prev&63] = ""
+		page.used &^= 1 << (prev & 63)
+		if page.used == 0 {
+			delete(p.byAddr, prev>>6)
+		}
 	}
-	p.byAddr[v] = host
+	page := p.byAddr[v>>6]
+	if page == nil {
+		page = new(addressPage)
+		p.byAddr[v>>6] = page
+	}
+	page.names[v&63] = host
+	page.used |= 1 << (v & 63)
 	p.byHost[host] = v
 }
 
@@ -272,7 +300,7 @@ func (p *Pool) Flush() error {
 		}
 	}
 	p.mu.Lock()
-	p.byHost, p.byAddr = map[string]uint32{}, map[uint32]string{}
+	p.byHost, p.byAddr = map[string]uint32{}, map[uint32]*addressPage{}
 	p.offset, p.cycle = p.first-1, false
 	p.mu.Unlock()
 	return err
@@ -282,8 +310,8 @@ func (p *Pool) Flush() error {
 func (p *Pool) Snapshot() (entries []Entry, cursor netip.Addr, cycle bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	entries = make([]Entry, 0, len(p.byAddr))
-	for v, h := range p.byAddr {
+	entries = make([]Entry, 0, len(p.byHost))
+	for h, v := range p.byHost {
 		entries = append(entries, Entry{Addr: u32ToAddr(v), Host: h})
 	}
 	return entries, u32ToAddr(p.offset), p.cycle
@@ -293,8 +321,12 @@ func (p *Pool) Snapshot() (entries []Entry, cursor netip.Addr, cycle bool) {
 func (p *Pool) Len() int {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return len(p.byAddr)
+	return len(p.byHost)
 }
+
+// NeedsSync reports whether an assignment has been written since the last
+// successful Sync. It stays set on failure so the next save can retry.
+func (p *Pool) NeedsSync() bool { return p.dirty.Load() }
 
 // Sync makes what was written durable. A file marked broken (an append failed, so the changes since are only in memory) is
 // rewritten whole first: fsyncing it would succeed and still leave those mappings out of the file.
@@ -307,7 +339,7 @@ func (p *Pool) Sync() error {
 	if p.log.broken {
 		p.mu.RLock()
 		st := p.snapshotLocked()
-		live := len(p.byAddr)
+		live := len(p.byHost)
 		p.mu.RUnlock()
 		if err := p.log.rewrite(st); err != nil {
 			p.persistE.Add(1)
@@ -317,8 +349,10 @@ func (p *Pool) Sync() error {
 	}
 	if err := p.log.f.Sync(); err != nil {
 		p.persistE.Add(1)
+		p.dirty.Store(true)
 		return err
 	}
+	p.dirty.Store(false)
 	return nil
 }
 
@@ -352,25 +386,6 @@ func (p *Pool) writeAppendLocked(kind byte, v uint32, host string) {
 	}
 }
 
-// snapshotWithPendingLocked captures the state as if (v, host) had been committed, while mu is RLocked.
-func (p *Pool) snapshotWithPendingLocked(v uint32, host string, nextCycle bool) fileState {
-	st := fileState{
-		prefix:    p.prefix,
-		entries:   make([]Entry, 0, len(p.byAddr)+1),
-		cycle:     nextCycle,
-		cursor:    v,
-		cursorSet: true,
-	}
-	for addr, h := range p.byAddr {
-		if addr == v || h == host {
-			continue
-		}
-		st.entries = append(st.entries, Entry{u32ToAddr(addr), h})
-	}
-	st.entries = append(st.entries, Entry{u32ToAddr(v), host})
-	return st
-}
-
 // compactIfNeededLocked rewrites the log when the records it holds are mostly superseded (after the cursor wrapped, every new
 // name replaces an old one). Caller holds persistMu (or is Open, before the pool is shared) and does not hold mu.
 func (p *Pool) compactIfNeededLocked(live int) {
@@ -379,7 +394,7 @@ func (p *Pool) compactIfNeededLocked(live int) {
 	}
 	p.mu.RLock()
 	st := p.snapshotLocked()
-	live = len(p.byAddr)
+	live = len(p.byHost)
 	p.mu.RUnlock()
 	if err := p.log.rewrite(st); err != nil {
 		p.persistE.Add(1)
@@ -388,18 +403,12 @@ func (p *Pool) compactIfNeededLocked(live int) {
 	p.records = live
 }
 
-// snapshotLocked is the state as the file is rewritten: the mappings, the wrap marker and the cursor, which is written
-// explicitly (the cursor's own mapping is not always there, e.g. in a state migrated from mihomo's).
+// The caller holds persistMu until rewrite completes (or the pool has not
+// yet been published). No writer can modify the map, so the file encoder
+// can walk it directly without copying every entry or blocking readers.
 func (p *Pool) snapshotLocked() fileState {
-	st := fileState{
-		prefix:    p.prefix,
-		entries:   make([]Entry, 0, len(p.byAddr)),
-		cycle:     p.cycle,
-		cursor:    p.offset,
-		cursorSet: p.offset != p.first-1,
+	return fileState{
+		prefix: p.prefix, assignments: p.byHost, cycle: p.cycle,
+		cursor: p.offset, cursorSet: p.offset != p.first-1,
 	}
-	for v, h := range p.byAddr {
-		st.entries = append(st.entries, Entry{u32ToAddr(v), h})
-	}
-	return st
 }

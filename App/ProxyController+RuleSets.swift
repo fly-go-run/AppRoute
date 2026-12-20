@@ -13,7 +13,7 @@ extension ProxyController {
     /// Downloads the address through the extension's core and says what it is. `behavior` and `format` are the owner's corrections
     /// (nil = detect). Needs the core: the download goes through its update path (the node selection first, DIRECT when it is down).
     func probeRuleSet(url: String, behavior: RoutingProfile.RuleSet.Behavior?, format: RoutingProfile.RuleSet.Format?) async -> Result<RuleSetProbe, RuleSetProbeError> {
-        guard let address = SubscriptionEdit.validURL(url) else { return .failure(RuleSetProbeError(text: UserRuleSets.Problem.invalidURL.text)) }
+        guard let address = UserRuleSets.validURL(url) else { return .failure(RuleSetProbeError(text: UserRuleSets.Problem.invalidURL.text)) }
         if isFixture {
             try? await Task.sleep(for: .milliseconds(500))
             return SampleRuleSetProbe.reply(url: address, behavior: behavior, format: format)

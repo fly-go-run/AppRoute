@@ -68,6 +68,32 @@ final class NodeRenamesTests: XCTestCase {
         XCTAssertNil(NodeRenames.applying(["HK 01 · s1": "香港 01 · s1"], to: config, existing: ["香港 01 · s1"]))
     }
 
+    /// PL2-M1: the core's `applyRenames` (iOS and Android save with it) and this app's mover give the same profile; both
+    /// read rust-core/tests/conformance/renames.json (the core in rust-core/tests/selections.rs).
+    func testProfileMovesMatchTheCoresApplyRenames() throws {
+        struct Case: Decodable {
+            let name: String
+            let profile: RoutingProfile
+            let moves: [String: String]
+            let existing: [String]
+            let count: Int
+            let result: RoutingProfile
+        }
+        struct File: Decodable { let cases: [Case] }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("rust-core/tests/conformance/renames.json"))
+        let cases = try JSONDecoder().decode(File.self, from: data).cases
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            var config = ProxyConfiguration(providerConfiguration: nil)
+            config.policies = []
+            config.profile = c.profile
+            let result = NodeRenames.applying(c.moves, to: config, existing: Set(c.existing))
+            XCTAssertEqual(result?.count ?? 0, c.count, c.name)
+            XCTAssertEqual(result?.configuration.profile ?? c.profile, c.result, c.name)
+        }
+    }
+
     func testReportedRenamesSurviveTheExtensionsSanitizing() throws {
         let json = #"{"id":"s1","nodes":2,"renames":[{"from":"A","to":"B"},{"from":"","to":"X"},{"from":"\#(String(repeating: "n", count: 300))","to":"Y"}]}"#
         let decoded = try JSONDecoder().decode(SubscriptionState.self, from: Data(json.utf8))
@@ -98,7 +124,8 @@ final class RenameMoverTests: XCTestCase {
         var hold = false
         lazy var mover = RenameMover(
             inputs: { [unowned self] in RenameMover.Inputs(canEdit: true, moves: NodeRenames.moves(from: states), configuration: configuration, existing: nodes) },
-            save: { [unowned self] config in
+            save: { [unowned self] build in
+                guard let config = build() else { return nil }
                 saved.append(config)
                 if hold { await withCheckedContinuation { gate = $0 } }
                 if failures > 0 { failures -= 1; return "没有生效" }
@@ -114,6 +141,19 @@ final class RenameMoverTests: XCTestCase {
 
     private func settle(_ harness: Harness) async {
         for _ in 0..<50 where harness.mover.isSaving { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testPendingMoveUsesTheConfigurationAtCommitTime() async {
+        let h = Harness()
+        h.configuration.policies = [policy("com.a", "A · s1")]
+        h.nodes = ["A2 · s1"]
+        h.states = ["s1": state([("A", "A2")])]
+        h.mover.run()
+        // The proposal is pending on the main actor behind another edit.
+        h.configuration.policies.append(policy("com.b", "stable"))
+        await settle(h)
+        XCTAssertEqual(h.saved.count, 1)
+        XCTAssertEqual(h.configuration.policies.map(\.action), [.proxy(target: "A2 · s1"), .proxy(target: "stable")])
     }
 
     func testRenamesThatArriveDuringASaveAreAppliedWhenItEnds() async {

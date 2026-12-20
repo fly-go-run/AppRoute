@@ -110,6 +110,10 @@ func (c *checker) close() {
 // the result that ended a moment ago, and measure anew; a check another caller started meanwhile is joined. Not fresh: join
 // the one in flight, or take the result of one that ended within checkReuse.
 func (c *checker) run(fresh bool) {
+	c.runCheck(fresh, c.batch)
+}
+
+func (c *checker) runCheck(fresh bool, measure func()) {
 	if len(c.members) == 0 || !c.o.env.enabled() {
 		return
 	}
@@ -148,7 +152,7 @@ func (c *checker) run(fresh bool) {
 	c.flight = f
 	c.mu.Unlock()
 
-	c.batch()
+	measure()
 
 	c.mu.Lock()
 	if c.flight == f {
@@ -175,7 +179,7 @@ func (c *checker) batch() {
 	for _, m := range c.members {
 		slots <- struct{}{}
 		// Queued behind the limit: look at the switch again when the task really starts.
-		if !c.o.env.enabled() || c.ctx.Err() != nil {
+		if !c.o.env.enabled() || c.ctx.Err() != nil || generation != c.o.env.generation() {
 			<-slots
 			break
 		}

@@ -42,8 +42,8 @@ struct NeutralSegmentedControl<Value: Hashable>: View {
         .fixedSize(horizontal: !fillsWidth, vertical: false)
         .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: displayed)
         .opacity(isEnabled ? 1 : 0.45)
-        .contentShape(.focusEffect, RoundedRectangle(cornerRadius: trackRadius, style: .continuous))
         .focusable(isEnabled)
+        .focusEffectDisabled()
         .onKeyPress(.leftArrow) { move(-1) }
         .onKeyPress(.rightArrow) { move(1) }
         .onChange(of: selection) { _, bound in

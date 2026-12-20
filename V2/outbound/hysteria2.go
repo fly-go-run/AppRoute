@@ -64,9 +64,10 @@ var (
 )
 
 type hy2 struct {
-	cfg      Hysteria2Config
-	pin      []byte
-	hopAddrs bool
+	idleTimeout time.Duration
+	cfg         Hysteria2Config
+	pin         []byte
+	hopAddrs    bool
 
 	mu      sync.Mutex
 	cur     *h2session
@@ -80,16 +81,21 @@ type h2session struct {
 	c   hyclient.Client
 	udp bool
 
-	// Active stream/UDP refcount + iOS idle reaper: upstream hyclient.Config clamps KeepAlivePeriod=0 back to 10s,
-	// so on iOS we drop the idle QUIC session 60s after active hits 0 (and immediately on device sleep via
-	// ResetIdleSession) while never interrupting active streams.
+	// A live stream or UDP association keeps its QUIC transport alive.
 	idleMu    sync.Mutex
 	active    int
 	closing   bool
 	idleTimer *time.Timer
 }
 
-const iosH2IdleClose = 60 * time.Second
+// MobileQUICIdleTimeout bounds keepalive traffic after the last application
+// closes its stream or association. Active transports keep their own tuning.
+func MobileQUICIdleTimeout() time.Duration {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		return time.Minute
+	}
+	return 0
+}
 
 // acquire reserves a slot on s before opening a stream/UDP association.
 // Returns false if s is already closing for idle reclamation (caller should dial a fresh session).
@@ -109,40 +115,45 @@ func (s *h2session) acquire() bool {
 }
 
 func (s *h2session) armIdleTimer(h *hy2) {
-	if runtime.GOOS != "ios" {
+	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
+	s.armIdleTimerLocked(h)
+}
+
+func (s *h2session) armIdleTimerLocked(h *hy2) {
+	if h.idleTimeout <= 0 || s.active != 0 || s.closing || s.idleTimer != nil {
 		return
 	}
-	s.idleMu.Lock()
-	if s.active == 0 && !s.closing && s.idleTimer == nil {
-		s.idleTimer = time.AfterFunc(iosH2IdleClose, func() {
-			if s.tryMarkIdleClosing() {
-				h.drop(s)
-			}
-		})
-	}
-	s.idleMu.Unlock()
+	// Stop cannot recall a callback already waiting on idleMu. Only the
+	// timer for the current idle period may retire the session.
+	var timer *time.Timer
+	timer = time.AfterFunc(h.idleTimeout, func() {
+		s.idleMu.Lock()
+		retire := s.idleTimer == timer && s.markIdleClosingLocked()
+		s.idleMu.Unlock()
+		if retire {
+			h.drop(s)
+		}
+	})
+	s.idleTimer = timer
 }
 
 func (s *h2session) release(h *hy2) {
 	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
 	if s.active > 0 {
 		s.active--
 	}
-	if runtime.GOOS == "ios" && s.active == 0 && !s.closing && s.idleTimer == nil {
-		s.idleTimer = time.AfterFunc(iosH2IdleClose, func() {
-			if s.tryMarkIdleClosing() {
-				h.drop(s)
-			}
-		})
-	}
-	s.idleMu.Unlock()
+	s.armIdleTimerLocked(h)
 }
 
-// tryMarkIdleClosing atomically transitions an idle session (active == 0) to closing so no concurrent
-// acquire() can reuse it before drop/Close completes.
 func (s *h2session) tryMarkIdleClosing() bool {
 	s.idleMu.Lock()
 	defer s.idleMu.Unlock()
+	return s.markIdleClosingLocked()
+}
+
+func (s *h2session) markIdleClosingLocked() bool {
 	if s.closing || s.active > 0 {
 		return false
 	}
@@ -175,7 +186,7 @@ type h2call struct {
 
 // NewHysteria2 checks the configuration; it opens nothing, the first dial connects.
 func NewHysteria2(cfg Hysteria2Config) (Outbound, error) {
-	h := &hy2{cfg: cfg}
+	h := &hy2{cfg: cfg, idleTimeout: MobileQUICIdleTimeout()}
 	if cfg.Server == "" {
 		return nil, errors.New("missing server")
 	}
@@ -405,7 +416,7 @@ func (h *hy2) run(ctx context.Context, c *h2call) {
 		err = errReset
 	case err == nil:
 		h.cur = s
-		// Arm the iOS idle timer immediately so a session whose initial dialer timed out
+		// Arm the mobile idle timer immediately so a session whose initial dialer timed out
 		// before acquire() still closes after 60s instead of pinging indefinitely.
 		s.armIdleTimer(h)
 	}
@@ -497,11 +508,11 @@ func (h *hy2) attempt(ctx context.Context, ip netip.Addr, budget time.Duration) 
 		quicCfg.MaxIdleTimeout = 60 * time.Second
 	}
 	cfg := &hyclient.Config{
-		ConnFactory: fac,
-		ServerAddr:  addr,
-		Auth:        h.cfg.Password,
-		TLSConfig:   tlsCfg,
-		QUICConfig:  quicCfg,
+		ConnFactory:     fac,
+		ServerAddr:      addr,
+		Auth:            h.cfg.Password,
+		TLSConfig:       tlsCfg,
+		QUICConfig:      quicCfg,
 		BandwidthConfig: hyclient.BandwidthConfig{MaxTx: h.cfg.UpBps, MaxRx: h.cfg.DownBps},
 		// The request goes out with the stream and the answer is read with the first read, as the node it replaces
 		// did: a dial costs no round trip.

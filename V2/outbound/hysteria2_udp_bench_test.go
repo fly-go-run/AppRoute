@@ -76,3 +76,21 @@ func TestH2PacketsReadDeadlineWithReusedTimer(t *testing.T) {
 		t.Fatal("a moved deadline did not end the read")
 	}
 }
+
+func TestH2PacketsLazyBuffer(t *testing.T) {
+	f := &fakeUDPConn{in: make(chan []byte, 1)}
+	p := newH2Packets(nil, nil, f)
+	defer p.Close()
+	var buf [16]byte
+	calls := 0
+	acquire := func() []byte { calls++; return buf[:] }
+	_ = p.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+	if _, _, err := p.ReadFromLazy(acquire); !errors.Is(err, os.ErrDeadlineExceeded) || calls != 0 {
+		t.Fatalf("idle: calls=%d err=%v", calls, err)
+	}
+	f.in <- []byte("ok")
+	_ = p.SetReadDeadline(time.Now().Add(time.Second))
+	if n, _, err := p.ReadFromLazy(acquire); err != nil || calls != 1 || string(buf[:n]) != "ok" {
+		t.Fatalf("delivery: calls=%d n=%d err=%v", calls, n, err)
+	}
+}

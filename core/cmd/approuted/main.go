@@ -24,6 +24,9 @@ func main() {
 	configPath := flag.String("config", "/etc/approuted/config.yaml", "path to approuted YAML config")
 	checkOnly := flag.Bool("check", false, "validate config and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	probePort := flag.Int("probe-dns", -1, "check DNS on a loopback UDP port and exit")
+	printMode := flag.Bool("print-dns-mode", false, "print the validated DNS mode and exit")
+	modeFile := flag.String("dns-mode-file", "", "write the startup DNS mode for the OpenWrt supervisor")
 	flag.Parse()
 
 	if *showVersion {
@@ -33,9 +36,19 @@ func main() {
 
 	logger := log.New(os.Stdout, "[approuted] ", log.LstdFlags)
 
+	if *probePort != -1 {
+		if err := probeDNS(*probePort); err != nil {
+			logger.Fatal(err)
+		}
+		return
+	}
 	loaded, err := loadConfig(*configPath)
 	if err != nil {
 		logger.Fatalf("load config: %v", err)
+	}
+	if *printMode {
+		fmt.Println(loaded.cfg.DNS.Mode)
+		return
 	}
 	if *checkOnly {
 		if _, err := engine.ParseProfile(loaded.engineOpts.Profile); err != nil {
@@ -59,12 +72,17 @@ func main() {
 		logger.Printf("WARNING: controller is listening on non-loopback %s without controller.secret; configure controller.secret to protect API access", loaded.cfg.Controller.Listen)
 	}
 	engine.SetOutboundMark(loaded.cfg.Inbound.FWMark)
+	// Bound DIRECT upstream UDP sockets on routers so anomalous UDP fan-out or
+	// external firewall loops can never exhaust the host's ephemeral port range.
+	engine.SetDirectUDPSocketLimit(4096)
 	if loaded.cfg.DNS.Mode == "fake-ip" {
 		if err := engine.SetEnhancedMode(engine.EnhancedOn, loaded.cfg.DNS.FakeIPRange); err != nil {
 			logger.Fatalf("set fake-ip mode: %v", err)
 		}
 	}
 
+	history := newAvailability(loaded.cfg.HomeDir, loaded.cfg.DNS.Listen, loaded.cfg.Inbound.SocksListen)
+	engine.SetAvailabilityHandler(history.snapshot)
 	engine.SetStaticUIHandler(ui.Handler())
 	engine.SetRESTBasePath(loaded.cfg.Controller.BasePath)
 	var currentMu sync.RWMutex
@@ -138,9 +156,14 @@ func main() {
 	if loaded.cfg.Inbound.TProxyPort > 0 {
 		logger.Printf("tproxy listening on :%d (ipv6=%v)", loaded.cfg.Inbound.TProxyPort, loaded.cfg.Inbound.IPv6)
 	}
+	engine.SetTProxyUDPStatsHandler(func() any { return tproxySrv.UDPStats() })
 
 	nodeBypass := router.NewNodeBypassManager("inet approuted", "node_bypass_v4", 5*time.Minute, logger)
 	nodeBypass.Start()
+
+	conflictMon := router.NewConflictMonitor(30*time.Second, tproxySrv.UDPStats, tproxySrv.SetEmergencyLocalUDPCap, logger)
+	conflictMon.Start()
+	engine.SetRouterConflictsHandler(func() any { return conflictMon.Status() })
 
 	var reloadMu sync.Mutex
 	reload := func() error {
@@ -181,12 +204,40 @@ func main() {
 		return nil
 	}
 	engine.SetReloadHandler(reload)
+	engine.SetRouterModeHandler(func(mode string) error {
+		currentMu.RLock()
+		home, prev := currentLoaded.cfg.HomeDir, currentLoaded.cfg.OutboundMode
+		currentMu.RUnlock()
+		if mode == prev {
+			return nil
+		}
+		if err := writeOutboundMode(home, mode); err != nil {
+			return err
+		}
+		if err := reload(); err != nil {
+			_ = writeOutboundMode(home, prev)
+			return err
+		}
+		logger.Printf("outbound mode: %s -> %s (new connections)", prev, mode)
+		return nil
+	})
 
+	if *modeFile != "" {
+		// DNS mode is a restart-only setting. The wrapper passes this value to
+		// nft even if the YAML changes while the data plane is starting.
+		if err := os.WriteFile(*modeFile, []byte(loaded.cfg.DNS.Mode+"\n"), 0600); err != nil {
+			logger.Fatalf("publish startup DNS mode: %v", err)
+		}
+	}
 	// Open the REST controller ONLY after every data-plane inbound and initial node-bypass snapshot is active,
 	// so init readiness probes (/version) never activate nftables/dnsmasq before traffic can be served.
 	if err := engine.StartController(); err != nil {
 		engine.SetReloadHandler(nil)
+		engine.SetRouterModeHandler(nil)
 		engine.SetStrictDestinationMatcher(nil)
+		engine.SetTProxyUDPStatsHandler(nil)
+		engine.SetRouterConflictsHandler(nil)
+		conflictMon.Close()
 		nodeBypass.Close()
 		_ = tproxySrv.Close()
 		_ = redirSrv.Close()
@@ -197,6 +248,7 @@ func main() {
 	}
 	logger.Printf("controller listening on %s", loaded.cfg.Controller.Listen)
 
+	go history.run()
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	for sig := range sigCh {
@@ -211,7 +263,12 @@ func main() {
 	}
 
 	engine.SetReloadHandler(nil)
+	engine.SetRouterModeHandler(nil)
 	engine.SetStrictDestinationMatcher(nil)
+	engine.SetTProxyUDPStatsHandler(nil)
+	engine.SetRouterConflictsHandler(nil)
+	engine.SetDirectUDPSocketLimit(0)
+	conflictMon.Close()
 	nodeBypass.Close()
 	_ = tproxySrv.Close()
 	_ = redirSrv.Close()

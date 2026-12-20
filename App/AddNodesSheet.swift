@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 添加节点…: the preview of what was pasted (AN1). There is no input field: a link arrives by ⌘V, the PasteButton, a drop or the
+/// 粘贴链接…: the preview of what was pasted (AN1). There is no input field: a link arrives by ⌘V, the PasteButton, a drop or the
 /// prefill, is parsed into rows and is never shown back as text. The pasted lines live in this view's @State only (no SceneStorage,
 /// no UserDefaults): they hold credentials. With `replacing` it is the single-link form of 替换链接….
 struct AddNodesSheet: View {
@@ -56,7 +56,7 @@ struct AddNodesSheet: View {
         let rows = rows
         let count = rows.filter(isChecked).count
         VStack(alignment: .leading, spacing: 12) {
-            Text(request.replacing.map { "替换 \($0) 的链接" } ?? "添加节点").font(.headline)
+            Text(request.replacing.map { "替换 \($0) 的链接" } ?? "粘贴链接").font(.headline)
             if rows.isEmpty {
                 emptyState
             } else {
@@ -124,7 +124,8 @@ struct AddNodesSheet: View {
             Image(systemName: "doc.on.clipboard").font(.system(size: 30)).foregroundStyle(.secondary)
                 .padding(.bottom, 2)
                 .accessibilityHidden(true)
-            Text(isReplacing ? "粘贴新的分享链接" : "粘贴分享链接").font(.title3.weight(.semibold))
+            // The sheet's title already says 粘贴链接; a replacement says which link it replaces, so its new link is named here.
+            if isReplacing { Text("粘贴新的分享链接").font(.title3.weight(.semibold)) }
             Text("拷贝链接后按 ⌘V，或拖到这里").foregroundStyle(.secondary)
             // The system control reads the pasteboard on the owner's click, so the privacy alert never appears.
             PasteButton(payloadType: String.self) { strings in add(strings.joined(separator: "\n")) }

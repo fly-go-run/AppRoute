@@ -13,8 +13,6 @@ enum ServiceRouting {
         var label: String
         /// The node the group resolves to when it is not a node itself (跟随节点选择, 自动选择); nil otherwise.
         var resolvedHelp: String?
-        /// The measured delay of the currently resolved node (nil when direct, unmeasured, or not live).
-        var resolvedDelay: DelayState? = nil
         /// The choice names a member the group no longer has (a node a subscription update removed, kept in what was remembered):
         /// the row says 目标已失效.
         var targetIsGone = false
@@ -40,18 +38,56 @@ enum ServiceRouting {
         var regions: [Region] = []
     }
 
+    /// An import can own a group with the same name as a built-in.
+    /// The split AI groups always have a parent or a legacy region layout.
+    static func isService(_ name: String, in profile: RoutingProfile) -> Bool {
+        guard !profile.localSources.contains(where: { $0.groups.contains(name) }) else { return false }
+        if name == legacyForeignAI {
+            return !profile.groups.contains { $0.name == DefaultProfile.foreignAI }
+        }
+        guard DefaultProfile.specificForeignAIGroups.contains(name) else {
+            return DefaultProfile.serviceGroups.contains(name)
+        }
+        guard let group = profile.groups.first(where: { $0.name == name }), group.type == .select,
+              group.sources.isEmpty, group.excludeFilter == nil else { return false }
+        if group.members.contains(DefaultProfile.foreignAI) { return true }
+        guard let entry = DefaultProfile.specificForeignAIRuleSets.first(where: { $0.target == name }),
+              profile.ruleSets.contains(where: { $0.name == entry.set.name && $0.url == entry.set.url }) else { return false }
+        return group.members.contains(CoreDefaults.selectGroup) && profile.groups.contains {
+            $0.type == .urlTest && group.members.contains($0.name)
+        }
+    }
+
     /// The service groups among `groups`, in the order the page lists them. Only built-in service groups: an imported or user-made
     /// group is never shown as a service, even when it is a select group (it is under 策略组…). A group that is not loaded or has
     /// no member is left out.
-    static func rows(_ groups: [GroupSnapshot]) -> [Row] {
+    static func rows(_ groups: [GroupSnapshot], profile: RoutingProfile? = nil) -> [Row] {
         let hasNewForeignAI = groups.contains { $0.name == DefaultProfile.foreignAI }
         return DefaultProfile.serviceGroups.compactMap { name in
             // If foreign-AI split migration was skipped (e.g. a user node named Claude), keep showing the legacy 「国外 AI」 row.
             let lookup = (name == DefaultProfile.foreignAI && !hasNewForeignAI) ? legacyForeignAI : name
+            if let profile, !isService(lookup, in: profile) { return nil }
             guard let group = groups.first(where: { $0.name == lookup }), group.kind == .selector, group.availability == .available,
                   !group.rows.isEmpty else { return nil }
             return row(for: group)
         }
+    }
+
+    /// 概览 shows up to three choices. A service inheriting the shared AI policy needs no
+    /// separate slot when the parent is visible. Explicit choices take priority.
+    static func featured(from rows: [Row]) -> [Row] {
+        let customised = rows.filter { row in
+            guard let current = row.current else { return false }
+            return current != DefaultProfile.defaultChoice(for: row.name)
+        }
+        var picked = Array(customised.prefix(3))
+        let defaults = [DefaultProfile.foreignAI, legacyForeignAI, "流媒体", "Telegram", "谷歌服务"]
+        for name in defaults where picked.count < 3 {
+            if let row = rows.first(where: { $0.name == name }), !picked.contains(where: { $0.id == row.id }) {
+                picked.append(row)
+            }
+        }
+        return picked
     }
 
     static func row(for group: GroupSnapshot) -> Row {
@@ -83,9 +119,7 @@ enum ServiceRouting {
             return "当前节点：\(NodeFlag.prefixed(ProxyTypeLabel.displayName(node)))"
         }()
         let gone = current.map { member in !group.rows.contains { $0.name == member } } ?? false
-        let isDirect = current == "DIRECT" || group.currentNode == "DIRECT"
-        let delay: DelayState? = isDirect ? nil : group.currentDelay
-        return Row(name: group.name, current: current, label: label, resolvedHelp: resolved, resolvedDelay: delay, targetIsGone: gone, menu: menu)
+        return Row(name: group.name, current: current, label: label, resolvedHelp: resolved, targetIsGone: gone, menu: menu)
     }
 
     static let followLabel = "跟随节点选择"
@@ -123,7 +157,7 @@ enum ServiceRouting {
         var changed = false
         for index in profile.groups.indices {
             let group = profile.groups[index]
-            guard DefaultProfile.serviceGroups.contains(group.name) || group.name == legacyForeignAI,
+            guard isService(group.name, in: profile),
                   group.type == .select, group.filter == nil, group.sources.isEmpty,
                   group.excludeFilter == nil, Set(group.members).isSubset(of: usual) else { continue }
             profile.groups[index].filter = RoutingProfile.allNodesFilter
@@ -146,11 +180,21 @@ enum ServiceRouting {
     /// `pendingSelections["其他国外 AI"]` when no pending choice already exists so upgrading preserves the live choice.
     static func migrateForeignAISplit(_ configuration: ProxyConfiguration, rememberedForeignAI: String? = nil) -> ProxyConfiguration? {
         guard let profile = configuration.profile else { return nil }
-        let newNames = Set(DefaultProfile.specificForeignAIGroups + [DefaultProfile.foreignAI])
-        guard !newNames.contains(where: { ProfileMigration.hasNode(named: $0, in: configuration.shareLinks) }) else { return nil }
-        guard let result = DefaultProfile.splitForeignAI(profile: profile, rules: configuration.rules) else { return nil }
+        guard let result = DefaultProfile.splitForeignAI(profile: profile, rules: configuration.rules,
+                                                         shareLinks: configuration.shareLinks) else { return nil }
 
         var migrated = configuration
+        // Rollback shares the current policies. If the old snapshot cannot
+        // safely adopt the same group name, keep the entire configuration.
+        if var last = migrated.lastGood, let lastProfile = last.profile {
+            if let split = DefaultProfile.splitForeignAI(profile: lastProfile, rules: last.rules, shareLinks: last.shareLinks) {
+                last.profile = split.profile
+                last.rules = split.rules
+                migrated.lastGood = last
+            } else if lastProfile.groups.contains(where: { $0.name == legacyForeignAI }) {
+                return nil
+            }
+        }
         migrated.profile = result.profile
         migrated.rules = result.rules
         for index in migrated.policies.indices {
@@ -163,17 +207,13 @@ enum ServiceRouting {
             default: break
             }
         }
-        if let remembered = migrated.pendingSelections.removeValue(forKey: legacyForeignAI) {
-            migrated.pendingSelections[DefaultProfile.foreignAI] = remembered
-        } else if let remembered = rememberedForeignAI?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !remembered.isEmpty, migrated.pendingSelections[DefaultProfile.foreignAI] == nil {
-            migrated.pendingSelections[DefaultProfile.foreignAI] = remembered
+        let pending = migrated.pendingSelections.removeValue(forKey: legacyForeignAI)
+        if migrated.pendingSelections[DefaultProfile.foreignAI] == nil,
+           let choice = pending ?? rememberedForeignAI?.trimmingCharacters(in: .whitespacesAndNewlines), !choice.isEmpty {
+            migrated.pendingSelections[DefaultProfile.foreignAI] = choice
         }
-        if var last = migrated.lastGood, let lastProfile = last.profile,
-           let movedLast = DefaultProfile.splitForeignAI(profile: lastProfile, rules: last.rules) {
-            last.profile = movedLast.profile
-            last.rules = movedLast.rules
-            migrated.lastGood = last
+        migrated.pendingSelections = migrated.pendingSelections.mapValues {
+            $0 == legacyForeignAI ? DefaultProfile.foreignAI : $0
         }
         return migrated
     }

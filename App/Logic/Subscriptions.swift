@@ -174,8 +174,6 @@ struct SubscriptionRow: Identifiable, Equatable {
     var updated: String?
     /// `12.4 / 200 GB` (used / total), when the server reports a quota.
     var usage: String?
-    /// Fraction of quota consumed (0...1), nil when total is unknown or 0.
-    var usageShare: Double? = nil
     /// The tooltip of the usage figure when the quota is nearly gone (`流量将用完`): the figure stays, the warning is not a word beside it.
     var usageHelp: String?
     /// Replaces the usage, one exception at a time: `已到期` (wins over a failed update), `流量已用完` or a failure (`无法更新` while the
@@ -207,9 +205,6 @@ struct SubscriptionRow: Identifiable, Equatable {
             return row
         }
         row.usage = usageText(state)
-        if let total = state.total, total > 0, let used = state.used {
-            row.usageShare = min(max(Double(used) / Double(total), 0), 1)
-        }
         let failed = state.error.map { $0 != "duplicate-name" } ?? false
         let failure = failed ? SubscriptionFailure.text(kind: state.error, reason: state.reason) : nil
         // A failure with no node says it all (`没有节点` already explains why there is nothing to list), so it is never joined by 未更新.
@@ -275,121 +270,8 @@ struct SubscriptionRow: Identifiable, Equatable {
     private static func updatedText(_ date: Date, now: Date) -> String { RuleSetRow.age(of: date, now: now) + "更新" }
 }
 
-/// Edits of the stored configuration that a subscription operation implies, as plain functions on `ProxyConfiguration` so the
-/// cascade can be tested without the controller. The URL goes to `secretURLs` and nowhere else.
-enum SubscriptionEdit {
-    static let intervals: [(seconds: Int, label: String)] = [(21600, "6 小时"), (43200, "12 小时"), (86400, "24 小时"),
-        (RoutingProfile.Subscription.manualInterval, "不自动更新"),
-    ]
-
-    /// The Picker's selection for a stored interval: itself when it is one of `intervals` (including 不自动更新), else the
-    /// default (a profile written by hand or by a later version).
-    static func pickerValue(for interval: Int) -> Int {
-        intervals.contains { $0.seconds == interval } ? interval : RoutingProfile.Subscription.defaultInterval
-    }
-
-    enum Problem: Error, Equatable {
-        case emptyName
-        case invalidURL
-        case unknown
-        /// The last node source: the core takes no configuration without a share link or a subscription.
-        case lastSource
-
-        var text: String {
-            switch self {
-            case .emptyName: return "填写名称"
-            case .invalidURL: return "地址需要以 http:// 或 https:// 开头"
-            case .unknown: return "找不到这个订阅"
-            case .lastSource: return "至少保留一个节点或订阅"
-            }
-        }
-    }
-
-    /// An http or https URL with a host; the same check the core makes. Returns the trimmed text.
-    static func validURL(_ text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let components = URLComponents(string: trimmed), let scheme = components.scheme?.lowercased(),
-              scheme == "http" || scheme == "https", let host = components.host, !host.isEmpty,
-              !trimmed.contains(where: { $0.isNewline }),
-              !host.contains(where: { $0.isWhitespace || "/@?#\\".contains($0) }), components.url != nil else { return nil }
-        return trimmed
-    }
-
-    /// The only part of a subscription address the UI can reveal. It cannot fall back to the raw string on parse failure.
-    static func sourceHost(_ text: String?) -> String? {
-        guard let text, let valid = validURL(text) else { return nil }
-        return URLComponents(string: valid)?.host
-    }
-
-    /// A short id the core accepts (`[A-Za-z0-9_-]{1,32}`) that no subscription has: 8 lowercase letters and digits.
-    static func newID(avoiding existing: Set<String>, using generator: inout some RandomNumberGenerator) -> String {
-        let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789")
-        while true {
-            let id = String((0..<8).map { _ in alphabet.randomElement(using: &generator) ?? "a" })
-            if !existing.contains(id) { return id }
-        }
-    }
-
-    static func adding(name: String, url: String, interval: Int, id: String, to configuration: ProxyConfiguration) -> Result<ProxyConfiguration, Problem> {
-        guard let address = validURL(url) else { return .failure(.invalidURL) }
-        // A blank name is the address's host (never the path or query: those can hold a token).
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedName = typed.isEmpty ? (URLComponents(string: address)?.host ?? "订阅") : typed
-        var result = configuration
-        var profile = result.profile ?? RoutingProfile()
-        profile.subscriptions.append(.init(id: id, name: trimmedName, interval: interval))
-        result.profile = profile
-        result.secretURLs[id] = address
-        return .success(result)
-    }
-
-    /// Display name only: the id and everything that refers to the subscription's nodes stay.
-    static func renaming(_ id: String, to name: String, in configuration: ProxyConfiguration) -> Result<ProxyConfiguration, Problem> {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure(.emptyName) }
-        guard var profile = configuration.profile, let index = profile.subscriptions.firstIndex(where: { $0.id == id }) else { return .failure(.unknown) }
-        profile.subscriptions[index].name = trimmed
-        var result = configuration
-        result.profile = profile
-        return .success(result)
-    }
-
-    /// A new address (and interval) for the subscription; the name and id stay.
-    static func updating(_ id: String, url: String?, interval: Int, in configuration: ProxyConfiguration) -> Result<ProxyConfiguration, Problem> {
-        guard var profile = configuration.profile, let index = profile.subscriptions.firstIndex(where: { $0.id == id }) else { return .failure(.unknown) }
-        var result = configuration
-        if let url {
-            guard let address = validURL(url) else { return .failure(.invalidURL) }
-            result.secretURLs[id] = address
-        }
-        profile.subscriptions[index].interval = interval
-        result.profile = profile
-        return .success(result)
-    }
-
-    /// The configuration without the subscription and its URL. App policies, rules and chains that name its nodes are left as
-    /// they are: the core reports those targets missing and blocks them (a strict app is never sent anywhere else).
-    static func deleting(_ id: String, from configuration: ProxyConfiguration) -> Result<ProxyConfiguration, Problem> {
-        guard var profile = configuration.profile, profile.subscriptions.contains(where: { $0.id == id }) else { return .failure(.unknown) }
-        // Refused before anything is saved: the core would refuse a configuration without a node source and the stored copy would
-        // drift from the running core.
-        if profile.subscriptions.count == 1, !configuration.hasShareLinks, profile.localSources.isEmpty { return .failure(.lastSource) }
-        profile.subscriptions.removeAll { $0.id == id }
-        var result = configuration
-        result.profile = profile
-        result.secretURLs[id] = nil
-        return .success(result)
-    }
-
-    /// Undoes an add that the core refused: only the added subscription and its address go, from the configuration as it is now.
-    /// Whatever changed while the fetch ran (app policies, rules, other nodes) stays.
-    static func rollingBack(_ id: String, from configuration: ProxyConfiguration) -> ProxyConfiguration {
-        var result = configuration
-        result.profile?.subscriptions.removeAll { $0.id == id }
-        result.secretURLs[id] = nil
-        return result
-    }
-
+/// The Mac's part of `SubscriptionEdit` (`SubscriptionEdit.swift`): node names come from the core's reported state.
+extension SubscriptionEdit {
     /// The core names of a subscription's nodes, from its last state.
     static func nodeNames(of id: String, state: SubscriptionState?) -> Set<String> {
         Set((state?.nodeList ?? []).map { SubscriptionNodeNames.internalName(original: $0.name, id: id) })

@@ -134,10 +134,15 @@ enum DefaultProfile {
         (RoutingProfile.RuleSet(name: "geosite-gemini", url: "\(base)/geosite/google-deepmind.txt", behavior: .domain, format: .text), gemini),
     ]
 
-    static func make() -> (profile: RoutingProfile, rules: String) {
+    /// Reconstruct the old defaults when a previous build saved rules without
+    /// their profile, or a manual node already owns one of the new group names.
+    static func make(legacyAI: Bool = false) -> (profile: RoutingProfile, rules: String) {
+        func included(_ name: String) -> Bool { !legacyAI || !specificForeignAIGroups.contains(name) }
+        func target(_ name: String) -> String { legacyAI && name == foreignAI ? legacyForeignAI : name }
+
         // A service group holds 节点选择, 自动选择, DIRECT and every node (`allNodesFilter`), so 规则 can point it at one node
         // directly; specific AI groups also include 其他国外 AI first so they inherit it unless customised.
-        let groups = serviceGroups.map { name in
+        let groups = serviceGroups.filter(included).map { name in
             let startsDirect = directServiceGroups.contains(name)
             let isSpecificAI = specificForeignAIGroups.contains(name)
             let members: [String]
@@ -152,16 +157,17 @@ enum DefaultProfile {
                 members = [proxy, CoreDefaults.autoGroup, direct]
                 initial = proxy
             }
-            return RoutingProfile.Group(name: name, type: .select, members: members, initial: initial, filter: RoutingProfile.allNodesFilter)
+            return RoutingProfile.Group(name: target(name), type: .select, members: members, initial: initial, filter: RoutingProfile.allNodesFilter)
         }
 
-        let entries = domainPass + noResolveIPs + resolvingIPs
+        let domains = domainPass.filter { included($0.target) }
+        let entries = domains + noResolveIPs + resolvingIPs
         let ruleSets = entries.map {
             RoutingProfile.RuleSet(name: $0.name, url: url(base: base, $0, ext: "txt"), behavior: $0.behavior, format: .text)
         }
 
         var rules = ["# AppRoute 内置默认规则"]
-        rules += domainPass.map { "RULE-SET,\($0.name),\($0.target)" }
+        rules += domains.map { "RULE-SET,\($0.name),\(target($0.target))" }
         rules += noResolveIPs.map { "RULE-SET,\($0.name),\($0.target),no-resolve" }
         // Not no-resolve: a domain that matched nothing above is resolved once here and judged by IP.
         rules += resolvingIPs.map { "RULE-SET,\($0.name),\($0.target)" }
@@ -171,25 +177,52 @@ enum DefaultProfile {
         return (profile, rules.joined(separator: "\n") + "\n")
     }
 
+    static func usesLegacyForeignAI(_ rules: String) -> Bool {
+        let lines = rules.components(separatedBy: .newlines)
+        guard !lines.contains(where: { line in
+            specificForeignAIRuleSets.contains { ruleSetTarget(in: line, setName: $0.set.name) != nil }
+        }) else { return false }
+        return lines.contains { line in
+            if let target = ruleSetTarget(in: line, setName: "geosite-ai") { return target != foreignAI }
+            return renamingRuleTarget(in: line, from: legacyForeignAI, to: foreignAI) != nil
+        }
+    }
+
     /// Splits a saved profile's built-in 「国外 AI」 group into Claude, OpenAI, Gemini + 「其他国外 AI」. Shared by macOS and iOS.
     ///
     /// - When `rules` has no `RULE-SET,geosite-ai,…` line (e.g. an imported Clash config replaced the rules), only renames
     ///   「国外 AI」 → 「其他国外 AI」 without inserting unused groups or rule sets.
     /// - When the owner customised the `RULE-SET,geosite-ai,<target>` target (e.g. `REJECT` or `DIRECT`), the newly inserted
     ///   Claude / OpenAI / Gemini rule lines preserve that exact target so custom routing is never bypassed.
-    static func splitForeignAI(profile: RoutingProfile, rules: String) -> (profile: RoutingProfile, rules: String)? {
+    static func splitForeignAI(profile: RoutingProfile, rules: String, shareLinks: String) -> (profile: RoutingProfile, rules: String)? {
+        // A build that renamed the group without its parents may already have
+        // saved the new profile. Repair only dangling references, never a real node.
+        if let current = profile.groups.first(where: { $0.name == foreignAI && $0.type == .select }),
+           current.filter == RoutingProfile.allNodesFilter,
+           !profile.groups.contains(where: { $0.name == legacyForeignAI }),
+           !profile.localSources.contains(where: { $0.groups.contains(foreignAI) }),
+           profile.groups.contains(where: { $0.members.contains(legacyForeignAI) }),
+           !ShareLinks.containsNode(namedAnyOf: [legacyForeignAI], in: shareLinks) {
+            var repaired = profile
+            renameMemberReferences(in: &repaired)
+            return (repaired, rules)
+        }
         guard let foreignIndex = profile.groups.firstIndex(where: { $0.name == legacyForeignAI && $0.type == .select }),
+              !profile.localSources.contains(where: { $0.groups.contains(legacyForeignAI) }),
               !profile.groups.contains(where: { $0.name == foreignAI }),
               !profile.groups.contains(where: { specificForeignAIGroups.contains($0.name) }) else {
             return nil
         }
-        var profile = profile
-        profile.groups[foreignIndex].name = foreignAI
-
         let normalized = rules.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
         let hasGeositeAIRule = lines.contains { ruleSetTarget(in: $0, setName: "geosite-ai") != nil }
 
+        let introduced = hasGeositeAIRule ? specificForeignAIGroups + [foreignAI] : [foreignAI]
+        guard !ShareLinks.containsNode(namedAnyOf: Set(introduced), in: shareLinks) else { return nil }
+
+        var profile = profile
+        profile.groups[foreignIndex].name = foreignAI
+        renameMemberReferences(in: &profile)
         let existingSets = Set(profile.ruleSets.map(\.name))
         let toAdd = hasGeositeAIRule ? specificForeignAIRuleSets.filter { !existingSets.contains($0.set.name) } : []
         if hasGeositeAIRule {
@@ -221,6 +254,17 @@ enum DefaultProfile {
             out.append(renamingRuleTarget(in: line, from: legacyForeignAI, to: foreignAI) ?? line)
         }
         return (profile, out.joined(separator: "\n"))
+    }
+
+    private static func renameMemberReferences(in profile: inout RoutingProfile) {
+        // Missing members are silently dropped by expandGroups, possibly
+        // leaving DIRECT as the only remaining member of a parent group.
+        for index in profile.groups.indices {
+            profile.groups[index].members = profile.groups[index].members.map { $0 == legacyForeignAI ? foreignAI : $0 }
+            if profile.groups[index].initial == legacyForeignAI {
+                profile.groups[index].initial = foreignAI
+            }
+        }
     }
 
     private static func ruleSetTarget(in line: String, setName: String) -> String? {

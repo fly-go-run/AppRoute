@@ -111,6 +111,19 @@ func diagnosticResult(result probeResult) string {
 }
 
 func startNetworkDiagnostics() {
+	if diagnosticWindow <= 0 {
+		return
+	}
+	// PacketTunnel uses aggregate runtime snapshots. Only start the separate
+	// event-window worker if an event consumer was registered before Start.
+	if mobileMaintenance {
+		eventMu.RLock()
+		listening := eventSink != nil
+		eventMu.RUnlock()
+		if !listening {
+			return
+		}
+	}
 	network.mu.Lock()
 	gen, state := network.gen, network.state
 	network.mu.Unlock()

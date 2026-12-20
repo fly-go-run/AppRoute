@@ -8,7 +8,8 @@
 //   - the reply carries the query's ID and question as asked, RA set, and the upstream's RCODE; NXDOMAIN and NODATA are
 //     answers, SERVFAIL and REFUSED from an upstream are failures (the next upstream's answer is used, or an error returned);
 //   - the upstream sees a fresh random ID, RD set and an OPT of our own (UDP size 1232, DO copied from the query); an upstream
-//     that answers FORMERR to it is asked again without OPT; OPT never reaches the cache or the reply;
+//     that answers FORMERR or misplaces OPT is retried without EDNS unless DO is set. A successful fallback is
+//     remembered briefly for that server. OPT never reaches the cache or the reply;
 //   - a truncated UDP reply is asked again over TCP at the same address, and an unusable one is an error;
 //   - answers are cached for the smallest TTL of the answer section, NXDOMAIN and NODATA for the SOA's negative TTL, never
 //     longer than an hour; failures are not cached; the cache is bounded and evicts the least recently used;
@@ -103,7 +104,7 @@ var (
 	ErrNoAddress = errors.New("dns: no address")
 	// ErrClosed: the Resolver was closed.
 	ErrClosed = errors.New("dns: resolver closed")
-	// ErrSystemExchangeFallback tells systemUpstream to fall back from Options.SystemExchange to Options.System.
+	// ErrSystemExchangeFallback tells askSystem to fall back from Options.SystemExchange to Options.System.
 	ErrSystemExchangeFallback = errors.New("dns: fall back to system server list")
 	errBadQuery               = errors.New("dns: query must have exactly one question of class IN")
 )
@@ -117,6 +118,8 @@ type Resolver struct {
 	boot    *Resolver     // nil without Bootstrap
 	gen     atomic.Uint64 // bumped by Reset: an answer fetched under an older one is not cached
 	genMu   sync.Mutex    // makes Reset's bump and fetch's check-and-put one step each, so no stale answer lands after a bump
+
+	noEDNSUntil map[Server]time.Time // protected by genMu, scoped to this network
 
 	mu     sync.Mutex
 	ups    map[Server]upstream
@@ -160,6 +163,7 @@ func (r *Resolver) ClearCache() {
 func (r *Resolver) Reset() {
 	r.genMu.Lock()
 	r.gen.Add(1)
+	r.noEDNSUntil = nil
 	r.genMu.Unlock()
 	r.mu.Lock()
 	ups := make([]upstream, 0, len(r.ups))
@@ -247,11 +251,10 @@ func (r *Resolver) fetch(ctx context.Context, k cacheKey, q *dns.Msg, gen uint64
 	}
 	do := k.do
 	m, err := r.race(ctx, len(servers), func(ctx context.Context, i int) (*dns.Msg, error) {
-		u, err := r.upstream(servers[i])
-		if err != nil {
-			return nil, err
+		if servers[i].Kind == System {
+			return r.askSystem(ctx, q, do, gen)
 		}
-		return r.ask(ctx, u, q, do)
+		return r.ask(ctx, servers[i], q, do, gen)
 	})
 	if err != nil {
 		return nil, err
@@ -282,13 +285,38 @@ type rcodeError int
 
 func (e rcodeError) Error() string { return "dns: server answered " + dns.RcodeToString[int(e)] }
 
-// ask puts the question to one upstream and checks what comes back: a usable answer, with our OPT stripped, or an error.
-func (r *Resolver) ask(ctx context.Context, u upstream, q *dns.Msg, do bool) (*dns.Msg, error) {
+const ednsFallbackTTL = 5 * time.Minute
+
+var errMisplacedOPT = errors.New("dns: OPT outside additional section")
+
+// Retry only the affected endpoint. EDNS carries DO, so a DNSSEC query must never be downgraded (RFC 6891 §6.2.2).
+func (r *Resolver) ask(ctx context.Context, server Server, q *dns.Msg, do bool, gen uint64) (*dns.Msg, error) {
+	u, err := r.upstream(server)
+	if err != nil {
+		return nil, err
+	}
+	if !do {
+		r.genMu.Lock()
+		until := r.noEDNSUntil[server]
+		r.genMu.Unlock()
+		if !until.IsZero() && time.Now().Before(until) {
+			return r.askOnce(ctx, u, q, do, false)
+		}
+	}
 	m, err := r.askOnce(ctx, u, q, do, true)
-	var rc rcodeError
-	if errors.As(err, &rc) && int(rc) == dns.RcodeFormatError {
-		// An upstream that does not understand EDNS: ask without it (RFC 6891, 7).
-		m, err = r.askOnce(ctx, u, q, do, false)
+	if do || (err != errMisplacedOPT && err != rcodeError(dns.RcodeFormatError)) {
+		return m, err
+	}
+	m, err = r.askOnce(ctx, u, q, do, false)
+	if err == nil {
+		r.genMu.Lock()
+		if r.gen.Load() == gen {
+			if r.noEDNSUntil == nil {
+				r.noEDNSUntil = make(map[Server]time.Time)
+			}
+			r.noEDNSUntil[server] = time.Now().Add(ednsFallbackTTL)
+		}
+		r.genMu.Unlock()
 	}
 	return m, err
 }
@@ -299,6 +327,19 @@ func (r *Resolver) askOnce(ctx context.Context, u upstream, q *dns.Msg, do, edns
 	m, err := u.exchange(ctx, wire)
 	if err != nil {
 		return nil, err
+	}
+	return checkedReply(m)
+}
+
+func checkedReply(m *dns.Msg) (*dns.Msg, error) {
+	// A misplaced OPT shifts section boundaries. Never treat the result as NODATA
+	// or promote an address from Additional into the answer.
+	for _, section := range [][]dns.RR{m.Answer, m.Ns} {
+		for _, rr := range section {
+			if rr.Header().Rrtype == dns.TypeOPT {
+				return nil, errMisplacedOPT
+			}
+		}
 	}
 	if m.Rcode != dns.RcodeSuccess && m.Rcode != dns.RcodeNameError {
 		return nil, rcodeError(m.Rcode)

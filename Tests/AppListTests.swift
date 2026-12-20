@@ -130,7 +130,7 @@ final class AppListTests: XCTestCase {
         XCTAssertNil(AppIdentity(record: unknown).policyMatch)
         let entry = AppList.sections(stats: stats([unknown]), policies: []).others.first
         XCTAssertEqual(entry?.canSetPolicy, false)
-        XCTAssertNil(entry?.listWord, "nothing can be set, so no policy word")
+        XCTAssertNil(entry?.listWord(), "nothing can be set, so no policy word")
     }
 
     func testValuesTheRuleSyntaxCannotCarryAreNotSelectable() {
@@ -158,16 +158,44 @@ final class AppListTests: XCTestCase {
         let policies = [policy("com.a", "Alpha", .proxy(target: "旧组")), policy("com.b", "Beta", .proxy(target: "AI")),
                         policy("com.c", "Gamma", .direct), policy("com.d", "Delta", .block)]
         let sections = AppList.sections(stats: [], policies: policies, missingTargets: ["旧组"])
-        let words = Dictionary(uniqueKeysWithValues: sections.configured.map { ($0.name, $0.listWord) })
+        let words = Dictionary(uniqueKeysWithValues: sections.configured.map { ($0.name, $0.listWord()) })
         XCTAssertEqual(words.count, 4)
         XCTAssertNil(words["Alpha"] ?? nil, "no word: the 目标已失效 badge says it, the old name is in its tooltip")
-        XCTAssertEqual(words["Beta"], "代理")
+        XCTAssertEqual(words["Beta"], "AI", "代理 is written as its target")
         XCTAssertEqual(words["Gamma"], "直连")
         XCTAssertEqual(words["Delta"], "拦截")
     }
 
+    func testListWordOfAProxyAppIsItsNodeOrGroup() {
+        let policies = [policy("com.a", "Alpha", .proxy(target: "香港 01")), policy("com.b", "Beta", .proxy(target: "节点选择"))]
+        let words = Dictionary(uniqueKeysWithValues: AppList.sections(stats: [], policies: policies).configured.map { ($0.name, $0.listWord()) })
+        XCTAssertEqual(words["Alpha"], "香港 01", "a node target: the node's name")
+        XCTAssertEqual(words["Beta"], "节点选择", "a group target: the group's name")
+    }
+
+    func testListWordReadsLikeTheClosedTargetMenuSoSameNamedNodesKeepTheirSource() throws {
+        SubscriptionNodeNames.register([.init(id: "ab12", name: "极光云"), .init(id: "cd34", name: "备用")])
+        defer { SubscriptionNodeNames.register([]) }
+        let json = """
+        {"proxies": {
+          "GLOBAL": {"name":"GLOBAL","type":"Selector","now":"节点选择","all":["节点选择","香港 01 · ab12","香港 01 · cd34"]},
+          "节点选择": {"name":"节点选择","type":"Selector","now":"DIRECT","all":["DIRECT"]},
+          "香港 01 · ab12": {"name":"香港 01 · ab12","type":"Vless"},
+          "香港 01 · cd34": {"name":"香港 01 · cd34","type":"Vless"},
+          "DIRECT": {"name":"DIRECT","type":"Direct"}
+        }}
+        """
+        let targets = ProxyTargets(try JSONDecoder().decode(ProxiesResponse.self, from: Data(json.utf8)))
+        let policies = [policy("com.a", "Alpha", .proxy(target: "香港 01 · cd34")), policy("com.b", "Beta", .proxy(target: "节点选择"))]
+        let entries = AppList.sections(stats: [], policies: policies).configured
+        let words = Dictionary(uniqueKeysWithValues: entries.map { ($0.name, $0.listWord(targets)) })
+        XCTAssertEqual(words["Alpha"], targets.closedLabel(for: "香港 01 · cd34"))
+        XCTAssertEqual(words["Alpha"], "香港 01（备用）")
+        XCTAssertEqual(words["Beta"], "节点选择")
+    }
+
     func testAnAppWithoutAPolicyHasNoListWord() {
-        XCTAssertNil(AppList.sections(stats: stats([flowApp("com.a", "Alpha", at: 1)]), policies: []).others.first?.listWord)
+        XCTAssertNil(AppList.sections(stats: stats([flowApp("com.a", "Alpha", at: 1)]), policies: []).others.first?.listWord())
     }
 
     // MARK: Editing

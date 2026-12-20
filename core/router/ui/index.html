@@ -86,6 +86,15 @@ main { padding: 28px 32px 48px; min-width: 0; }
 .tile.link:hover { background: var(--surface-h); }
 .bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; margin-top: 10px; background: var(--surface-h); }
 .bar i { background: var(--accent); }
+.tile { position: relative; }
+.tile.link .big { display: flex; align-items: center; gap: 6px; }
+.tile.link .big span { overflow: hidden; text-overflow: ellipsis; }
+.chev { width: 13px; height: 13px; color: var(--fg3); flex: none; transition: transform .15s; }
+.tile.open .chev { transform: rotate(90deg); }
+.spark { position: absolute; right: 16px; top: 15px; width: 72px; height: 18px; overflow: visible; }
+.head .seg { flex: none; }
+.seg.busy { opacity: .6; pointer-events: none; }
+.row .pop { flex: none; }
 
 /* node tiles */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
@@ -130,6 +139,15 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 .login .err { min-height: 18px; font-size: 12.5px; color: var(--fg2); }
 .hidden { display: none !important; }
 
+/* runtime conflict banner */
+.banner { max-width: 940px; margin: 0 auto 18px; padding: 12px 15px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid var(--sep); }
+.banner.warn { background: rgba(255, 159, 10, .12); border-color: rgba(255, 159, 10, .38); color: var(--fg); }
+.banner.crit { background: rgba(255, 59, 48, .12); border-color: rgba(255, 59, 48, .45); color: var(--fg); }
+.banner b { font-weight: 600; margin-right: 6px; }
+.banner.crit b { color: #ff3b30; }
+.banner.warn b { color: #d97706; }
+@media (prefers-color-scheme: dark) { .banner.crit b { color: #ff6961; } .banner.warn b { color: #fbbf24; } }
+
 /* narrow screens: sidebar becomes a top tab bar, tables drop secondary columns */
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
@@ -147,6 +165,16 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   col.c-exit { width: 104px; }
   col.c-dl { width: 74px; }
 }
+#health { padding: 12px 15px; font-variant-numeric: tabular-nums; }
+#health-date { background:var(--ctl); border:1px solid var(--ctl-stroke); border-radius:6px; padding:3px 6px }
+.health-line,.health-axis { display:flex; justify-content:space-between; align-items:baseline }
+.health-hours { display:grid; grid-template-columns:repeat(24,1fr); margin:6px 0 }
+.health-hours button { padding:0; background:none; border:0; cursor:pointer; height:30px }
+.health-hours button::before { content:""; display:block; background:var(--quality); height:24px; margin:0 1px; border-radius:3px }
+.health-hours button:is(:hover,:focus-visible,[aria-pressed=true]) { outline:2px solid var(--accent); outline-offset:-1px; border-radius:4px }
+.health-axis,#health-detail,#health-note { color:var(--fg2); font-size:12px }
+.health-axis { margin-bottom:10px }
+#health-detail { color:var(--fg); margin-bottom:6px }
 </style>
 </head>
 <body>
@@ -171,13 +199,27 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   </nav>
 
   <main>
+    <div class="banner hidden" id="conflict-banner"></div>
     <!-- 概览 -->
     <section class="col page" id="p-overview">
-      <div class="head"><h1>概览</h1></div>
+      <div class="head"><h1>概览</h1><div class="seg hidden" id="ov-mode"><button data-m="rule">规则</button><button data-m="global">全局</button><button data-m="direct">直连</button></div></div>
       <div class="tiles">
-        <div class="tile link" id="t-exit" title="在节点页切换"><div class="label">出口</div><div class="big" id="ov-exit">—</div><div class="small" id="ov-exit-sub">&nbsp;</div></div>
-        <div class="tile"><div class="label">网络</div><div class="big" id="ov-down">—</div><div class="small" id="ov-up">&nbsp;</div></div>
-        <div class="tile" id="t-today"><div class="label">今日</div><div class="big" id="ov-today">—</div><div class="small" id="ov-today-sub">&nbsp;</div></div>
+        <div class="tile link" id="t-exit" title="切换节点"><div class="label">出口</div><div class="big"><span id="ov-exit">—</span><svg class="chev" viewBox="0 0 12 12"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="small" id="ov-exit-sub">&nbsp;</div></div>
+        <div class="tile"><div class="label">网络</div><svg class="spark" id="ov-spark" viewBox="0 0 72 18" preserveAspectRatio="none"></svg><div class="big" id="ov-down">—</div><div class="small" id="ov-up">&nbsp;</div></div>
+        <div class="tile" id="t-today"><div class="label">今日</div><div class="big" id="ov-today">—</div><div class="small" id="ov-today-sub">&nbsp;</div><div class="bar"><i id="ov-today-bar"></i></div></div>
+      </div>
+      <div class="sec hidden" id="ov-pick"><div class="sec-h">节点选择</div><div class="grid" id="ov-pick-grid"></div></div>
+      <div class="sec hidden" id="ov-groups-sec">
+        <div class="sec-h">常用分流</div>
+        <div class="card rows" id="ov-groups"></div>
+      </div>
+      <div class="sec">
+        <div class="sec-h">服务可用性<select class="aside" aria-label="查看日期" id="health-date"></select></div>
+        <div class="card" id="health">
+          <div id="health-rows">等待首次探测…</div>
+          <div id="health-detail" aria-live="polite"></div>
+          <div id="health-note">北京时间 · 每分钟探测一次 · 成功次数 ÷ 探测次数<br>绿为正常，橙为慢响应，红为有失败，灰为无数据。点选色块查看该小时。<br>慢响应仍计成功（DNS ≥ 500 ms，Gstatic ≥ 2 s）。</div>
+        </div>
       </div>
       <div class="sec" id="ov-minute-sec">
         <div class="sec-h">最近一分钟</div>
@@ -262,11 +304,13 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const BASE = location.pathname.replace(/\/+$/, '').replace(/\/ui$/, '');
+  const BASE = location.pathname.replace(/\/+$/, '').replace(/\/ui(?:\/.*)?$/, '');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let secret = localStorage.getItem('approute.secret') || '';
   let page = localStorage.getItem('approute.page') || 'overview';
   let proxies = {}, devices = {}, lastTotals = null, paused = false, filter = 'all', timer = null;
+  let mode = null, modeBusy = false, pickOpen = false, rates = [], sigPick = '', sigGroups = '';
+  const SELECT = '节点选择', SPARK_N = 30;
 
   async function api(method, path, body) {
     const headers = {};
@@ -296,25 +340,96 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   const isGroup = p => p && ['selector', 'urltest', 'fallback', 'loadbalance'].includes(p.type);
   const resolve = name => { let p = proxies[name], seen = 0; while (isGroup(p) && p.now && seen++ < 8) p = proxies[p.now]; return p; };
   const devName = ip => devices[ip] || ip;
+  function renderConflict(c) {
+    const el = $('conflict-banner');
+    if (!el) return;
+    if (!c || !c.severity || c.severity === 'none') {
+      el.className = 'banner hidden';
+      el.innerHTML = '';
+      return;
+    }
+    const isCrit = c.severity === 'critical';
+    el.className = 'banner ' + (isCrit ? 'crit' : 'warn');
+    el.innerHTML = `<b>${c.probeFailed ? '防火墙检查失败' : isCrit ? '透明代理冲突告警' : '代理进程提示'}</b>${esc(c.summary || '')}`;
+  }
 
   // ---------- pages ----------
+  let historyData, nextHealth = 0, chosenHour = '';
+  const percent = (ok, total) => total ? (100 * ok / total).toFixed(2) + '%' : '—';
+  function showHour(btn) {
+    $('health-rows').querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+    btn.setAttribute('aria-pressed','true');
+    chosenHour = btn.dataset.hour;
+    $('health-detail').textContent = btn.title;
+  }
+  function drawHealth() {
+    const rows = historyData.days[$('health-date').value] || {};
+    $('health-rows').innerHTML = Object.entries(rows).map(([name, hours], i) => {
+      let count = 0, ok = 0;
+      const bars = hours.map(({total, failed, slow}, hour) => {
+        count += total;
+        ok += total - failed;
+        const color = !total ? 'var(--ctl-stroke)' : failed ? '#e14c48' : slow ? 'var(--orange)' : 'var(--green)';
+        const detail = total ? percent(total-failed,total) + ' · ' + total + ' 次探测，慢 ' + slow + ' 次，失败 ' + failed + ' 次' : '无数据';
+        return `<button data-hour="${i}-${hour}" aria-pressed="false" style="--quality:${color}" title="${esc(name)} · ${hour}:00–${hour}:59 · ${detail}"></button>`;
+      }).join('');
+      return `<div class="health-line"><strong>${esc(name)}</strong><span><small class="dim">${ok} / ${count} 次成功　</small><b>${percent(ok,count)}</b></span></div>
+        <div class="health-hours">${bars}</div><div class="health-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+    }).join('') || '当天暂无探测记录';
+    $('health-detail').textContent = '';
+    const selected = $('health-rows').querySelector('[data-hour="' + chosenHour + '"]');
+    if (selected) showHour(selected);
+  }
+  $('health-rows').onclick = e => { if (e.target.matches('button')) showHour(e.target); };
+  $('health-date').onchange = () => { chosenHour = ''; drawHealth(); };
+  async function updateHealth() {
+    if (Date.now() < nextHealth) return;
+    nextHealth = Date.now() + 30000;
+    try {
+      const data = await api('GET','/router/availability');
+      const select = $('health-date');
+      const previous = select.value;
+      if (historyData?.dates[0] !== data.dates[0]) {
+        select.innerHTML = data.dates.map((d,i) => `<option value="${esc(d)}">${i ? esc(d) : '今天'}</option>`).join('');
+        if (previous !== historyData?.dates[0] && data.dates.includes(previous)) select.value = previous;
+      }
+      historyData = data;
+      const focused = document.activeElement?.dataset.hour;
+      drawHealth();
+      if (focused) $('health-rows').querySelector('[data-hour="' + focused + '"]')?.focus({preventScroll:true});
+    } catch {
+      $('health-rows').textContent = '暂时无法读取探测记录';
+      $('health-detail').textContent = '';
+      $('health-date').innerHTML = '';
+      historyData = null;
+    }
+  }
   async function overview() {
-    const [m, st] = await Promise.all([api('GET', '/metrics'), api('GET', '/status')]);
+    updateHealth();
+    const [m, st, cfg] = await Promise.all([api('GET', '/metrics'), api('GET', '/status'), api('GET', '/router/config'), refreshProxies()]);
+    renderConflict(m.conflicts);
+    if (!modeBusy) mode = cfg.outboundMode || null;
+    renderMode();
     const now = Date.now();
     if (lastTotals) {
-      const dt = (now - lastTotals.t) / 1000;
-      $('ov-down').textContent = '↓ ' + rate(Math.max(0, (m.downloadTotal - lastTotals.d) / dt));
+      const dt = (now - lastTotals.t) / 1000, down = Math.max(0, (m.downloadTotal - lastTotals.d) / dt);
+      $('ov-down').textContent = '↓ ' + rate(down);
       $('ov-up').textContent = '↑ ' + rate(Math.max(0, (m.uploadTotal - lastTotals.u) / dt));
+      rates.push(down); if (rates.length > SPARK_N) rates.shift();
+      spark();
     }
     lastTotals = { t: now, d: m.downloadTotal, u: m.uploadTotal };
     const tr = st.traffic || {}, total = (tr.proxy || 0) + (tr.direct || 0);
     $('ov-today').textContent = bytes(total);
     $('ov-today-sub').textContent = '代理 ' + bytes(tr.proxy || 0);
+    $('ov-today-bar').style.width = (total ? (tr.proxy || 0) / total * 100 : 0) + '%';
     $('t-today').title = `代理 ${bytes(tr.proxy || 0)}\n直连 ${bytes(tr.direct || 0)}`;
 
-    const exit = resolve('节点选择');
-    $('ov-exit').textContent = exit ? label(exit.name) : '—';
+    const exit = mode === 'direct' ? null : resolve(SELECT);
+    $('ov-exit').textContent = mode === 'direct' ? '直连' : exit ? label(exit.name) : '—';
     $('ov-exit-sub').innerHTML = (exit && latHTML(lastDelay(exit))) || '&nbsp;';
+    renderPick();
+    renderGroups();
 
     const mm = await api('GET', '/traffic/minute').catch(() => null);
     const rows = (mm && mm.rows) || [];
@@ -338,17 +453,57 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 
   }
 
+  // The members of a select group as tiles; clicking one selects it (see the click handler).
+  const groupTiles = g => g.all.map(n => {
+    const p = proxies[n] || { name: n };
+    const sub = isGroup(p) ? label(p.now || '') : '';
+    const d = isGroup(p) ? lastDelay(resolve(n)) : lastDelay(p);
+    const tip = isGroup(p) ? `${n}\n${(p.all || []).map(label).join('\n')}` : label(n);
+    return `<button class="nt${n === g.now ? ' on' : ''}" data-g="${esc(g.name)}" data-n="${esc(n)}" title="${esc(tip)}">
+      <span class="n">${esc(label(n))}</span><span class="m"><span>${esc(sub)}</span>${latHTML(d)}</span></button>`;
+  }).join('');
+  const selectGroups = () => Object.values(proxies).filter(p => p.type === 'selector' && !p.hidden && p.name !== 'GLOBAL');
+
+  function renderMode() {
+    const el = $('ov-mode');
+    el.classList.toggle('hidden', !mode);
+    el.classList.toggle('busy', modeBusy);
+    el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+  }
+
+  function spark() {
+    const el = $('ov-spark');
+    if (rates.length < 5) { el.innerHTML = ''; return; }
+    const peak = Math.max(...rates), step = 72 / (SPARK_N - 1), last = rates.length - 1;
+    const pts = rates.map((v, i) => `${(72 - (last - i) * step).toFixed(1)},${(peak > 0 ? (1 - v / peak) * 16 + 1 : 17).toFixed(1)}`).join(' ');
+    el.innerHTML = `<polyline points="${pts}" fill="none" stroke="${peak > 0 ? 'var(--accent)' : 'var(--fg3)'}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  }
+
+  // Redrawn only when something in it changed, so the 2 s poll never resets a hover or an open menu.
+  function renderPick() {
+    const g = proxies[SELECT];
+    $('t-exit').classList.toggle('open', pickOpen && !!g);
+    $('ov-pick').classList.toggle('hidden', !(pickOpen && g));
+    if (!pickOpen || !g) { sigPick = ''; return; }
+    const html = groupTiles(g);
+    if (html !== sigPick) { $('ov-pick-grid').innerHTML = html; sigPick = html; }
+  }
+
+  function renderGroups() {
+    const gs = selectGroups().filter(g => g.name !== SELECT).sort((a, b) => a.name.localeCompare(b.name));
+    $('ov-groups-sec').classList.toggle('hidden', !gs.length);
+    const html = gs.map(g => {
+      const leaf = resolve(g.name);
+      return `<div class="row"><span class="k">${esc(g.name)}</span><select class="pop" data-g="${esc(g.name)}" title="${esc(leaf ? label(leaf.name) : '')}">` +
+        g.all.map(n => `<option value="${esc(n)}"${n === g.now ? ' selected' : ''}>${esc(label(n))}</option>`).join('') + '</select></div>';
+    }).join('');
+    if (html !== sigGroups) { $('ov-groups').innerHTML = html; sigGroups = html; }
+  }
+
   function nodes() {
-    const sel = Object.values(proxies).filter(p => p.type === 'selector' && !p.hidden && p.name !== 'GLOBAL').sort((a, b) => (b.name === '节点选择') - (a.name === '节点选择'));
+    const sel = selectGroups().sort((a, b) => (b.name === SELECT) - (a.name === SELECT));
     $('nd-select').innerHTML = sel.map((g, i) => `<div class="sec"${i === 0 ? ' style="margin-top:0"' : ''}><div class="sec-h">${esc(g.name)}</div><div class="grid">` +
-      g.all.map(n => {
-        const p = proxies[n] || { name: n };
-        const sub = isGroup(p) ? label(p.now || '') : '';
-        const d = isGroup(p) ? lastDelay(resolve(n)) : lastDelay(p);
-        const tip = isGroup(p) ? `${n}\n${(p.all || []).map(label).join('\n')}` : label(n);
-        return `<button class="nt${n === g.now ? ' on' : ''}" data-g="${esc(g.name)}" data-n="${esc(n)}" title="${esc(tip)}">
-          <span class="n">${esc(label(n))}</span><span class="m"><span>${esc(sub)}</span>${latHTML(d)}</span></button>`;
-      }).join('') + '</div></div>').join('');
+      groupTiles(g) + '</div></div>').join('');
 
 
     const leaves = Object.values(proxies).filter(p => !isGroup(p) && !['direct', 'reject', 'rejectdrop'].includes(p.type)).sort((a, b) => a.name.localeCompare(b.name));
@@ -396,7 +551,9 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 
   async function system() {
     const [m, cfg, v] = await Promise.all([api('GET', '/metrics'), api('GET', '/router/config'), api('GET', '/version')]);
+    renderConflict(m.conflicts);
     const dns = m.dns || {};
+    const tp = m.tproxyUDP || {}, du = m.directUDPSockets || {};
     const MODE = { 'real-ip': '真实 IP', 'fake-ip': 'Fake IP' };
     const row = (k, val, title) => val === undefined || val === null || val === '' ? '' : `<div class="row"${title ? ` title="${esc(title)}"` : ''}><span class="k">${k}</span><span class="v num">${esc(val)}</span></div>`;
     const cnt = (k, n, title) => n ? row(k, n.toLocaleString('zh-CN'), title) : '';
@@ -405,8 +562,13 @@ tr:hover .x, .row:hover .x { visibility: visible; }
       + row('远端', (cfg.remoteDoH || []).map(s => s.replace(/^tcp:\/\//, '').replace(/:53$/, '')).join('、'));
     $('sy-dnsn').innerHTML = cnt('查询', dns.total) + cnt('走代理', dns.proxyDoH) + cnt('国内 IP 回退', dns.cnFallback)
       + cnt('已拦截 HTTPS 记录', dns.blockedHTTPS, 'HTTPS / SVCB 记录会让浏览器绕过透明代理') + cnt('已过滤 IPv6', dns.filteredAAAA) + cnt('失败', dns.errors);
+    const udpSummary = tp.maxTotal ? `${tp.active || 0} / ${tp.maxTotal}（本机 ${tp.localActive || 0}/${tp.maxLocal}）` : '';
+    const udpTitle = tp.maxTotal ? `峰值 ${tp.peak || 0}（本机峰值 ${tp.localPeak || 0}），上限拒绝 ${tp.rejected || 0}，回环拦截 ${tp.loopbackDropped || 0}` : '';
+    const directUDPSummary = du.limit ? `${du.active || 0} / ${du.limit}` : '';
+    const directUDPTitle = du.limit ? `峰值 ${du.peak || 0}，上限拒绝 ${du.rejected || 0}` : '';
     $('sy-core').innerHTML = row('版本', (v.version || '').replace(/^AppRoute /, '')) + row('运行', dur(m.uptimeSec || 0))
-      + row('内存', bytes(m.memAlloc || 0), '已向系统申请 ' + bytes(m.memSys || 0)) + row('连接', m.activeConns);
+      + row('内存', bytes(m.memAlloc || 0), '已向系统申请 ' + bytes(m.memSys || 0)) + row('连接', m.activeConns)
+      + row('UDP 会话', udpSummary, udpTitle) + row('DIRECT UDP', directUDPSummary, directUDPTitle);
     $('sy-ports').innerHTML = row('透明代理', `TCP ${cfg.redirPort}　UDP ${cfg.tproxyPort}`) + row('SOCKS5', cfg.socksListen) + row('DNS', cfg.dnsListen) + row('控制器', cfg.controllerListen);
   }
 
@@ -421,7 +583,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     document.querySelectorAll('.page').forEach(s => s.classList.toggle('hidden', s.id !== 'p-' + p));
     clearInterval(timer);
     try {
-      if (p === 'overview' || p === 'nodes') await refreshProxies();
+      if (p === 'nodes') await refreshProxies();
       await PAGES[p]();
     } catch (e) { if (e.message !== '401') console.error(e); }
     if (POLL[p]) timer = setInterval(() => PAGES[p]().catch(() => {}), POLL[p]);
@@ -449,10 +611,19 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 
   // ---------- events ----------
   document.querySelectorAll('.nav').forEach(b => b.onclick = () => show(b.dataset.p));
-  $('t-exit').onclick = () => show('nodes');
+  $('t-exit').onclick = () => { pickOpen = !pickOpen; renderPick(); };
+  $('ov-mode').onclick = async e => {
+    const b = e.target.closest('button');
+    if (!b || modeBusy || b.dataset.m === mode) return;
+    const prev = mode;
+    mode = b.dataset.m; modeBusy = true; renderMode();
+    try { await api('PUT', '/router/mode', { mode }); }
+    catch (err) { if (err.message !== '401') { mode = prev; alert('没有切换：' + err.message); } }
+    finally { modeBusy = false; renderMode(); if (page === 'overview') overview().catch(() => {}); }
+  };
   document.addEventListener('change', e => { if (e.target.matches('select.pop[data-g]')) select(e.target.dataset.g, e.target.value); });
   document.addEventListener('click', async e => {
-    const t = e.target.closest('.nt'); if (t) return select(t.dataset.g, t.dataset.n);
+    const t = e.target.closest('.nt'); if (t) { if (t.closest('#ov-pick')) pickOpen = false; return select(t.dataset.g, t.dataset.n); }
     const c = e.target.closest('[data-c]'); if (c) { await api('DELETE', '/connections/' + encodeURIComponent(c.dataset.c)); return conns(); }
     const d = e.target.closest('[data-t]'); if (d) { d.innerHTML = '<span class="dim">…</span>'; await api('GET', '/proxies/' + encodeURIComponent(d.dataset.t) + '/delay?timeout=5000&url=' + encodeURIComponent('https://www.gstatic.com/generate_204')).catch(() => {}); await refreshProxies(); return nodes(); }
   });

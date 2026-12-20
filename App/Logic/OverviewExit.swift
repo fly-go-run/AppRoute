@@ -95,14 +95,17 @@ struct ExitCardContent: Equatable {
     /// - Parameters:
     ///   - live: the groups the running core lists; `remembered` the ones kept from the last run (UX10), used while AppRoute is off
     ///     and until the core has listed its own.
-    static func make(isRunning: Bool, mode: OutboundMode, live: [GroupSnapshot], remembered: [GroupSnapshot]) -> ExitCardContent? {
+    ///   - isServing: the core answers now. While it is starting, reconnecting or has crashed, the groups it listed last are
+    ///     stale: the remembered choice is shown, not grey (AppRoute is on) and without a delay.
+    static func make(isRunning: Bool, isServing: Bool = true, mode: OutboundMode, live: [GroupSnapshot],
+                     remembered: [GroupSnapshot]) -> ExitCardContent? {
         let name = CoreDefaults.selectGroup
         if isRunning, mode == .direct {
             // 直连 replaces the rules' MATCH: the group is not where the traffic leaves, so it is not named.
             guard live.contains(where: { $0.name == name }) || remembered.contains(where: { $0.name == name }) else { return nil }
             return ExitCardContent(name: "直连", flag: nil, delay: nil, groupLabel: nil, isStopped: false)
         }
-        let liveGroup = isRunning ? live.first { $0.name == name } : nil
+        let liveGroup = isRunning && isServing ? live.first { $0.name == name } : nil
         guard let group = liveGroup ?? remembered.first(where: { $0.name == name }) else { return nil }
         let node = group.currentNode ?? group.current
         let shown = group.availability == .available ? (group.listText ?? "—") : group.currentText

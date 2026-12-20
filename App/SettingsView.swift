@@ -12,9 +12,10 @@ final class SettingsNavigation: ObservableObject {
 /// and live in the main window.
 struct SettingsView: View {
     enum Tab: String {
-        case general, tailscale, advanced
+        case general, tailscale, advanced, cloud
     }
 
+    @EnvironmentObject private var controller: ProxyController
     @State private var tab = Tab(rawValue: LaunchOptions.settingsTab ?? "") ?? .general
     @ObservedObject private var navigation = SettingsNavigation.shared
 
@@ -26,6 +27,9 @@ struct SettingsView: View {
             TailscaleSettings()
                 .tabItem { Label("Tailscale", systemImage: "point.3.connected.trianglepath.dotted") }
                 .tag(Tab.tailscale)
+            MacCloudSettings(cloud: controller.cloud)
+                .tabItem { Label("iCloud", systemImage: "icloud") }
+                .tag(Tab.cloud)
             AdvancedSettings()
                 .tabItem { Label("高级", systemImage: "gearshape.2") }
                 .tag(Tab.advanced)

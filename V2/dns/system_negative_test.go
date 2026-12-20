@@ -38,7 +38,7 @@ func positive(q *query) *dns.Msg {
 }
 
 func raceFakes(ctx context.Context, q *query, replies []fakeReply) (*dns.Msg, error) {
-	return raceHoldingNegative(ctx, len(replies), q, func(ctx context.Context, i int) (*dns.Msg, error) {
+	return raceHoldingNegative(ctx, len(replies), q.q.Qtype, func(ctx context.Context, i int) (*dns.Msg, error) {
 		select {
 		case <-time.After(replies[i].delay):
 			return replies[i].m, replies[i].err

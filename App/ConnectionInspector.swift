@@ -34,9 +34,12 @@ struct ConnectionInspector: View {
         ScrollViewReader { scroller in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // The destination is what the question is about; the chain below says how it got there.
+                // The destination is what the question is about; the chain right under it says why it went this way (taste §5:
+                // what the owner came to ask is at the top), the facts follow.
                 destination(chain)
-                    .padding(.bottom, 10)
+                InspectorBlock("路径") {
+                    DecisionChainView(steps: steps, appKind: row.app.kind)
+                }
                 // Without a recorded cause the chain's 连接失败 says it all; only a flow the extension could not hand to the core
                 // keeps the section, with the link to the status.
                 // When the path's failing step already carries the reason, the block keeps only what the path lacks.
@@ -70,29 +73,29 @@ struct ConnectionInspector: View {
                         InspectorRow("最近一次", value: StartText.format(row.timestamp))
                     }
                 }
-                ForEach(chain.details) { detail in
-                    // Every fact is a label with its value on the trailing side; a long value truncates in the middle and
-                    // is whole in the tooltip.
-                    InspectorRow(detail.label, value: detail.value)
-                        .help(detail.help ?? "")
-                        .contextMenu {
-                            if let path = detail.path {
-                                Button("拷贝路径") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(path, forType: .string)
-                                }
-                                Button("在访达中显示") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(chain.details) { detail in
+                        // Every fact is a label with its value on the trailing side; a long value truncates in the middle and
+                        // is whole in the tooltip.
+                        InspectorRow(detail.label, value: detail.value)
+                            .help(detail.help ?? "")
+                            .contextMenu {
+                                if let path = detail.path {
+                                    Button("拷贝路径") {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(path, forType: .string)
+                                    }
+                                    Button("在访达中显示") {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                                    }
                                 }
                             }
-                        }
+                    }
                 }
-                InspectorBlock("路径") {
-                    DecisionChainView(steps: steps, appKind: row.app.kind)
-                }
+                .padding(.top, 12)
                 DiagnosisSection(model: probe)
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         // A run starting or ending brings its section into view: it sits below the chain and the details.
@@ -105,9 +108,9 @@ struct ConnectionInspector: View {
 
     private func destination(_ chain: DecisionChain) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(chain.destination)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     // The title is what the panel is about, hostname or IP alike.
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -116,10 +119,10 @@ struct ConnectionInspector: View {
                     .help(chain.destination)
                     .layoutPriority(1)
                 // The transport as the table's tag beside the host, not a clause in a sentence.
-                Text(chain.transport).font(.caption).foregroundStyle(.secondary).fixedSize()
+                Text(chain.transport).font(.subheadline).foregroundStyle(.secondary).fixedSize()
             }
             if let status = chain.status {
-                Text(status).font(.caption).foregroundStyle(.secondary)
+                Text(status).font(.subheadline).foregroundStyle(.secondary)
             }
         }
     }
@@ -309,18 +312,18 @@ struct InspectorBlock<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title, style: .column)
-                .padding(.leading, 2)
-            VStack(alignment: .leading, spacing: 2) {
+                .padding(.leading, 4)
+            VStack(alignment: .leading, spacing: 4) {
                 content
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .surface(radius: CalmRadius.control)
+            .surface()
         }
-        .padding(.top, 14)
+        .padding(.top, 12)
     }
 }
 

@@ -88,17 +88,6 @@ struct KnownNodes: Equatable, Sendable {
         self.unlistedSources = unlistedSources
     }
 
-    init(manual: [String], profile: RoutingProfile?, states: [String: SubscriptionState]) {
-        var names = Set(manual + [CoreDefaults.selectGroup, CoreDefaults.autoGroup] + (profile?.groups.map(\.name) ?? []))
-        var unlisted: Set<String> = []
-        for id in (profile?.subscriptions.map(\.id) ?? []) + (profile?.localSources.map(\.id) ?? []) {
-            let listed = states[id]?.nodeList ?? []
-            if listed.isEmpty { unlisted.insert(id) }
-            for node in listed { names.insert(SubscriptionNodeNames.internalName(original: node.name, id: id)) }
-        }
-        self.init(names: names, unlistedSources: unlisted)
-    }
-
     /// The group without its members that are unknown nodes; a current member that went with them is cleared.
     fileprivate func filtering(_ group: RememberedGroup) -> RememberedGroup {
         var result = group
@@ -111,14 +100,10 @@ struct KnownNodes: Equatable, Sendable {
     }
 }
 
-/// The file behind `RememberedGroups`, next to the subscription states.
+/// The file behind `RememberedGroups`: on the Mac next to the subscription states (`RememberedGroups+Mac.swift`), on the
+/// iPhone in the app's own Application Support.
 struct RememberedGroupsStore: Sendable {
     let fileURL: URL
-
-    /// `~/Library/Application Support/AppRoute/groups.json`
-    static func defaultFileURL() -> URL {
-        ConfigurationBackup.defaultFileURL().deletingLastPathComponent().appendingPathComponent("groups.json")
-    }
 
     func load() -> RememberedGroups {
         guard let data = try? Data(contentsOf: fileURL), let groups = try? JSONDecoder().decode(RememberedGroups.self, from: data) else {
@@ -128,11 +113,17 @@ struct RememberedGroupsStore: Sendable {
     }
 
     func save(_ groups: RememberedGroups) {
+        try? write(groups)
+    }
+
+    /// `save` for a caller that must know the choice was kept (IUI2: a choice made on the iPhone while off).
+    func write(_ groups: RememberedGroups) throws {
         let directory = fileURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(groups), (try? data.write(to: fileURL, options: .atomic)) != nil else { return }
+        let data = try encoder.encode(groups)
+        try data.write(to: fileURL, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
     }
 }

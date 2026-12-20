@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "mixedPort": 17890,
+  "dns": {
+    "listenPort": 15353,
+    "tunServers": ["198.18.0.2", "fd10::2"],
+    "hosts": {"local.test": "127.0.0.1"},
+    "filterAAAA": true,
+    "fakeIpRange": "198.18.0.1/16",
+    "fakeIpFilter": ["excluded.test"]
+  },
+  "ruleSets": {
+    "local": {"behavior": "ipcidr", "payload": ["127.0.0.0/8", "::1/128"]}
+  },
+  "rules": "DOMAIN,local.test,DIRECT\nRULE-SET,local,DIRECT,no-resolve\nMATCH,REJECT"
+}

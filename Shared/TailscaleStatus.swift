@@ -37,7 +37,7 @@ struct TailscaleStatus: Codable, Equatable, Sendable {
     var hostname: String?
     var ips: [String]
     var peers: [Peer]
-    /// A fixed word, never a message: `start-failed`.
+    /// A fixed code such as `start-failed` or `tailnet-lock`. Never a server message.
     var problem: String?
     var authURL: String?
     /// The configured inbound forwards and whether each is open (TS4); empty when there are none.

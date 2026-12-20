@@ -23,6 +23,11 @@ struct ContentView: View {
                 controller.setSurface("main", visible: $0)
                 flows.setMainWindowVisible($0 || LaunchOptions.background)
             })
+            .sheet(item: Bindable(nav).sourceNode) { request in
+                SourceNodeSheet(request: request, document: { controller.configuration },
+                                cachedNode: controller.cachedNode, save: controller.saveNodeEdit)
+            }
+            .sheet(item: Bindable(nav).nodeRename) { RenameNodeSheet(name: $0.id) }
             .sheet(item: Bindable(nav).addNodes) { AddNodesSheet(request: $0) }
             .sheet(item: Bindable(nav).nodeForm) { NodeFormSheet(request: $0, original: $0.editing.flatMap { controller.nodeList.link(of: $0) },
                                                                          entry: $0.editing.flatMap { controller.chainEntries[$0] }) }
@@ -113,10 +118,10 @@ struct ContentView: View {
                 nav.showSubscriptions()
             }
             .task {
-                // Design review only (`--show add-subscription`): the add sheet on 全部节点.
-                guard LaunchOptions.isFixture, LaunchOptions.show == "add-subscription" else { return }
+                // Design review only (`--show add-subscription`, `edit-subscription` for the first subscription): the sheet on 节点.
+                guard LaunchOptions.isFixture, let show = LaunchOptions.show, show == "add-subscription" || show == "edit-subscription" else { return }
                 try? await Task.sleep(for: .milliseconds(500))
-                nav.subscriptionSheet = SubscriptionSheetRequest()
+                nav.subscriptionSheet = SubscriptionSheetRequest(editing: show == "edit-subscription" ? controller.subscriptions.first?.id : nil)
             }
             .task {
                 // Design review only (`--show import-preview`, `-expanded` with a count open, `-blocked` with a rule that refuses it): the preview of a sample Clash file, never read from disk.
@@ -170,8 +175,11 @@ struct ContentView: View {
     /// (see `detail`): tearing down and rebuilding the window's content cost 300-400 ms per switch (PERF2).
     private var splitView: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            Sidebar(page: nav.page).navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
+            // The column width last: under `.toolbar(removing:)` it was not read, and the sidebar opened at AppKit's own
+            // 140 pt minimum (160 with its glass inset) wherever no width was saved yet.
+            Sidebar(page: nav.page)
                 .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             detail
         }
@@ -352,6 +360,39 @@ private struct AppsListDivider: View {
     }
 }
 
+/// Settings opens its own scene, so it stays outside the list selection and page shortcuts.
+private struct SidebarSettingsLink: View {
+    @State private var hovering = false
+
+    var body: some View {
+        SettingsLink {
+            HStack(spacing: 8) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 15))
+                    .frame(width: 18)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text("设置")
+                Spacer(minLength: 0)
+                Text("⌘,")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: Capsule())
+        .contentShape(.focusEffect, Capsule())
+        .onHover { hovering = $0 }
+        .help("打开 AppRoute 设置")
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+    }
+}
+
 private struct Sidebar: View {
     @EnvironmentObject private var controller: ProxyController
     @Environment(NavigationModel.self) private var nav
@@ -375,6 +416,7 @@ private struct Sidebar: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) { SidebarSettingsLink() }
         .background(ReleaseInitialSidebarFocus())
         // Every other way to change the page (commands, 显示应用, the menu bar panel, links) moves the highlight here. A click
         // still waiting is dropped: the later change wins. Our own commit below arrives with the same value and changes nothing.
@@ -401,26 +443,32 @@ private struct Sidebar: View {
         }
     }
 
-    /// The switch and, while AppRoute runs, the outbound mode: both are global, so they sit above the pages on every page.
-    /// The switch only exists once the extension is usable; before that the status line says what is needed.
+    /// Keep the saved mode visible while stopped so toggling the proxy never moves the page list.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("AppRoute").font(.headline)
-                Spacer()
-                // A transition is a spinner, not a line: the rows below do not move for it.
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                // The switch is AppRoute itself (owner, 2026-12-17), as the menu bar panel's title says; the name is never cut.
+                Text("AppRoute")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.leading, 6)
+                    .accessibilityHidden(controller.isExtensionReady)
+                Spacer(minLength: 0)
                 if let text = spinnerText {
                     ProgressView().controlSize(.small).help(text).accessibilityLabel(text)
                 }
                 if controller.isExtensionReady {
-                    Toggle("AppRoute 开关", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
+                    Toggle("AppRoute", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .controlSize(.regular)
                         // Nothing to proxy to: the switch stays off until a node is added (a running one can always be turned off).
                         .disabled(!RoutingSwitch.isEnabled(needsNodes: controller.needsNodes, isOn: controller.isRoutingOn))
                 }
             }
-            if controller.isRoutingOn { OutboundModePicker().transition(.opacity) }
+            OutboundModePicker()
+                .disabled(!controller.isRoutingOn || !controller.isExtensionReady)
             if statusLine != nil || statusNote != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if let line = statusLine {
@@ -435,11 +483,11 @@ private struct Sidebar: View {
                 Button("重试") { Task { await controller.retryCore() } }
                     .controlSize(.small)
             }
+            Divider().padding(.top, 4)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        // The page rows slide when the header grows or shrinks instead of jumping.
-        .animation(.default, value: controller.isRoutingOn)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
         .animation(.default, value: statusLine)
         .animation(.default, value: statusNote)
         .animation(.default, value: controller.canRetryCore)

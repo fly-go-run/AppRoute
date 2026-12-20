@@ -32,7 +32,7 @@ enum RoutePreviewDecision {
         }
         let report = try core(request.host, request.port, request.network, identity.map(snapshot.index.forCore) ?? otherApp, verdict.coreFlags)
         return RoutePreviewResult(handling: .core, reason: verdict.reason, rule: report.rule, rulePayload: report.payload,
-                                  chain: report.candidateChain, outcome: report.outcome, mode: report.mode)
+                                  chain: report.candidateChain, outcome: report.outcome, mode: report.mode, moduleSource: report.moduleSource)
     }
 
     /// What `AppRouteCoreDiagnose` is called with: the destination, the app and the flags of a real flow, and the whole budget.
@@ -70,7 +70,7 @@ enum RoutePreviewDecision {
         }
         let route = report.route
         let preview = RoutePreviewResult(handling: .core, reason: verdict.reason, rule: route.rule, rulePayload: route.payload,
-                                         chain: route.candidateChain, outcome: route.outcome, mode: route.mode)
+                                         chain: route.candidateChain, outcome: route.outcome, mode: route.mode, moduleSource: route.moduleSource)
         // The rules closed it, or it is strict and ends at DIRECT: the core dialled nothing.
         let closed = ["reject", FlowFailure.strictDirect].contains(route.outcome ?? "")
         return DiagnosisResult(preview: preview, steps: closed ? [.blocked] : [.allowed] + report.steps)

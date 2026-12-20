@@ -1,6 +1,9 @@
 package rule
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // Matcher finds the first rule of a compiled text that matches a connection. It is immutable and safe for concurrent
 // use; the Sets it asks must be too.
@@ -287,10 +290,11 @@ func (r *residuals) firstOK(list []int32, from, limit int32, m *Meta) int32 {
 // ---- domains: exact names and suffixes in hash tables, the rest tested in order ----
 
 type domainRun struct {
-	res    residuals
-	exact  map[string][]int32
-	suffix map[string][]int32
-	slow   []slowRule // keyword, regular expression, wildcard
+	keywords *keywordIndex
+	res      residuals
+	exact    map[string][]int32
+	suffix   map[string][]int32
+	slow     []slowRule // keyword, regular expression, wildcard
 }
 
 type slowRule struct {
@@ -311,6 +315,9 @@ func newDomainRun(nodes []node, base int, res residuals) *domainRun {
 		default:
 			d.slow = append(d.slow, slowRule{idx, l})
 		}
+	}
+	if rustKeywords {
+		d.keywords = indexKeywords(d.slow)
 	}
 	return d
 }
@@ -334,8 +341,25 @@ func (d *domainRun) next(m *Meta, from int32) int32 {
 			tail = tail[k+1:]
 		}
 	}
-	for i := range d.slow {
-		s := &d.slow[i]
+	slow := d.slow
+	if rustKeywords && d.keywords != nil {
+		start := 0
+		if from > slow[0].idx {
+			start = sort.Search(len(slow), func(i int) bool { return slow[i].idx >= from })
+		}
+		i := d.keywords.next(host, start)
+		if i < 0 || (best >= 0 && slow[i].idx >= best) {
+			return best
+		}
+		if d.res.ok(slow[i].idx, m) {
+			return slow[i].idx
+		}
+		// An AND rejected the earliest candidate. Scan the remaining rules
+		// once instead of re-running the automaton for each rejected hit.
+		slow = slow[i+1:]
+	}
+	for i := range slow {
+		s := &slow[i]
 		if s.idx < from {
 			continue
 		}

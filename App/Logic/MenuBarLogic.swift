@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// Which policy groups the menu bar panel lists.
@@ -60,8 +59,8 @@ enum MenuBarGroups {
     }
 
     /// The stored choice after the group 「AI」 or 「国外 AI」 became 「其他国外 AI」; nil when neither is named.
-    static func renamingForeignAI(_ chosen: [String]) -> [String]? {
-        let oldNames: Set<String> = [ProfileMigration.oldForeignAI, ServiceRouting.legacyForeignAI]
+    static func renamingForeignAI(_ chosen: [String],
+                                  oldNames: Set<String> = [ProfileMigration.oldForeignAI, ServiceRouting.legacyForeignAI]) -> [String]? {
         guard chosen.contains(where: { oldNames.contains($0) }) else { return nil }
         var names: [String] = []
         for name in chosen {
@@ -72,8 +71,10 @@ enum MenuBarGroups {
     }
 
     /// Rewrites the stored choice in `defaults`; returns whether anything changed.
-    static func migrateStoredForeignAI(in defaults: UserDefaults, key: String) -> Bool {
-        guard let stored = defaults.stringArray(forKey: key), let renamed = renamingForeignAI(stored) else { return false }
+    static func migrateStoredForeignAI(in defaults: UserDefaults, key: String,
+                                       oldNames: Set<String> = [ProfileMigration.oldForeignAI, ServiceRouting.legacyForeignAI]) -> Bool {
+        guard let stored = defaults.stringArray(forKey: key),
+              let renamed = renamingForeignAI(stored, oldNames: oldNames) else { return false }
         defaults.set(renamed, forKey: key)
         return true
     }
@@ -131,12 +132,11 @@ enum MenuBarExit: Equatable {
     case node(String)
 
     /// 直连 mode sends everything direct while AppRoute is on; otherwise the exit is 节点选择's current node, followed through
-    /// nested groups. Nil when there is nothing to name (no such group, an empty one, or a remembered one that does not say), and
-    /// while the switch is on but the core does not serve (starting, failed, retrying): a remembered node carries no traffic then,
-    /// and the header says why. Off, the remembered node is the one the next start uses.
+    /// nested groups. Nil when there is nothing to name (no such group, an empty one, or a remembered one that does not say).
+    /// While the core does not serve (off, starting, failed) `selectGroup` is the remembered one: the node the next start uses,
+    /// which the panel shows without a delay while the header says why it carries no traffic (MB2).
     static func resolve(mode: OutboundMode, isOn: Bool, isLive: Bool, selectGroup: GroupSnapshot?) -> MenuBarExit? {
-        if isOn, !isLive { return nil }
-        if isOn, mode == .direct { return .direct }
+        if isOn, isLive, mode == .direct { return .direct }
         guard let group = selectGroup, group.availability == .available, !group.currentIsUnknown,
               let node = group.currentNode ?? group.current else { return nil }
         return ProxyTypeLabel.builtinName(node) == "直连" ? .direct : .node(ProxyTypeLabel.displayName(node))
@@ -153,18 +153,167 @@ enum MenuBarGroupSource: Equatable {
     }
 }
 
-/// How many tiles sit in a row of the panel's expanded group. A compact tile is about 140 pt wide: flag, name and delay leave
-/// the name about 56 pt, and a longer name is cut at its end (`新加…`). Two columns is the layout; the nodes take one only when the
-/// names truly do not fit, that is when the typical (median) name would be cut: one long name among short ones does not decide it.
-/// The specials (自动选择, 直连) are always two across.
-enum MenuBarTileLayout {
-    private static var nameFont: NSFont { NSFont.systemFont(ofSize: 12.5) }
-    /// The widest name that is not cut to a few letters in a two-column tile, and what the median may reach.
-    static let twoColumnMedianWidth: CGFloat = 80
+/// Menu bar choices use the same names, duplicate markers and regions as the main node list.
+enum MenuBarNodeList {
+    static func sections(group: GroupSnapshot, groups: [GroupSnapshot], protocols: NodeProtocolIndex,
+                         isLive: Bool, search: String) -> [NodeTileSections.Section] {
+        let tiles = group.rows.map { row in
+            var tile = NodeTile.make(row, groups: groups, protocols: protocols, showsDelay: isLive)
+            if tile.kind == .group {
+                if tile.id == CoreDefaults.selectGroup { tile.title = ServiceRouting.followLabel }
+                if tile.id == DefaultProfile.foreignAI { tile.title = ServiceRouting.followForeignAILabel }
+            }
+            return tile
+        }
+        // Mark duplicates before filtering, so a search by subscription still shows that subscription.
+        let sections = NodeTileSections.make(all: tiles, shown: tiles, bySource: false)
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return sections }
+        return sections.compactMap { section in
+            var result = section
+            result.tiles = section.tiles.filter {
+                $0.title.localizedCaseInsensitiveContains(query) || $0.source?.localizedCaseInsensitiveContains(query) == true
+            }
+            return result.tiles.isEmpty ? nil : result
+        }
+    }
+}
 
-    static func columns(forNames names: [String]) -> Int {
-        let widths = names.map { ceil(($0 as NSString).size(withAttributes: [.font: nameFont]).width) }.sorted()
-        guard !widths.isEmpty else { return 2 }
-        return widths[widths.count / 2] <= twoColumnMedianWidth ? 2 : 1
+/// The panel's card under the mode (MB2): 节点选择 as the exit block on top, then the other groups the owner chose, one row each.
+enum MenuBarCard {
+    struct Layout: Equatable {
+        /// The exit block: the node 节点选择 uses (or 直连). Its shape follows the outbound mode only, not the run state: nil in 直连
+        /// mode (the mode control says it, also while stopped: the next start would not use that node) and when there is no exit
+        /// to name (no such group, a remembered automatic one).
+        var exit: MenuBarExit?
+        /// The group the exit block opens; nil when it is not a select group (the block is then not a control).
+        var exitGroup: String?
+        /// The groups shown as plain rows, in the controller's order.
+        var rows: [String]
+    }
+
+    /// - Parameters:
+    ///   - listed: the groups chosen in Settings (`MenuBarSettings.shown`), in the controller's order.
+    ///   - selectGroup: 节点选择 among the groups the panel works on, listed or not.
+    static func layout(exit: MenuBarExit?, mode: OutboundMode, isOn: Bool, listed: [GroupSnapshot],
+                       selectGroup: GroupSnapshot?) -> Layout {
+        let shownExit = mode == .direct ? nil : exit
+        let exitGroup = shownExit != nil && selectGroup?.kind.isManual == true ? selectGroup?.name : nil
+        // The exit block is 节点选择: its row would say the same node again.
+        let rows = listed.map(\.name).filter { shownExit == nil || $0 != CoreDefaults.selectGroup }
+        return Layout(exit: shownExit, exitGroup: exitGroup, rows: rows)
+    }
+}
+
+/// What a group's row says on its trailing side (MB2): the member chosen in the group. A member that is a group is named as
+/// the 使用 menus name it (`跟随节点选择`), not by the node it resolves to; that node is in the tooltip (taste 4).
+struct MenuBarMemberText: Equatable {
+    var text: String
+    /// A node (the view puts its flag in front); false for a member group and for 直连.
+    var isNode: Bool
+    /// The chain down to the node that carries traffic (`节点选择 → 香港 Reality`).
+    var help: String
+
+    /// Nil when there is nothing to name: an automatic group remembered from the last run, a group the core does not list.
+    static func of(_ group: GroupSnapshot) -> MenuBarMemberText? {
+        guard !group.currentIsUnknown, let listed = group.listText else { return nil }
+        if let current = group.current, group.rows.contains(where: { $0.name == current && $0.isGroup }) {
+            return MenuBarMemberText(text: followLabel(current), isNode: false, help: group.currentText)
+        }
+        let isNode = (group.currentNode ?? group.current).map { ProxyTypeLabel.builtinName($0) == nil } ?? false
+        return MenuBarMemberText(text: listed, isNode: isNode && listed != "—", help: group.currentText)
+    }
+
+    /// A member group as the service groups' 使用 menus name it.
+    static func followLabel(_ group: String) -> String {
+        switch group {
+        case CoreDefaults.selectGroup: return ServiceRouting.followLabel
+        case DefaultProfile.foreignAI: return ServiceRouting.followForeignAILabel
+        default: return ProxyTypeLabel.displayName(group)
+        }
+    }
+}
+
+/// A formatted figure split for the panel's tiles: the number large, the unit small beside it (`12.4` `MB/s`).
+enum MenuBarFigure {
+    static func split(_ text: String) -> (number: String, unit: String) {
+        guard let space = text.lastIndex(of: " ") else { return (text, "") }
+        return (String(text[..<space]), String(text[text.index(after: space)...]))
+    }
+}
+
+/// How the node page lays out a group's members (MB2): 自动选择, 直连 and member groups as full-width rows, nodes as two-column
+/// tiles under their region's title.
+enum MenuBarNodePage {
+    enum Block: Equatable, Identifiable {
+        case row(NodeTile)
+        case title(String)
+        case grid(id: String, tiles: [NodeTile])
+
+        var id: String {
+            switch self {
+            case .row(let tile): return "row:\(tile.id)"
+            case .title(let title): return "title:\(title)"
+            case .grid(let id, _): return "grid:\(id)"
+            }
+        }
+    }
+
+    static let columns = 2
+
+    static func blocks(_ sections: [NodeTileSections.Section]) -> [Block] {
+        var blocks: [Block] = []
+        for section in sections {
+            let rows = section.tiles.filter { !$0.isNode }
+            let nodes = section.tiles.filter(\.isNode)
+            blocks += rows.map(Block.row)
+            if let title = section.title, !nodes.isEmpty { blocks.append(.title(title)) }
+            if !nodes.isEmpty { blocks.append(.grid(id: section.id, tiles: nodes)) }
+        }
+        return blocks
+    }
+
+    /// The tiles in the order the arrow keys move through them (`TileFocus`): a full-width row is a run of its own, so up and
+    /// down step from a row to the grid below it and back.
+    static func focusRuns(_ blocks: [Block]) -> [[String]] {
+        blocks.compactMap { block in
+            switch block {
+            case .row(let tile): return [tile.id]
+            case .grid(_, let tiles): return tiles.map(\.id)
+            case .title: return nil
+            }
+        }
+    }
+
+    /// The search field is offered past this many members, as on the 节点 page.
+    static func offersSearch(memberCount: Int) -> Bool { memberCount > NodeTileSections.threshold }
+
+    /// However short the home page is (stopped), the node page has room for a few rows of tiles.
+    static let minimumHeight: CGFloat = 340
+}
+
+/// The keys the panel answers itself while it is the key window (MB2). The panel belongs to an app that is usually not active,
+/// so the footer's ⌘Q and ⌘, are handled here rather than left to the menu bar; Esc leaves the node page.
+enum MenuBarKey: Equatable {
+    case quit, settings, clearSearch, back
+
+    /// Esc goes as on the Mac elsewhere: to the input method while it holds unconfirmed text, then it clears the search, then it
+    /// leaves the node page.
+    /// - Parameters:
+    ///   - characters: the key without modifiers.
+    ///   - command: ⌘ is held; `otherModifiers`: ⇧, ⌥ or ⌃ is held too (another shortcut, left alone).
+    ///   - hasMarkedText: the focused text has unconfirmed input-method text.
+    static func action(characters: String?, command: Bool, otherModifiers: Bool, isEscape: Bool, onNodePage: Bool,
+                       hasMarkedText: Bool = false, searchHasText: Bool = false) -> MenuBarKey? {
+        guard !otherModifiers, !hasMarkedText else { return nil }
+        if command {
+            switch characters?.lowercased() {
+            case "q": return .quit
+            case ",": return .settings
+            default: return nil
+            }
+        }
+        guard isEscape, onNodePage else { return nil }
+        return searchHasText ? .clearSearch : .back
     }
 }

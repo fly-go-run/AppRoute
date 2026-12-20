@@ -4,13 +4,6 @@ import Security
 
 /// iCloud Drive + iCloud Keychain end-to-end encrypted configuration sync for Mac <-> iPhone.
 ///
-/// Design:
-/// - A 256-bit AES-GCM sync key lives strictly in iCloud Keychain (`kSecAttrSynchronizable = true`).
-///   `pull()` is strictly read-only for the key (never generates or overwrites a key on a newly installed device);
-///   `push()` creates a key only if none exists and re-queries on `errSecDuplicateItem`.
-/// - Envelope metadata (`format|revision|updatedAt|deviceName`) is authenticated as AES-GCM AAD.
-/// - All `FileManager.url(forUbiquityContainerIdentifier:)`, `NSFileCoordinator`, and Keychain I/O run inside
-///   this actor (never blocking `@MainActor`).
 struct CloudSyncPayload: Codable, Equatable, Sendable {
     var version: Int = 1
     var revision: Int
@@ -23,6 +16,71 @@ struct CloudSyncPayload: Codable, Equatable, Sendable {
     var secretURLs: [String: String]
     var localSources: [String: String]
     var strictDestinations: IOSStrictDestinations?
+}
+
+extension CloudSyncPayload {
+    // Never transfer the device identity, listening port or Mac app policies.
+    mutating func stripDeviceSettings() {
+        profile?.tailscale = nil
+        profile?.mixedPort = nil
+    }
+
+    func restoringDeviceSettings(from local: RoutingProfile?) -> RoutingProfile? {
+        var result = profile
+        if result == nil, local?.tailscale != nil || local?.mixedPort != nil { result = RoutingProfile() }
+        result?.tailscale = local?.tailscale
+        result?.mixedPort = local?.mixedPort
+        return result
+    }
+
+    func digest() throws -> Data {
+        var stable = self
+        stable.stripDeviceSettings()
+        stable.revision = 0
+        stable.deviceName = ""
+        stable.updatedAt = .distantPast
+        #if os(macOS)
+        stable.strictDestinations = nil
+        #endif
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return Data(SHA256.hash(data: try encoder.encode(stable)))
+    }
+}
+
+enum CloudAction: Equatable, Sendable {
+    case automatic, upload, download
+}
+
+struct CloudCheckpoint: Codable, Sendable {
+    var revision: Int
+    var digest: Data
+
+    static var saved: Self? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "cloud.checkpoint.v1") else { return nil }
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "cloud.checkpoint.v1") }
+    }
+
+    static func plan(base: Self?, local: Data, remote: Self?) throws -> CloudAction {
+        guard let remote else { throw IOSCloudSyncService.makeError(6, "云端暂无配置，请先在来源设备上选择上传") }
+        if let base, remote.revision < base.revision {
+            throw IOSCloudSyncService.makeError(6, "云端版本较旧，已暂停自动同步")
+        }
+        if remote.digest == local { return .automatic }
+        if let base {
+            if remote.digest == base.digest { return .upload }
+            if local == base.digest && remote.revision > base.revision { return .download }
+        }
+        throw IOSCloudSyncService.makeError(6, "两端配置不同，请选择上传或下载，自动同步已暂停")
+    }
+}
+
+struct CloudResult: Sendable {
+    let checkpoint: CloudCheckpoint
+    let incoming: CloudSyncPayload?
 }
 
 struct CloudSyncEnvelope: Codable, Sendable {
@@ -57,11 +115,30 @@ actor IOSCloudSyncService {
         return .available
     }
 
-    func push(_ payload: CloudSyncPayload) throws -> Date {
-        guard let url = syncFileURL() else {
-            throw Self.makeError(1, "iCloud Drive 不可用")
+    func sync(_ action: CloudAction, local: CloudSyncPayload) throws -> CloudResult {
+        guard let url = syncFileURL() else { throw Self.makeError(1, "iCloud Drive 不可用") }
+        let (remote, bytes) = try pull(url)
+        let localHash = try local.digest()
+        let current = try remote.map { CloudCheckpoint(revision: $0.revision, digest: try $0.digest()) }
+        let base = CloudCheckpoint.saved
+        let plan = action == .automatic ? try CloudCheckpoint.plan(base: base, local: localHash, remote: current) : action
+        if plan == .upload {
+            var next = local
+            next.stripDeviceSettings()
+            next.revision = max(current?.revision ?? 0, base?.revision ?? 0) + 1
+            #if os(macOS)
+            next.strictDestinations = remote?.strictDestinations
+            #endif
+            let key = try loadOrCreateSyncKey()
+            let data = try Self.seal(next, key: key)
+            try Self.write(data, to: url, replacing: bytes)
+            return CloudResult(checkpoint: .init(revision: next.revision, digest: localHash), incoming: nil)
         }
-        let key = try loadOrCreateSyncKey()
+        guard let current else { throw Self.makeError(6, "云端暂无已同步配置") }
+        return CloudResult(checkpoint: current, incoming: plan == .download ? remote : nil)
+    }
+
+    static func seal(_ payload: CloudSyncPayload, key: SymmetricKey) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let plaintext = try encoder.encode(payload)
@@ -82,7 +159,11 @@ actor IOSCloudSyncService {
             deviceName: payload.deviceName,
             ciphertext: combined
         )
-        let envelopeData = try encoder.encode(envelope)
+        return try encoder.encode(envelope)
+    }
+
+    static func write(_ envelopeData: Data, to url: URL, replacing previous: Data?) throws {
+        guard envelopeData.count <= maxBytes else { throw makeError(7, "同步文件过大") }
 
         let dir = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -91,8 +172,11 @@ actor IOSCloudSyncService {
         let coordinator = NSFileCoordinator()
         coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinatorError) { targetURL in
             do {
+                // Recheck the exact ciphertext under the coordinator, even for a manual upload.
+                guard try Self.read(targetURL) == previous else {
+                    throw Self.makeError(6, "同步期间云端已更改，请重试")
+                }
                 try envelopeData.write(to: targetURL, options: .atomic)
-                Self.resolveConflicts(at: targetURL)
             } catch {
                 writeError = error
             }
@@ -100,19 +184,31 @@ actor IOSCloudSyncService {
         if let err = coordinatorError ?? writeError {
             throw err
         }
-        return payload.updatedAt
     }
 
-    func pull() throws -> CloudSyncPayload? {
-        guard let url = syncFileURL() else {
-            throw Self.makeError(1, "iCloud Drive 不可用")
+    private static let maxBytes = 24 << 20
+    private static func read(_ url: URL) throws -> Data? {
+        let fm = FileManager.default
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+        guard !fm.fileExists(atPath: placeholder.path),
+              NSFileVersion.unresolvedConflictVersionsOfItem(at: url)?.isEmpty != false else {
+            throw makeError(6, "请先在 iCloud Drive 完成下载或解决文件冲突")
         }
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size <= maxBytes else {
+            throw makeError(7, "同步文件无效或过大")
+        }
+        return try Data(contentsOf: url)
+    }
+
+    private func pull(_ url: URL) throws -> (CloudSyncPayload?, Data?) {
         // Check for either the materialized file or its evicted `.name.icloud` placeholder stub.
         let stubURL = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).icloud")
         let fm = FileManager.default
         if !fm.fileExists(atPath: url.path) && !fm.fileExists(atPath: stubURL.path) {
-            return nil
+            return (nil, nil)
         }
 
         // Trigger iCloud download if evicted, then let NSFileCoordinator wait for materialization.
@@ -123,8 +219,7 @@ actor IOSCloudSyncService {
         let coordinator = NSFileCoordinator()
         coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { sourceURL in
             do {
-                guard FileManager.default.fileExists(atPath: sourceURL.path) else { return }
-                envelopeData = try Data(contentsOf: sourceURL)
+                envelopeData = try Self.read(sourceURL)
             } catch {
                 readError = error
             }
@@ -132,13 +227,17 @@ actor IOSCloudSyncService {
         if let err = coordinatorError ?? readError {
             throw err
         }
-        guard let envelopeData else { return nil }
+        guard let envelopeData else { throw Self.makeError(6, "同步文件尚未就绪") }
 
         // Read-only key lookup: NEVER generate a new key during pull() (prevents split-brain Keychain overwrite).
         guard let key = try loadSyncKey() else {
             throw Self.makeError(3, "未找到 iCloud 钥匙串同步密钥，请确认已开启 iCloud 钥匙串并稍后重试")
         }
 
+        return (try Self.open(envelopeData, key: key), envelopeData)
+    }
+
+    static func open(_ envelopeData: Data, key: SymmetricKey) throws -> CloudSyncPayload {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let envelope = try decoder.decode(CloudSyncEnvelope.self, from: envelopeData)
@@ -160,17 +259,16 @@ actor IOSCloudSyncService {
             plaintext = try AES.GCM.open(box, using: key)
         }
         let payload = try decoder.decode(CloudSyncPayload.self, from: plaintext)
-        guard payload.version <= 1 else {
+        guard payload.version == 1, payload.revision >= 0, payload.revision < Int.max - 1,
+              payload.revision == envelope.revision, payload.deviceName == envelope.deviceName,
+              payload.updatedAt == envelope.updatedAt else {
             throw Self.makeError(5, "云端配置版本高于当前应用，请更新后同步")
         }
-        // Only clear conflict versions AFTER the pulled copy has been authenticated and decoded cleanly.
-        Self.resolveConflicts(at: url)
         return payload
     }
 
     private func syncFileURL() -> URL? {
         guard let root = FileManager.default.url(forUbiquityContainerIdentifier: Self.containerIdentifier)
-            ?? FileManager.default.url(forUbiquityContainerIdentifier: nil)
         else {
             return nil
         }
@@ -182,86 +280,65 @@ actor IOSCloudSyncService {
         return Data("\(format)|\(revision)|\(iso)|\(deviceName)".utf8)
     }
 
-    private static func resolveConflicts(at url: URL) {
-        guard let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !conflicts.isEmpty else {
-            return
+    private func keyQuery() throws -> [String: Any] {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "AppRouteSyncKeyGroup") as? String,
+              group.hasSuffix(".sync"), !group.contains("$") else {
+            throw Self.makeError(8, "未配置共享钥匙串")
         }
-        for version in conflicts {
-            version.isResolved = true
-        }
-        try? NSFileVersion.removeOtherVersionsOfItem(at: url)
-    }
-
-    /// Read-only lookup of the synchronized AES-256 key in iCloud Keychain, with one-way migration fallback
-    /// for legacy local-only keys written by earlier builds when iCloud Keychain was disabled.
-    private func loadSyncKey() throws -> SymmetricKey? {
-        let syncQuery: [String: Any] = [
+        return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.keychainService,
             kSecAttrAccount as String: Self.keychainAccount,
+            kSecAttrAccessGroup as String: group,
             kSecAttrSynchronizable as String: true,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecUseDataProtectionKeychain as String: true
         ]
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(syncQuery as CFDictionary, &result)
-        if status == errSecSuccess, let data = result as? Data, data.count == 32 {
-            return SymmetricKey(data: data)
-        }
-        if status != errSecItemNotFound {
-            throw Self.makeError(Int(status), "读取 iCloud 钥匙串密钥失败（\(status)）")
-        }
+    }
 
-        // Legacy fallback: check for a local non-synchronizable key written by an older version and promote if possible.
-        var legacyQuery = syncQuery
-        legacyQuery[kSecAttrSynchronizable as String] = false
-        var legacyResult: CFTypeRef?
-        let legacyStatus = SecItemCopyMatching(legacyQuery as CFDictionary, &legacyResult)
-        if legacyStatus == errSecSuccess, let data = legacyResult as? Data, data.count == 32 {
-            let migrateAdd: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: Self.keychainService,
-                kSecAttrAccount as String: Self.keychainAccount,
-                kSecAttrSynchronizable as String: true,
-                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-                kSecValueData as String: data,
-            ]
-            _ = SecItemAdd(migrateAdd as CFDictionary, nil)
-            return SymmetricKey(data: data)
+    private func lookup(_ query: [String: Any]) throws -> Data? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data, data.count == 32 else {
+            throw Self.makeError(Int(status), "无法读取同步密钥，请检查 iCloud 钥匙串")
         }
+        return data
+    }
+
+    private func loadSyncKey() throws -> SymmetricKey? {
+        let query = try keyQuery()
+        if let data = try lookup(query) { return SymmetricKey(data: data) }
+        #if os(iOS)
+        // Promote an existing iPhone key into the dedicated shared group.
+        var legacy = query
+        legacy.removeValue(forKey: kSecAttrAccessGroup as String)
+        for sync in [true, false] {
+            legacy[kSecAttrSynchronizable as String] = sync
+            if let data = try lookup(legacy) { return try store(data, query: query) }
+        }
+        #endif
         return nil
     }
 
-    /// Loads or creates the AES-256 sync key strictly inside iCloud Keychain (`kSecAttrSynchronizable = true`).
-    /// Never falls back to an unsaved ephemeral key or a local-only item that cannot sync across devices.
-    private func loadOrCreateSyncKey() throws -> SymmetricKey {
-        if let existing = try loadSyncKey() {
-            return existing
-        }
-
-        let newKey = SymmetricKey(size: .bits256)
-        let rawData = newKey.withUnsafeBytes { Data($0) }
-        let add: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.keychainService,
-            kSecAttrAccount as String: Self.keychainAccount,
-            kSecAttrSynchronizable as String: true,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-            kSecValueData as String: rawData,
-        ]
-        let addStatus = SecItemAdd(add as CFDictionary, nil)
-        if addStatus == errSecSuccess {
-            return newKey
-        }
-        if addStatus == errSecDuplicateItem {
-            if let raced = try loadSyncKey() {
-                return raced
-            }
-        }
-        throw Self.makeError(Int(addStatus), "写入 iCloud 钥匙串同步密钥失败（请确认已开启 iCloud 钥匙串）")
+    private func store(_ data: Data, query: [String: Any]) throws -> SymmetricKey {
+        var add = query
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        add[kSecValueData as String] = data
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecSuccess { return SymmetricKey(data: data) }
+        if status == errSecDuplicateItem, let existing = try lookup(query) { return SymmetricKey(data: existing) }
+        throw Self.makeError(Int(status), "写入 iCloud 钥匙串同步密钥失败")
     }
 
-    private static func makeError(_ code: Int, _ message: String) -> NSError {
+    private func loadOrCreateSyncKey() throws -> SymmetricKey {
+        if let key = try loadSyncKey() { return key }
+        return try store(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }, query: keyQuery())
+    }
+
+    static func makeError(_ code: Int, _ message: String) -> NSError {
         NSError(domain: "AppRoute.CloudSync", code: code, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }

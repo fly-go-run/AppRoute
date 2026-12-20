@@ -1,3 +1,4 @@
+#if !APPROUTE_RUST_CORE
 import Foundation
 
 extension EmbeddedCore {
@@ -28,3 +29,5 @@ extension EmbeddedCore {
         var links: [String]
     }
 }
+
+#endif

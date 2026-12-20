@@ -69,8 +69,7 @@ struct RuleSetSheet: View {
     private var typed: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// The address the sheet works with: what was typed, else (editing) the stored one.
     private var address: String { typed.isEmpty ? (original?.url ?? "") : typed }
-    private var validAddress: String? { SubscriptionEdit.validURL(address) }
-    private var isPlainHTTP: Bool { address.lowercased().hasPrefix("http://") }
+    private var validAddress: String? { UserRuleSets.validURL(address) }
     private var unavailable: String? { controller.ruleSetReadingUnavailable }
 
     /// A new address, type or format: the extension has to read it before it is saved.
@@ -121,7 +120,6 @@ struct RuleSetSheet: View {
                 Section {
                     addressField
                     if isEditing, let host = SubscriptionEdit.sourceHost(original?.url) { LabeledContent("当前来源", value: host) }
-                    if isPlainHTTP { Text("此网址未加密").font(.callout).foregroundStyle(.secondary) }
                     if showsDetails { details }
                     statusLines
                 } header: {

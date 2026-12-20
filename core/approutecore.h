@@ -300,9 +300,13 @@ void AppRouteCoreTUNStop(void);
 void AppRouteCoreTUNInjectBatch(const unsigned char *packed, int totalLen);
 void AppRouteCoreSetMobileTuning(int memLimitMiB, int gogc, int keepAliveIdleSec);
 void AppRouteCoreFreeOSMemory(void);
+char *AppRouteCoreRelieveMemoryPressure(void); // release with AppRouteCoreFree
 void AppRouteCoreSetDefaultInterface(const char *ifName);
 char *AppRouteCoreSetSystemDNS(const char *serversJSON);
 char *AppRouteCoreSetStrictDestinations(const char *jsonConfig);
+// Like AppRouteCoreApply, with a validated strict destination list published at commit.
+char *AppRouteCoreApplyMobile(const char *shareLinks, const char *rules, const char *profile,
+                              const char *secretURLs, const char *strict, char **resultOut);
 char *AppRouteCoreMobileRuntimeStats(void);
 
 #ifdef __cplusplus

@@ -426,4 +426,17 @@ final class NetworkStatusReportTests: XCTestCase {
         XCTAssertNil(absent.network)
         XCTAssertNil(ProviderMessageHandler.status(of: RoutingState(), core: nil).network)
     }
+
+    /// PL2 M4: the Rust core's levels. Offline and asleep are 1; a DNS-only change while online raises none.
+    func testRustCoreLevels() {
+        XCTAssertEqual(NetworkEvent.offline.coreChange(wasOnline: true), 1)
+        XCTAssertEqual(NetworkEvent.asleep.coreChange(wasOnline: true), 1)
+        XCTAssertEqual(NetworkEvent.online(.same).coreChange(wasOnline: false), 0)
+        XCTAssertNil(NetworkEvent.online(.minor).coreChange(wasOnline: true))
+        XCTAssertEqual(NetworkEvent.online(.minor).coreChange(wasOnline: false), 0)
+        for wasOnline in [true, false] {
+            XCTAssertEqual(NetworkEvent.online(.interfaces).coreChange(wasOnline: wasOnline), 2)
+            XCTAssertEqual(NetworkEvent.online(.major).coreChange(wasOnline: wasOnline), 3)
+        }
+    }
 }

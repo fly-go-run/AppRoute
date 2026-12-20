@@ -51,6 +51,9 @@ var (
 
 // Options are the values the extension hands over from the NE provider configuration.
 type Options struct {
+	// InstallDocument atomically renames a prepared file at successful startup.
+	// Called once under the engine lock. It must not call back into the engine.
+	InstallDocument func() error
 	geoMigrations []GEOMigration
 	HomeDir       string
 	ShareLinks    string

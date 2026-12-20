@@ -92,10 +92,16 @@ final class UserRuleSetsTests: XCTestCase {
         XCTAssertEqual(problem(draft(), in: imported), .unavailable)
     }
 
-    func testAnHTTPAddressIsAllowed() throws {
+    /// Rule sets stay HTTPS: the core refuses any other (subscriptions may be plain HTTP).
+    func testAnHTTPAddressIsRefused() {
         var plain = draft()
         plain.url = "http://rules.example.com/a.list"
-        XCTAssertEqual(try added(plain).secretURLs["rs-abc12345"], "http://rules.example.com/a.list")
+        guard case .failure(.invalidURL) = UserRuleSets.adding(plain, id: "rs-plain001", to: base()) else {
+            return XCTFail("an http rule set was accepted")
+        }
+        XCTAssertEqual(UserRuleSets.Problem.invalidURL.text, "网址需要以 https:// 开头")
+        XCTAssertNil(UserRuleSets.validURL("HTTP://rules.example.com/a.list"))
+        XCTAssertEqual(UserRuleSets.validURL(" HTTPS://rules.example.com/a.list "), "HTTPS://rules.example.com/a.list")
     }
 
     func testIDsAreShortAndFree() {

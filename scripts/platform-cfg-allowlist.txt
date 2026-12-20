@@ -1,0 +1,5 @@
+# Ceilings for scripts/check-platform-cfg.sh (PL1). Lower a number when a change
+# removes conditions; never raise one: put the difference in src/platform/.
+# <kind> <file under rust-core/src> <max lines>
+os rules/refresh.rs 1
+router lib.rs 1  # the router module's one entry (RR2)

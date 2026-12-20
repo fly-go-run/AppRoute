@@ -26,6 +26,8 @@ final class RuleSetRowsTests: XCTestCase {
         let providers = ["geosite-cn": RuleProvidersResponse.Provider(name: "geosite-cn", ruleCount: 103248, updatedAt: now.addingTimeInterval(-7200))]
         let rows = RuleSetRow.make(sets: doc.ruleSets, profile: DefaultProfile.make().profile, providers: providers, errors: [:], now: now)
         XCTAssertEqual(rows.first { $0.name == "geosite-cn" }?.help, "103248 条，2 小时前更新")
+        XCTAssertEqual(rows.first { $0.name == "geosite-cn" }?.countText, "103248 条", "the row says the count alone")
+        XCTAssertNil(rows.first { $0.name == "geoip-cn" }?.countText)
         // Nothing from the core yet: nothing to say, and no "内置快照" line on every row.
         XCTAssertNil(rows.first { $0.name == "geoip-cn" }?.help)
         XCTAssertNil(rows.first?.problem)

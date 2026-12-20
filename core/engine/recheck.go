@@ -84,6 +84,18 @@ var recheck struct {
 	mu     sync.Mutex
 	plan   *recheckPlan
 	cancel context.CancelFunc
+	wake   chan struct{}
+}
+
+// The signal is a hint. Re-read the latest state after every change so a
+// rapid offline/online transition cannot leave the poller parked.
+func notifyRecheckWatch() {
+	recheck.mu.Lock()
+	defer recheck.mu.Unlock()
+	select {
+	case recheck.wake <- struct{}{}:
+	default:
+	}
 }
 
 // startRecheckWatch begins the polling loop of a running core; stopRecheckWatch (core stop) ends it.
@@ -96,7 +108,11 @@ func startRecheckWatch() {
 	ctx, cancel := context.WithCancel(context.Background())
 	recheck.cancel = cancel
 	recheck.plan = newRecheckPlan(recheckDelays, recheckSteady)
-	go watchDeadGroups(ctx, recheckPoll)
+	recheck.wake = make(chan struct{}, 1)
+	go watchDeadGroups(ctx, recheckPoll, recheck.wake, func(now time.Time) {
+		recheckTick(ctx, now)
+		evaluateChoices(true)
+	})
 }
 
 func stopRecheckWatch() {
@@ -105,6 +121,7 @@ func stopRecheckWatch() {
 	if recheck.cancel != nil {
 		recheck.cancel()
 		recheck.cancel = nil
+		recheck.wake = nil
 	}
 }
 
@@ -119,16 +136,30 @@ func resetRecheck() {
 	}
 }
 
-func watchDeadGroups(ctx context.Context, poll time.Duration) {
-	ticker := time.NewTicker(poll)
-	defer ticker.Stop()
+func watchDeadGroups(ctx context.Context, poll time.Duration, wake <-chan struct{}, tick func(time.Time)) {
+	// Offline, asleep and quiet windows already suppress all checks.
+	// Park the timer itself as well, resuming on the next enabled event.
+	var ticker *time.Ticker
+	var ticks <-chan time.Time
 	for {
+		if backgroundChecksEnabled() {
+			if ticker == nil {
+				ticker = time.NewTicker(poll)
+				ticks = ticker.C
+			}
+		} else if ticker != nil {
+			ticker.Stop()
+			ticker, ticks = nil, nil
+		}
 		select {
 		case <-ctx.Done():
+			if ticker != nil {
+				ticker.Stop()
+			}
 			return
-		case now := <-ticker.C:
-			recheckTick(ctx, now)
-			evaluateChoices(true) // R1: a url-test / fallback group whose member changed after a check
+		case <-wake:
+		case now := <-ticks:
+			tick(now)
 		}
 	}
 }

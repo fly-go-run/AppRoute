@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Corner radius scale for AppRoute's Apple Calm Studio design system.
+/// Corner radii. One for every panel of the main window (`Surface`, MW1, owner 2026-12-17); `control` only for the drawn
+/// segmented control below, whose track is a control like the system's own, not a panel.
 enum CalmRadius {
-    static let hero: CGFloat = 16
     static let card: CGFloat = 14
     static let control: CGFloat = 10
 }
@@ -44,21 +44,11 @@ enum CalmTheme {
     static func elevatedShadow(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.06)
     }
-
-    static func accentBorder(_ scheme: ColorScheme) -> Color {
-        Color.accentColor.opacity(scheme == .dark ? 0.42 : 0.30)
-    }
-
-    /// Healthy / connected / low-latency semantic accent.
-    static let positive = Color.green
-
-    /// Caution / high-latency / reject semantic accent (never `.red` in main UI per RestraintLintTests).
-    static let caution = Color.orange
 }
 
 /// Hairline inset divider matching AppRoute's Apple Calm cards.
 struct CalmDivider: View {
-    var inset: CGFloat = 16
+    var inset: CGFloat = 12
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -92,11 +82,11 @@ struct CalmSegmentedPill<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 5) {
                         Text(item.label)
-                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                             .foregroundStyle(isSelected ? .primary : .secondary)
                         if let count = item.count, count > 0 {
                             Text("\(count)")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: 11))
                                 .monospacedDigit()
                                 .foregroundStyle(isSelected ? .secondary : .tertiary)
                         }

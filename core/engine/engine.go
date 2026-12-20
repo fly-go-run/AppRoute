@@ -166,11 +166,12 @@ func startLockedCtx(startCtx context.Context, o Options) (info BuildInfo, err er
 		return info, err
 	}
 	defer mixed.discard()
-	if err := store.save(stagedSelections); err != nil {
+	if err := store.saveWithDocument(stagedSelections, o.InstallDocument); err != nil {
 		stopLocked()
 		stopSources()
 		return info, err
 	}
+	o.InstallDocument = nil
 	selections = store
 	candidate.committed = true
 	candidate.nodes.commit()

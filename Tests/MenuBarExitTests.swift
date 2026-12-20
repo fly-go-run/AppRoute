@@ -61,14 +61,15 @@ final class MenuBarExitTests: XCTestCase {
         XCTAssertEqual(MenuBarGroupSource.of(routingOn: true, connected: true, hasLoaded: true, loadFailed: true), .remembered)
     }
 
-    func testNoExitWhileOnButTheCoreDoesNotServe() throws {
+    func testWhileOnButTheCoreDoesNotServeTheExitIsTheRememberedNode() throws {
         let remembered = try group(now: "🇸🇬 新加坡 03")
-        // Starting (core preparing), or the start failed and a retry is pending: the source is the remembered groups.
+        // Starting (core preparing), or the start failed and a retry is pending: the source is the remembered groups, and the
+        // exit block keeps its shape (MB2); the header says why it carries no traffic.
         let preparing = MenuBarGroupSource.of(routingOn: true, connected: false, hasLoaded: true, loadFailed: false)
         let failed = MenuBarGroupSource.of(routingOn: true, connected: false, hasLoaded: false, loadFailed: true)
         for source in [preparing, failed] {
-            XCTAssertNil(MenuBarExit.resolve(mode: .rule, isOn: true, isLive: source == .live, selectGroup: remembered))
-            XCTAssertNil(MenuBarExit.resolve(mode: .direct, isOn: true, isLive: source == .live, selectGroup: remembered))
+            XCTAssertEqual(MenuBarExit.resolve(mode: .rule, isOn: true, isLive: source == .live, selectGroup: remembered),
+                           .node("🇸🇬 新加坡 03"))
         }
     }
 
@@ -78,10 +79,16 @@ final class MenuBarExitTests: XCTestCase {
                        .node("🇸🇬 新加坡 03"))
     }
 
-    func testShortNamesShareARowAndLongOnesTakeAColumn() {
-        XCTAssertEqual(MenuBarTileLayout.columns(forNames: ["香港 01", "台湾 02", "直连", "自动选择"]), 2)
-        XCTAssertEqual(MenuBarTileLayout.columns(forNames: ["香港 01", "台湾 02", "日本 Hysteria2 高速专线"]), 2, "one long name is cut at its end, it does not decide")
-        XCTAssertEqual(MenuBarTileLayout.columns(forNames: ["香港 Hysteria2 专线", "日本 Hysteria2 专线", "新加坡 Reality 高速"]), 1, "when the typical name is cut, one column")
-        XCTAssertEqual(MenuBarTileLayout.columns(forNames: []), 2)
+    func testNodeListPreservesTheChosenGroupAndHidesOldDelaysWhenStopped() throws {
+        let snapshot = try group(now: CoreDefaults.autoGroup)
+        let protocols = NodeProtocolIndex(manual: NodeList(text: ""), subscriptions: [])
+        func rows(live: Bool, query: String = "") -> [NodeTile] {
+            MenuBarNodeList.sections(group: snapshot, groups: [snapshot], protocols: protocols,
+                                     isLive: live, search: query).flatMap(\.tiles)
+        }
+        XCTAssertEqual(rows(live: true).filter(\.isCurrent).map(\.id), [CoreDefaults.autoGroup])
+        XCTAssertEqual(rows(live: true, query: " 新加坡 ").first?.delay, .milliseconds(418))
+        XCTAssertEqual(rows(live: false, query: "新加坡").first?.delay, .unknown)
+        XCTAssertTrue(rows(live: true, query: "不存在").isEmpty)
     }
 }

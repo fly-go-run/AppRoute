@@ -1,3 +1,4 @@
+#if !APPROUTE_RUST_CORE
 import Foundation
 import os
 
@@ -194,3 +195,5 @@ enum EmbeddedCore {
         return String(cString: pointer)
     }
 }
+
+#endif

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "mixedPort": 17890,
+  "strict": true,
+  "nodes": [
+    {
+      "name": "local-ss",
+      "type": "ss",
+      "server": "127.0.0.1",
+      "port": 18388,
+      "cipher": "aes-128-gcm",
+      "password": "loopback-fixture"
+    }
+  ],
+  "rules": "IP-CIDR,127.0.0.1/32,local-ss,no-resolve\nMATCH,REJECT"
+}

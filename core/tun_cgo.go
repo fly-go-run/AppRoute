@@ -16,6 +16,7 @@ import "C"
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -173,10 +174,7 @@ func AppRouteCoreSetStrictDestinations(jsonConfig *C.char) *C.char {
 		_ = engine.SetStrictDestinations(nil, nil)
 		return nil
 	}
-	var cfg struct {
-		Domains []string `json:"domains"`
-		CIDRs   []string `json:"cidrs"`
-	}
+	var cfg mobileStrictConfig
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return C.CString(err.Error())
 	}
@@ -184,6 +182,49 @@ func AppRouteCoreSetStrictDestinations(jsonConfig *C.char) *C.char {
 		return C.CString(err.Error())
 	}
 	return nil
+}
+
+type mobileStrictConfig struct {
+	Domains []string `json:"domains"`
+	CIDRs   []string `json:"cidrs"`
+}
+
+//export AppRouteCoreApplyMobile
+func AppRouteCoreApplyMobile(shareLinks, rules, profile, secretURLs, strict *C.char, resultOut **C.char) *C.char {
+	var cfg mobileStrictConfig
+	if err := json.Unmarshal([]byte(goStringOrEmpty(strict)), &cfg); err != nil {
+		return C.CString(err.Error())
+	}
+	secrets, err := engine.ParseSecretURLs(goStringOrEmpty(secretURLs))
+	if err != nil {
+		return C.CString(err.Error())
+	}
+	res, err := engine.ApplyMobile(goStringOrEmpty(shareLinks), goStringOrEmpty(rules), goStringOrEmpty(profile), secrets, cfg.Domains, cfg.CIDRs)
+	if err != nil {
+		return C.CString(err.Error())
+	}
+	if resultOut != nil {
+		data, _ := json.Marshal(res)
+		*resultOut = C.CString(string(data))
+	}
+	return nil
+}
+
+// AppRouteCoreRelieveMemoryPressure returns aggregate counters only. The
+// caller owns the resulting string. Never hold tunMu during a collection.
+//
+//export AppRouteCoreRelieveMemoryPressure
+func AppRouteCoreRelieveMemoryPressure() *C.char {
+	tunMu.Lock()
+	st := tunStack
+	tunMu.Unlock()
+	var stats tun.Stats
+	if st != nil {
+		stats = st.Stats()
+	}
+	report := engine.RelieveMobileMemoryPressure()
+	return C.CString(fmt.Sprintf("%s tcp=%d udp=%d dnsQueries=%d dropped=%d", report,
+		stats.ActiveTCP, stats.ActiveUDP, stats.DNSQueries, stats.Dropped))
 }
 
 // AppRouteCoreMobileRuntimeStats returns combined Go runtime memory stats and TUN packet stats as JSON.

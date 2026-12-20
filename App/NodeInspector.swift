@@ -1,12 +1,10 @@
 import SwiftUI
 
 /// What 改名 says once: region groups pick their nodes by name. Only said when the profile has such groups.
-private let renameFootnote = "地区分组按名称匹配，改名可能换组。"
+private let renameFootnote = NodeEdit.renameFootnote
 
 private extension ProxyController {
-    var hasNameMatchedGroups: Bool {
-        configuration.profile?.groups.contains { $0.filter != nil && $0.filter != RoutingProfile.allNodesFilter } == true
-    }
+    var hasNameMatchedGroups: Bool { NodeEdit.hasNameMatchedGroups(configuration.profile) }
 }
 
 /// 支持 UDP 否: shown only when it is the exception (most nodes carry UDP).
@@ -84,7 +82,7 @@ struct NodeInspector: View {
                     .disabled(!controller.canEditPolicies)
                 if let message = problem?.text ?? failure {
                     // Beside the field that failed, in grey.
-                    Text(message).font(.caption).foregroundStyle(.secondary)
+                    Text(message).font(.subheadline).foregroundStyle(.secondary)
                 }
             } footer: {
                 if focused, controller.hasNameMatchedGroups { Text(renameFootnote) }
@@ -111,7 +109,7 @@ struct NodeInspector: View {
             InspectorActionBar {
                 Button("拷贝分享链接", action: onCopy)
                 Spacer(minLength: 8)
-                Button("删除节点…", role: .destructive, action: onDelete)
+                Button("删除…", role: .destructive, action: onDelete)
                     .disabled(!controller.canEditPolicies)
             }
         }
@@ -232,7 +230,7 @@ struct RenameNodeSheet: View {
                     if let message = problem?.text { Text(message).font(.caption).foregroundStyle(.red) }
                     else if let failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
                 } header: {
-                    Text("重命名 \(name)").font(.headline).foregroundStyle(.primary)
+                    Text("重命名").font(.headline).foregroundStyle(.primary)
                 } footer: {
                     if controller.hasNameMatchedGroups { Text(renameFootnote) }
                 }

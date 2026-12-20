@@ -1,0 +1,21 @@
+#!name=异步联网和 DOM 示例
+#!desc=仅向 www.apple.com 请求公开的网络连通性测试页面。点击运行后显示响应状态或页面标题。
+#!version=1.0
+
+[Rule]
+DOMAIN,www.apple.com,DIRECT
+
+[AppRoute]
+network-hosts = www.apple.com
+
+[Script]
+client = type=generic, script-path=inline:client
+browser = type=generic, engine=webview, script-path=inline:browser
+
+[Panel]
+status = script-name=client, title="HTTPS 状态", content="点击运行"
+page = script-name=browser, title="DOM 解析", content="点击运行"
+
+[Script Source]
+client = $httpClient.get('https://www.apple.com/library/test/success.html',(e,r,data)=>$done({content:e || ('HTTP '+r.status+' · '+data.length)}))
+browser = (async()=>{const r=await fetch('https://www.apple.com/library/test/success.html');const doc=new DOMParser().parseFromString(await r.text(),'text/html');$done({content:r.status+' · '+doc.body.textContent.trim()})})().catch(()=>$done({content:'请求失败'}))

@@ -15,6 +15,10 @@ enum IOSAppGroup {
         containerURL.appendingPathComponent("core-home", isDirectory: true)
     }
 
+    static var previousStateURL: URL {
+        containerURL.appendingPathComponent("ios-state.pre-0.1.2.json")
+    }
+
     static var crashLogURL: URL {
         containerURL
             .appendingPathComponent("Library/Caches", isDirectory: true)
@@ -78,30 +82,6 @@ enum IOSMobileTuningBounds {
     static let keepAliveRange = 300...600
 }
 
-/// Fail-closed destination rules (replaces per-app strict mode on iOS).
-struct IOSStrictDestinations: Codable, Equatable, Sendable {
-    var domains: [String]
-    var cidrs: [String]
-
-    static let defaultPreset = IOSStrictDestinations(
-        domains: [
-            "anthropic.com",
-            "claude.ai",
-            "openai.com",
-            "chatgpt.com",
-            "oaistatic.com",
-            "oaiusercontent.com",
-            "gemini.google.com",
-            "generativelanguage.googleapis.com",
-        ],
-        cidrs: []
-    )
-
-    static let empty = IOSStrictDestinations(domains: [], cidrs: [])
-
-    var isEmpty: Bool { domains.isEmpty && cidrs.isEmpty }
-}
-
 /// iOS On-Demand VPN automation settings (e.g. disable VPN automatically on home soft-router Wi-Fi).
 struct IOSAutomationSettings: Codable, Equatable, Sendable {
     var onDemandEnabled: Bool = false
@@ -141,6 +121,7 @@ struct IOSRuntimeSnapshot: Codable, Equatable, Sendable {
     var activeUDP: Int64
     var dnsQueries: UInt64
     var sampledAt: Date
+    var capacityDrops: [String: UInt64]? = nil
 }
 
 /// Request sent from AppRouteiOS to PacketTunneliOS via `NETunnelProviderSession.sendProviderMessage`.
@@ -161,6 +142,10 @@ enum IOSExtensionRequest: Codable, Sendable {
     case refreshSubscription(id: String)
     case previewRoute(host: String, port: Int, network: String)
     case diagnose(host: String, port: Int)
+    #if APPROUTE_RUST_CORE
+    case subscriptionNode(String)
+    case select(group: String, member: String)
+    #endif
     case freeMemory
 }
 

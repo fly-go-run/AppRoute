@@ -316,6 +316,10 @@ func (c *xudpConn) fill(n int) error {
 }
 
 func (c *xudpConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	return c.ReadFromLazy(func() []byte { return p })
+}
+
+func (c *xudpConn) ReadFromLazy(buffer func() []byte) (int, net.Addr, error) {
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
 	for {
@@ -359,7 +363,7 @@ func (c *xudpConn) ReadFrom(p []byte) (int, net.Addr, error) {
 			if err != nil {
 				return 0, nil, c.fatal(err)
 			}
-			n := copy(p, c.rb[c.r+total:c.r+total+dlen])
+			n := copy(buffer(), c.rb[c.r+total:c.r+total+dlen])
 			c.consume(total + dlen)
 			return n, from, nil
 		case xudpKeepAlive:

@@ -309,7 +309,7 @@ final class PathPatternListTests: XCTestCase {
         XCTAssertEqual(entry?.flows, 2, "both executables are counted under the entry")
         XCTAssertEqual(entry?.stat?.processList.count, 2)
         XCTAssertEqual(entry?.choice, .direct)
-        XCTAssertEqual(entry?.listWord, "直连")
+        XCTAssertEqual(entry?.listWord(), "直连")
         XCTAssertEqual(entry?.identity.pathPattern, gj)
         XCTAssertEqual(entry?.identity.kind, .commandLine(path: gj), "the terminal icon")
         XCTAssertEqual(sections.others.map(\.name), ["curl"])

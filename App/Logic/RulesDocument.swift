@@ -122,7 +122,7 @@ struct RulesDocument: Equatable, Sendable {
         }
 
         static func isSafe(target: String) -> Bool {
-            target == RoutingRules.direct || target == RoutingRules.reject || AppList.isExpressible(target: target)
+            target == RoutingRules.direct || target == RoutingRules.reject || NodeNaming.isExpressible(target)
         }
 
         /// Explains the same checks as the sheet's rule constructor, without echoing potentially sensitive input.
@@ -681,5 +681,20 @@ extension RulesDocument {
             case .blank: return false
             }
         }
+    }
+}
+
+/// Reading the target of a rule line the way the core does, for the imported area.
+enum ImportedRules {
+    /// The types whose payload may hold commas, so the target is the last field, not the third.
+    static let lastFieldTypes: Set<String> = ["NOT", "OR", "AND", "SUB-RULE", "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX"]
+
+    static func target(of line: String) -> String? {
+        let items = line.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard items.count > 1 else { return nil }
+        let type = items[0].uppercased()
+        if type == "MATCH" { return items[1] }
+        if lastFieldTypes.contains(type) { return items.last }
+        return items.count > 2 ? items[2] : nil
     }
 }

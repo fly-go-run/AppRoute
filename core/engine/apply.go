@@ -53,29 +53,76 @@ func Apply(shareLinks, rules, profile string) (ApplyResult, error) {
 
 // ApplyWithSecrets is Apply with new secretURLs (nil keeps the current ones, an empty map clears them).
 func ApplyWithSecrets(shareLinks, rules, profile string, secrets map[string]string) (ApplyResult, error) {
-	prof, err := ParseProfile(profile)
+	return applyWithSecrets(shareLinks, rules, profile, secrets, nil)
+}
+
+func applyWithSecrets(shareLinks, rules, profile string, secrets map[string]string, publishStrict func()) (ApplyResult, error) {
+	prepared, err := PrepareApply(shareLinks, rules, profile, secrets)
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	prepared.input.publishStrict = publishStrict
+	return prepared.Commit()
+}
+
+// PreparedApply owns the temporary downloads until Commit or Discard. The
+// caller must serialize these two operations and validate its session before
+// Commit if the engine can restart during the download.
+type PreparedApply struct {
+	input *applyInput
+}
+
+// PrepareApply performs the blocking part of ApplyWithSecrets. The Android
+// service can keep serving the previous configuration or stop while it waits.
+func PrepareApply(shareLinks, rules, profile string, secrets map[string]string) (*PreparedApply, error) {
+	prof, err := ParseProfile(profile)
+	if err != nil {
+		return nil, err
+	}
 	migrated, _, err := migrateRawGEO(Options{Rules: rules, Profile: profile}, prof)
 	if err != nil {
-		return ApplyResult{}, err
+		return nil, err
 	}
 	profile = migrated.Profile
 	prefetched, err := prefetchSubscriptions(profile, secrets)
 	if err != nil {
-		return ApplyResult{}, err
+		return nil, err
 	}
 	// Rule sets new to the core are downloaded before the lock too (the first import of a Clash file brings them).
 	if err := prefetchRuleSets(profile, secrets); err != nil {
 		for _, s := range prefetched {
 			s.stop()
 		}
-		return ApplyResult{}, err
+		return nil, err
 	}
+	return &PreparedApply{input: &applyInput{shareLinks: shareLinks, rules: rules, profile: profile, secrets: secrets, prefetched: prefetched}}, nil
+}
+
+func (p *PreparedApply) Discard() {
+	if p.input != nil {
+		for _, s := range p.input.prefetched {
+			s.stop()
+		}
+		p.input = nil
+	}
+}
+
+func (p *PreparedApply) Commit() (ApplyResult, error) {
+	return p.CommitWithDocument(nil)
+}
+
+// CommitWithDocument installs the staged file after validation and before
+// publishing routes. The callback only renames a file and must not reenter.
+func (p *PreparedApply) CommitWithDocument(install func() error) (ApplyResult, error) {
+	if p.input == nil {
+		return ApplyResult{}, errors.New("configuration already consumed")
+	}
+	in := p.input
+	in.installDocument = install
+	p.input = nil
 	mu.Lock()
 	defer mu.Unlock()
-	return applyInputLocked(applyInput{shareLinks: shareLinks, rules: rules, profile: profile, secrets: secrets, prefetched: prefetched})
+	return applyInputLocked(*in)
 }
 
 func applyLocked(shareLinks, rules, profileJSON string) (res ApplyResult, err error) {
@@ -84,8 +131,10 @@ func applyLocked(shareLinks, rules, profileJSON string) (res ApplyResult, err er
 
 // applyInput is one candidate: the texts, the secrets (nil = unchanged), and what subscription work belongs to it.
 type applyInput struct {
+	installDocument            func() error
 	shareLinks, rules, profile string
 	secrets                    map[string]string
+	publishStrict              func()                // nil leaves the current matcher alone (including subscription refresh)
 	refresh                    *subRefresh           // a refreshed subscription body to publish
 	prefetched                 map[string]*subSource // first content of the subscriptions that are new to the core
 }
@@ -208,13 +257,16 @@ func applyInputLocked(in applyInput) (res ApplyResult, err error) {
 	if !poolReused {
 		releaseQueries = quiesceFakeQueries()
 	}
-	commitErr := selections.commit(stagedSelections, func() {
+	commitErr := selections.saveWithDocument(stagedSelections, in.installDocument)
+	if commitErr == nil {
 		publishWithChoices(func() {
+			if in.publishStrict != nil {
+				in.publishStrict()
+			}
 			publishNative(next)
 			setIntranetUser(ns.intranet)
 		})
-	})
-	if commitErr != nil {
+	} else {
 		if releaseQueries != nil {
 			releaseQueries()
 		}

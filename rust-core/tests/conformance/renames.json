@@ -1,0 +1,379 @@
+{
+  "note": "PL2-M1 applyRenames (ar_document) cases, pinned to the macOS app's NodeRenames.applying (Tests/NodeRenamesTests.swift reads this file): the profile, the moves {old: new}, the names of the nodes that exist now, and the expected profile and count of moved references (0: nothing to save).",
+  "cases": [
+    {
+      "name": "every-reference-moves",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK 01 · s1",
+              "JP 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK 01 · s1"
+          },
+          {
+            "node": "HK 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      },
+      "moves": {
+        "HK 01 · s1": "香港 01 · s1"
+      },
+      "existing": [
+        "香港 01 · s1",
+        "JP 01 · s1",
+        "US 01 · s1"
+      ],
+      "count": 4,
+      "result": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "香港 01 · s1",
+              "JP 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "香港 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "香港 01 · s1"
+          },
+          {
+            "node": "香港 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      }
+    },
+    {
+      "name": "old-name-still-a-node",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK 01 · s1",
+              "JP 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK 01 · s1"
+          },
+          {
+            "node": "HK 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      },
+      "moves": {
+        "HK 01 · s1": "香港 01 · s1"
+      },
+      "existing": [
+        "HK 01 · s1",
+        "香港 01 · s1"
+      ],
+      "count": 0,
+      "result": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK 01 · s1",
+              "JP 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK 01 · s1"
+          },
+          {
+            "node": "HK 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      }
+    },
+    {
+      "name": "successor-missing",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK 01 · s1",
+              "JP 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK 01 · s1"
+          },
+          {
+            "node": "HK 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      },
+      "moves": {
+        "HK 01 · s1": "香港 01 · s1"
+      },
+      "existing": [
+        "JP 01 · s1"
+      ],
+      "count": 0,
+      "result": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK 01 · s1",
+              "JP 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK 01 · s1"
+          },
+          {
+            "node": "HK 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      }
+    },
+    {
+      "name": "nothing-points-at-it",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": []
+      },
+      "moves": {
+        "HK 01 · s1": "香港 01 · s1"
+      },
+      "existing": [
+        "香港 01 · s1"
+      ],
+      "count": 0,
+      "result": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": []
+      }
+    },
+    {
+      "name": "several-moves",
+      "profile": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK 01 · s1",
+              "JP 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK 01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "JP 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK 01 · s1"
+          },
+          {
+            "node": "HK 01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      },
+      "moves": {
+        "HK 01 · s1": "HK-01 · s1",
+        "JP 01 · s1": "Japan 01 · s1"
+      },
+      "existing": [
+        "HK-01 · s1",
+        "Japan 01 · s1",
+        "香港 01 · s1",
+        "US 01 · s1"
+      ],
+      "count": 6,
+      "result": {
+        "version": 1,
+        "groups": [
+          {
+            "name": "我的组",
+            "type": "select",
+            "members": [
+              "HK-01 · s1",
+              "Japan 01 · s1",
+              "香港 01 · s1",
+              "DIRECT"
+            ],
+            "initial": "HK-01 · s1"
+          },
+          {
+            "name": "其他",
+            "type": "select",
+            "members": [
+              "Japan 01 · s1",
+              "DIRECT"
+            ]
+          }
+        ],
+        "ruleSets": [],
+        "systemDNSDomains": [],
+        "chains": [
+          {
+            "node": "US 01 · s1",
+            "via": "HK-01 · s1"
+          },
+          {
+            "node": "HK-01 · s1",
+            "via": "自动选择"
+          }
+        ]
+      }
+    }
+  ]
+}

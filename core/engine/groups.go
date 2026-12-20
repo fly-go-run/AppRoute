@@ -21,7 +21,11 @@ var fastFailover atomic.Bool
 
 func init()                          { checksEnabled.Store(true); fastFailover.Store(true) }
 func backgroundChecksEnabled() bool  { return checksEnabled.Load() }
-func setBackgroundChecks(v bool)     { checksEnabled.Store(v) }
+func setBackgroundChecks(v bool) {
+	if checksEnabled.Swap(v) != v {
+		notifyRecheckWatch()
+	}
+}
 func currentCheckGeneration() uint64 { return checkGeneration.Load() }
 func bumpCheckGeneration()           { checkGeneration.Add(1) }
 func setFastFailover(v bool)         { fastFailover.Store(v) }

@@ -1,0 +1,60 @@
+{
+  "profile": {
+    "intranetDomains": [
+      "office.test"
+    ],
+    "ruleSets": [
+      {
+        "behavior": "domain",
+        "format": "text",
+        "interval": 86400,
+        "name": "geosite-private",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geosite/private.txt"
+      },
+      {
+        "behavior": "ipcidr",
+        "format": "text",
+        "interval": 86400,
+        "name": "geoip-private",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geoip/private.txt"
+      },
+      {
+        "behavior": "domain",
+        "format": "text",
+        "interval": 86400,
+        "name": "geosite-apple",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geosite/apple.txt"
+      },
+      {
+        "behavior": "domain",
+        "format": "text",
+        "interval": 86400,
+        "name": "geosite-ai",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geosite/category-ai-!cn.txt"
+      },
+      {
+        "behavior": "domain",
+        "format": "text",
+        "interval": 86400,
+        "name": "geosite-global",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geosite/geolocation-!cn.txt"
+      },
+      {
+        "behavior": "domain",
+        "format": "text",
+        "interval": 86400,
+        "name": "geosite-cn",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geosite/cn.txt"
+      },
+      {
+        "behavior": "ipcidr",
+        "format": "text",
+        "interval": 86400,
+        "name": "geoip-cn",
+        "url": "https://github.com/fly-go-run/approute-rules/raw/release/geoip/cn.txt"
+      }
+    ],
+    "version": 1
+  },
+  "rules": "SRC-IP-CIDR,192.0.2.5/32,DIRECT\nSRC-IP-CIDR,192.0.2.0/24,节点选择\nIP-CIDR,203.0.113.8/32,节点选择,no-resolve\nIP-CIDR6,2001:db8::/32,节点选择,no-resolve\nDOMAIN-SUFFIX,example.com,节点选择\nDOMAIN,custom.test,REJECT\nRULE-SET,geosite-private,DIRECT\nRULE-SET,geoip-private,DIRECT,no-resolve\nRULE-SET,geosite-apple,DIRECT\nRULE-SET,geosite-ai,节点选择\nRULE-SET,geosite-global,节点选择\nDOMAIN-SUFFIX,cn,DIRECT\nRULE-SET,geosite-cn,DIRECT\nRULE-SET,geoip-cn,DIRECT\nMATCH,节点选择"
+}

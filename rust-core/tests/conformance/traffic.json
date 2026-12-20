@@ -1,0 +1,88 @@
+{
+  "note": "PL2-M2 today's-traffic cases (docs/specs/PL2-control-plane-in-core.md). Every case runs under every profile through approute_rust::traffic, the one implementation all targets share. Profiles differ only in how the zone reaches the core: macos and ios report {name, offset} (TimeZone.current), android its offset alone (no zoneinfo files on the device), the router the POSIX string its system read gives. at: seconds after start (UTC). direct and proxy: the core's totals at that instant (counting from zero when the ledger opens). op: sample (the 60 s tick), force (a stop, a sleep or a network event), read (trafficDays, which counts but never writes), zone (the zone changes to the named one; what came before is counted under the old one), reopen (the core stopped and a new one started on the same directory: totals start from zero again). wrote: whether that step wrote the file. today and days: the trafficDays answer after the step (days lists every kept day, [direct, proxy]); file: what the file holds after the step.",
+  "zones": {
+    "shanghai": {"iana": "Asia/Shanghai", "posix": "CST-8", "offset": 28800},
+    "newyork": {"iana": "America/New_York", "posix": "EST5EDT,M3.2.0,M11.1.0", "offset": -18000},
+    "losangeles": {"iana": "America/Los_Angeles", "posix": "PST8PDT,M3.2.0,M11.1.0", "offset": -28800},
+    "utc": {"iana": "UTC", "posix": "UTC0", "offset": 0}
+  },
+  "cases": [
+    {
+      "name": "day-rollover-in-a-non-utc-zone",
+      "note": "UTC+8: the day turns at 16:00 UTC, while the UTC date is still the same. The 120 s around midnight are split half and half.",
+      "zone": "shanghai",
+      "start": "2026-12-17T15:58:00Z",
+      "steps": [
+        {"at": 0, "op": "sample", "direct": 100, "proxy": 10, "today": {"date": "2026-12-17", "direct": 100, "proxy": 10}},
+        {"at": 60, "op": "sample", "direct": 200, "proxy": 20},
+        {"at": 180, "op": "read", "direct": 300, "proxy": 60,
+         "today": {"date": "2026-12-18", "direct": 50, "proxy": 20},
+         "days": {"2026-12-17": [250, 40], "2026-12-18": [50, 20]}}
+      ]
+    },
+    {
+      "name": "midnight-split-in-proportion-and-long-gaps-to-the-later-day",
+      "note": "23:59:15 to 00:00:15 New York time: 45 s before midnight, 15 s after, so three quarters stay on the old day. A gap longer than two ticks (a suspended process, a clock jump) counts for the day of the later sample; nothing is dropped.",
+      "zone": "newyork",
+      "start": "2026-12-18T04:59:15Z",
+      "steps": [
+        {"at": 0, "op": "sample", "direct": 0, "proxy": 0},
+        {"at": 60, "op": "read", "direct": 400, "proxy": 800,
+         "today": {"date": "2026-12-18", "direct": 100, "proxy": 200},
+         "days": {"2026-12-17": [300, 600], "2026-12-18": [100, 200]}},
+        {"at": 86460, "op": "read", "direct": 500, "proxy": 800,
+         "today": {"date": "2026-12-19", "direct": 100, "proxy": 0},
+         "days": {"2026-12-17": [300, 600], "2026-12-18": [100, 200], "2026-12-19": [100, 0]}}
+      ]
+    },
+    {
+      "name": "thirty-days-kept",
+      "note": "Today and the 30 days before it are kept, in the answer and in the file; the 31st day back goes.",
+      "zone": "utc",
+      "start": "2026-11-01T12:00:00Z",
+      "steps": [
+        {"at": 0, "op": "force", "direct": 0, "proxy": 10, "wrote": true},
+        {"at": 2592000, "op": "force", "direct": 0, "proxy": 30, "wrote": true,
+         "days": {"2026-11-01": [0, 10], "2026-12-01": [0, 20]},
+         "file": {"2026-11-01": [0, 10], "2026-12-01": [0, 20]}},
+        {"at": 2678400, "op": "force", "direct": 0, "proxy": 60, "wrote": true,
+         "today": {"date": "2026-12-02", "direct": 0, "proxy": 30},
+         "days": {"2026-12-01": [0, 20], "2026-12-02": [0, 30]},
+         "file": {"2026-12-01": [0, 20], "2026-12-02": [0, 30]}}
+      ]
+    },
+    {
+      "name": "write-throttling-and-forced-writes",
+      "note": "A change is written at most once per 30 s; a stop, a sleep or a network event writes at once; nothing unchanged is written; a read counts but leaves the writing to the tick. A restart keeps counting the same day from the file.",
+      "zone": "shanghai",
+      "start": "2026-12-18T02:00:00Z",
+      "steps": [
+        {"at": 0, "op": "sample", "direct": 10, "proxy": 0, "wrote": true},
+        {"at": 10, "op": "sample", "direct": 20, "proxy": 0, "wrote": false, "file": {"2026-12-18": [10, 0]}},
+        {"at": 20, "op": "force", "direct": 30, "proxy": 0, "wrote": true, "file": {"2026-12-18": [30, 0]}},
+        {"at": 25, "op": "force", "direct": 30, "proxy": 0, "wrote": false},
+        {"at": 40, "op": "read", "direct": 40, "proxy": 0, "wrote": false, "today": {"date": "2026-12-18", "direct": 40, "proxy": 0}},
+        {"at": 50, "op": "sample", "direct": 50, "proxy": 0, "wrote": true},
+        {"at": 120, "op": "sample", "direct": 50, "proxy": 0, "wrote": false},
+        {"at": 125, "op": "read", "direct": 52, "proxy": 0, "wrote": false, "today": {"date": "2026-12-18", "direct": 52, "proxy": 0}},
+        {"at": 130, "op": "force", "direct": 55, "proxy": 5, "wrote": true, "file": {"2026-12-18": [55, 5]}},
+        {"at": 140, "op": "reopen"},
+        {"at": 150, "op": "read", "direct": 5, "proxy": 0, "today": {"date": "2026-12-18", "direct": 60, "proxy": 5}}
+      ]
+    },
+    {
+      "name": "zone-change-mid-day",
+      "note": "10:00 in Shanghai, then the host moves to Los Angeles (18:00 the day before). What came before the change stays on the Shanghai day; what follows counts for the Los Angeles day, which is earlier, and the later day is kept.",
+      "zone": "shanghai",
+      "start": "2026-12-18T02:00:00Z",
+      "steps": [
+        {"at": 0, "op": "sample", "direct": 0, "proxy": 100},
+        {"at": 60, "op": "zone", "zone": "losangeles", "direct": 0, "proxy": 150},
+        {"at": 120, "op": "read", "direct": 0, "proxy": 170,
+         "today": {"date": "2026-12-17", "direct": 0, "proxy": 20},
+         "days": {"2026-12-17": [0, 20], "2026-12-18": [0, 150]}},
+        {"at": 130, "op": "force", "direct": 0, "proxy": 170, "file": {"2026-12-17": [0, 20], "2026-12-18": [0, 150]}}
+      ]
+    }
+  ]
+}

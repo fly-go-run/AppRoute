@@ -101,6 +101,7 @@ enum NodeLinkForm {
         var usesVision = false
         var usesObfs = false
         var obfsPassword = ""
+        var certificatePin = ""
         /// Mbps as digits; empty is not set.
         var up = ""
         var down = ""
@@ -256,6 +257,7 @@ enum NodeLinkForm {
         draft.sni = raw.has("sni") ? raw.get("sni") : raw.get("peer")
         draft.usesObfs = obfs == "salamander"
         draft.obfsPassword = raw.get("obfs-password")
+        draft.certificatePin = raw.has("pinSHA256") ? raw.get("pinSHA256") : raw.get("hpkp")
         draft.skipsCertificateCheck = raw.skipsCertificateCheck
         draft.up = up
         draft.down = down
@@ -428,6 +430,12 @@ enum NodeLinkForm {
         var placed = Set<Int>()
         if draft.kind == .vless, base == nil { pairs.append("encryption=none") }
         for pair in base?.raw.pairs ?? [] {
+            // These hidden options are meaningful only for their original transport.
+            if let old = base?.draft {
+                if old.transport == .ws && draft.transport != .ws && ["ed", "eh"].contains(pair.key) { continue }
+                if old.security == .reality && draft.security != .reality && pair.key == "spx" { continue }
+                if draft.kind == .hysteria2 && old.port != draft.port && ["mport", "ports"].contains(pair.key) { continue }
+            }
             let key = draft.kind == .tuic ? tuicName(pair.key) : pair.key
             guard let index = fields.firstIndex(where: { $0.keys.contains(key) }), !carried[index] else {
                 pairs.append(pair.raw)
@@ -554,6 +562,8 @@ enum NodeLinkForm {
         case .hysteria2:
             return [
                 Field(keys: ["sni", "peer"], applies: { _ in true }, value: { $0.sni }, emit: { $0.sni.isEmpty ? [] : [("sni", $0.sni)] }),
+                Field(keys: ["pinSHA256", "hpkp"], applies: { _ in true }, value: { $0.certificatePin },
+                      emit: { $0.certificatePin.isEmpty ? [] : [("pinSHA256", $0.certificatePin)] }),
                 Field(keys: ["obfs", "obfs-password"], applies: { _ in true }, value: { $0.usesObfs ? "1" + $0.obfsPassword : "" },
                       emit: { $0.usesObfs ? [("obfs", "salamander"), ("obfs-password", $0.obfsPassword)] : [] }),
                 skip("insecure") { _ in true },
@@ -571,7 +581,7 @@ enum NodeLinkForm {
     // MARK: Checking a draft
 
     enum FieldID: Hashable, Sendable {
-        case name, host, port, secret, password, publicKey, shortID, obfsPassword, up, down
+        case name, host, port, secret, password, publicKey, shortID, obfsPassword, certificatePin, up, down
     }
 
     /// What is wrong with the fields that apply to the type, one short message each (the name is judged by `NodeList.nameProblem`).
@@ -613,6 +623,9 @@ enum NodeLinkForm {
             }
         }
         if draft.kind == .hysteria2 {
+            if !draft.certificatePin.isEmpty && !NodeList.isCertificatePin(draft.certificatePin) {
+                found[.certificatePin] = "须为 SHA-256 证书指纹"
+            }
             if draft.usesObfs, draft.obfsPassword.count < 4 { found[.obfsPassword] = "至少 4 个字符" }
             for (field, value) in [(FieldID.up, draft.up), (.down, draft.down)] where !value.isEmpty {
                 if UInt32(value) == nil || value.contains(where: { !$0.isASCII }) { found[field] = "须为整数" }
@@ -802,7 +815,7 @@ private struct RawLink {
     }
 
     private static func decode(_ text: String) -> String? {
-        text.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+        text.removingPercentEncoding
     }
 
     private static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")

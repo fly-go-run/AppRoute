@@ -35,6 +35,9 @@ func TestModeOfRules(t *testing.T) {
 func TestRenderWithModeBlockKeepsBuiltinBlocksAbove(t *testing.T) {
 	policy := policyBlock("IN-USER,com.example.a,"+SelectGroup, "IN-USER,com.example.b,REJECT")
 	for _, tailscale := range []bool{false, true} {
+		if tailscale && !testHasTailscale {
+			continue
+		}
 		for _, mc := range []struct{ match, mode string }{{"MATCH,节点选择", ModeGlobal}, {"MATCH,DIRECT", ModeDirect}} {
 			profile := ""
 			if tailscale {

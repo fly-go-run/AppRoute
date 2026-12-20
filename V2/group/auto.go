@@ -164,6 +164,47 @@ func (a *AutoGroup) Check() { a.chk.run(false) }
 // that has just become ready must not be an answer from the old one.
 func (a *AutoGroup) CheckFresh() { a.chk.run(true) }
 
+// CheckPath revalidates the current exit after a mobile network change. Use
+// the normal single-flight and cancellation rules, but stop at the first
+// healthy member. Full checks remain available on repeated dial failures.
+func (a *AutoGroup) CheckPath(generation uint64) {
+	a.chk.runCheck(true, func() {
+		var previous Checked
+		for range 2 {
+			if !a.o.Env.enabled() || generation != a.o.Env.generation() || a.chk.ctx.Err() != nil {
+				return
+			}
+			m := a.chooseNow()
+			if previous != nil && previous.Name() == m.Name() {
+				// Unmeasured and failed members both have NoDelay. In a
+				// tie, try a distinct alternate, preferring a live one.
+				m = nil
+				for _, candidate := range a.members {
+					if candidate.Kind() == KindProxy && candidate.Name() != previous.Name() {
+						if m == nil {
+							m = candidate
+						}
+						if candidate.Health(a.o.URL).Alive {
+							m = candidate
+							break
+						}
+					}
+				}
+			}
+			if m == nil || m.Kind() != KindProxy {
+				return
+			}
+			ctx, cancel := context.WithTimeout(a.chk.ctx, a.o.Timeout)
+			_, err := m.Probe(ctx, a.o.URL, a.o.Expected, generation)
+			cancel()
+			if err == nil && m.Health(a.o.URL).Alive {
+				return
+			}
+			previous = m
+		}
+	})
+}
+
 func (a *AutoGroup) selectedName() string {
 	if p := a.selected.Load(); p != nil {
 		return *p

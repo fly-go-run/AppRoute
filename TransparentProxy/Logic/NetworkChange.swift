@@ -32,6 +32,20 @@ struct NetworkEvent: Equatable, Sendable {
     static let asleep = NetworkEvent(connectivity: .asleep)
     static func online(_ change: NetworkChange) -> NetworkEvent { NetworkEvent(connectivity: .online, change: change) }
 
+    /// The Rust core's `change` level for this event (PL2 M4, `rust-core/src/control/network.rs`): 0 the same network, 1
+    /// offline (asleep too), 2 the path moved within the same network, 3 another network. nil: only the DNS servers changed
+    /// or IPv6 appeared while the Mac stayed online, which the core takes as a DNS refresh, not as a network event. After
+    /// an outage or sleep the same change is the same network (0): the core refreshes node sessions and UDP on the return.
+    func coreChange(wasOnline: Bool) -> Int? {
+        guard connectivity == .online else { return 1 }
+        switch change {
+        case .same: return 0
+        case .minor: return wasOnline ? nil : 0
+        case .interfaces: return 2
+        case .major: return 3
+        }
+    }
+
     /// Public metadata for the log line.
     var logDescription: String {
         switch connectivity {

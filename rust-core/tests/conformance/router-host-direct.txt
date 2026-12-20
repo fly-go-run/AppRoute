@@ -1,0 +1,18 @@
+# Destinations the R66S firewall sends direct before approuted sees them, copied from
+# deploy/r66s/nftables.sh (sets bypass_v4 and bypass_v6) at 25247c96.
+# Format: <tcp|any> <cidr>, or "not <cidr>" for a carve-out; any port.
+any 0.0.0.0/8
+any 10.0.0.0/8
+any 100.64.0.0/10
+any 127.0.0.0/8
+any 169.254.0.0/16
+any 172.16.0.0/12
+any 192.168.0.0/16
+any 224.0.0.0/4
+any 240.0.0.0/4
+any ::/128
+any ::1/128
+any ::ffff:0:0/96
+any fc00::/7
+any fe80::/10
+any ff00::/8

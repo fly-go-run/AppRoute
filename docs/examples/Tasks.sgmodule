@@ -1,0 +1,15 @@
+#!name=本机任务与面板
+#!desc=每分钟记录一次执行次数，手动运行面板可查看本次会话内的计数。
+#!version=1.0
+#!arguments=label:已执行
+
+[Script]
+timer = type=cron, cronexp="* * * * *", script-path=inline:count
+report = type=generic, argument="{{{label}}}", script-path=inline:show
+
+[Panel]
+stats = script-name=report, title="本机计数", content="等待首次运行", update-interval=60
+
+[Script Source]
+count = const n = Number($persistentStore.read("runs")) + 1; $persistentStore.write(String(n), "runs"); $notification.post("计数", String(n)); $done()
+show = $done({title:"本机计数", content:$argument + " " + ($persistentStore.read("runs") || "0") + " 次"})

@@ -136,11 +136,8 @@ func DNSExchange(query []byte) ([]byte, error) {
 	return resp.Pack()
 }
 
-// Fake pool persistence. The pool's mappings are written to the cache file as they are made (store-fake-ip); what is
-// not is its cursor, which Pool.StoreState saves. Without it the next start finds the first address taken and flushes
-// the whole pool, so apps that still hold a fake IP lose the name behind it. The state is saved on every stop and
-// before a reload (a rebuilt pool restores from it) and, because a crash or kill skips both, every fakeStateInterval.
-// Every save takes fakeQuery exclusively, so it waits for the queries in flight and none allocates after it.
+// Each allocation appends its mapping and cursor. Sync also makes those
+// appends durable. Mobile shares the existing minute timer for this work.
 var fakeStateInterval = 30 * time.Second
 
 var fakeState struct {
@@ -177,6 +174,23 @@ func stopFakePoolSaverLocked() {
 	if fakeState.stop != nil {
 		close(fakeState.stop)
 		fakeState.stop = nil
+	}
+}
+
+// saveChangedFakePool skips clean files but keeps retrying failed saves,
+// including the confirmation that clears a previous persistence warning.
+func saveChangedFakePool() {
+	if !fakeActive.Load() {
+		return
+	}
+	fakeQuery.Lock()
+	defer fakeQuery.Unlock()
+	n := liveNames()
+	if !fakeActive.Load() || n == nil || n.pool == nil {
+		return
+	}
+	if failing, _ := fakePersistStatus(); failing || n.pool.NeedsSync() {
+		syncFakePool()
 	}
 }
 
@@ -265,7 +279,9 @@ func enhancedStarted() {
 
 	fakeActive.Store(true)
 	fakeIssuing.Store(mode == EnhancedOn)
-	startFakePoolSaver()
+	if !mobileMaintenance {
+		startFakePoolSaver()
+	}
 }
 
 // enhancedStopping runs at the start of every stop, while the pool still exists: no query is in flight once it holds

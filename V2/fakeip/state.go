@@ -1,10 +1,11 @@
 package fakeip
 
 import (
-	"bytes"
+	"bufio"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
+	"io"
 	"net/netip"
 	"os"
 )
@@ -30,13 +31,14 @@ const (
 )
 
 type fileState struct {
-	prefix    netip.Prefix
-	entries   []Entry
-	cursor    uint32
-	cursorSet bool
-	cycle     bool
-	records   int
-	file      *stateFile
+	prefix      netip.Prefix
+	assignments map[string]uint32
+	pending     *string // replacement at cursor when repairing a broken append
+	cursor      uint32
+	cursorSet   bool
+	cycle       bool
+	records     int
+	file        *stateFile
 }
 
 type stateFile struct {
@@ -59,7 +61,11 @@ func headerBytes(prefix netip.Prefix) []byte {
 }
 
 func recordBytes(kind byte, v uint32, host string) []byte {
-	b := []byte{kind}
+	return encodeRecord(make([]byte, 0, 11+len(host)), kind, v, host)
+}
+
+func encodeRecord(buf []byte, kind byte, v uint32, host string) []byte {
+	b := append(buf[:0], kind)
 	switch kind {
 	case recAssign:
 		b = binary.BigEndian.AppendUint32(b, v)
@@ -73,15 +79,23 @@ func recordBytes(kind byte, v uint32, host string) []byte {
 
 // openStateFile reads the file at path (creating it when it is missing or unusable, the unusable one moves to path.bad)
 // and leaves it open for appending.
-func openStateFile(path string, prefix netip.Prefix) (fileState, Info, error) {
+func (p *Pool) openStateFile(path string) (fileState, Info, error) {
+	prefix := p.prefix
 	var info Info
-	data, err := os.ReadFile(path)
+	st := fileState{prefix: prefix}
+	input, err := os.Open(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fileState{}, info, err
 	}
-	st := fileState{prefix: prefix}
-	good := 0
+	var good int64
 	if err == nil {
+		// One full record including the longest possible uint16-sized name.
+		r := bufio.NewReaderSize(input, 65535+11)
+		data, err := r.Peek(headerLen)
+		if err != nil && !errors.Is(err, io.EOF) {
+			input.Close()
+			return fileState{}, info, err
+		}
 		reason := ""
 		switch {
 		case len(data) < headerLen || string(data[:4]) != fileMagic || crc32.ChecksumIEEE(data[:headerLen-4]) != binary.BigEndian.Uint32(data[headerLen-4:headerLen]):
@@ -95,15 +109,20 @@ func openStateFile(path string, prefix netip.Prefix) (fileState, Info, error) {
 			// A state this code cannot use must never keep the pool (and with it every start) from opening: keep the
 			// file as path.bad for inspection, replacing an older one, and start empty. The cache is only an
 			// optimisation. When even the rename fails, the fresh file written below replaces it.
+			input.Close()
 			_ = os.Remove(path + ".bad")
 			_ = os.Rename(path, path+".bad")
 			info.Reset = reason
-			data = nil
 		} else {
-			good, info.Truncated = replay(&st, data)
+			_, _ = r.Discard(headerLen)
+			good, info.Truncated, err = p.replay(&st, r)
+			input.Close()
+			if err != nil {
+				return fileState{}, info, err
+			}
 		}
 	}
-	if data == nil {
+	if good == 0 {
 		// A fresh file, written whole and renamed in so a crash never leaves half a header.
 		sf := &stateFile{path: path}
 		if err := sf.rewrite(fileState{prefix: prefix}); err != nil {
@@ -112,8 +131,8 @@ func openStateFile(path string, prefix netip.Prefix) (fileState, Info, error) {
 		st.file = sf
 		return st, info, nil
 	}
-	if good < len(data) {
-		if err := os.Truncate(path, int64(good)); err != nil {
+	if info.Truncated {
+		if err := os.Truncate(path, good); err != nil {
 			return fileState{}, info, err
 		}
 	}
@@ -122,34 +141,45 @@ func openStateFile(path string, prefix netip.Prefix) (fileState, Info, error) {
 		return fileState{}, info, err
 	}
 	st.file = &stateFile{f: f, path: path}
-	info.Loaded = len(st.entries)
+	info.Loaded = len(p.byHost)
 	return st, info, nil
 }
 
-// replay applies the records after the header; it returns how many bytes were good and whether any were dropped.
-func replay(st *fileState, data []byte) (good int, truncated bool) {
-	pos := headerLen
-	good = pos
-	byAddr := map[uint32]string{}
-	byHost := map[string]uint32{}
-	for pos < len(data) {
-		rest := data[pos:]
-		n := recordLen(rest)
-		if n <= 0 || n > len(rest) || crc32.ChecksumIEEE(rest[:n-4]) != binary.BigEndian.Uint32(rest[n-4:n]) {
-			truncated = true
-			break
+// Replay directly into the unpublished pool. Keep the last valid offset
+// for torn tails. A disk read failure must never truncate the file.
+func (p *Pool) replay(st *fileState, r *bufio.Reader) (int64, bool, error) {
+	good := int64(headerLen)
+	for {
+		head, err := r.Peek(1)
+		if err == io.EOF {
+			return good, false, nil
+		}
+		if err == nil && head[0] == recAssign {
+			head, err = r.Peek(7)
+		}
+		if err != nil {
+			if err == io.EOF {
+				return good, true, nil
+			}
+			return good, false, err
+		}
+		n := recordLen(head)
+		if n <= 0 {
+			return good, true, nil
+		}
+		rest, err := r.Peek(n)
+		if err != nil && err != io.EOF {
+			return good, false, err
+		}
+		if len(rest) < n || crc32.ChecksumIEEE(rest[:n-4]) != binary.BigEndian.Uint32(rest[n-4:]) {
+			return good, true, nil
 		}
 		switch rest[0] {
 		case recAssign:
 			v := binary.BigEndian.Uint32(rest[1:5])
-			host := string(rest[7 : n-4])
-			if old, ok := byAddr[v]; ok {
-				delete(byHost, old)
+			if v >= p.first && v < p.last {
+				p.set(v, string(rest[7:n-4]))
 			}
-			if prev, ok := byHost[host]; ok {
-				delete(byAddr, prev)
-			}
-			byAddr[v], byHost[host] = host, v
 			st.cursor, st.cursorSet = v, true
 			st.records++
 		case recWrap:
@@ -157,13 +187,9 @@ func replay(st *fileState, data []byte) (good int, truncated bool) {
 		case recCursor:
 			st.cursor, st.cursorSet = binary.BigEndian.Uint32(rest[1:5]), true
 		}
-		pos += n
-		good = pos
+		_, _ = r.Discard(n)
+		good += int64(n)
 	}
-	for v, h := range byAddr {
-		st.entries = append(st.entries, Entry{u32ToAddr(v), h})
-	}
-	return good, truncated
 }
 
 // recordLen is the length of the record at the start of b (crc included), or 0 when it cannot be one.
@@ -198,19 +224,8 @@ func (s *stateFile) append(kind byte, v uint32, host string) error {
 
 // rewrite replaces the file with st, durably, and continues appending to the new one.
 func (s *stateFile) rewrite(st fileState) error {
-	var buf bytes.Buffer
-	buf.Write(headerBytes(st.prefix))
-	for _, e := range st.entries {
-		buf.Write(recordBytes(recAssign, addrToU32(e.Addr), e.Host))
-	}
-	if st.cycle {
-		buf.Write(recordBytes(recWrap, 0, ""))
-	}
-	if st.cursorSet {
-		buf.Write(recordBytes(recCursor, st.cursor, ""))
-	}
 	tmp := s.path + ".tmp"
-	if err := writeFileSync(tmp, buf.Bytes()); err != nil {
+	if err := writeStateSync(tmp, st); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -229,18 +244,53 @@ func (s *stateFile) rewrite(st fileState) error {
 	return nil
 }
 
-func writeFileSync(path string, b []byte) error {
+// Stream compaction through a fixed buffer. The caller renames the file
+// only after all records, the explicit cursor and the final sync succeeded.
+func writeStateSync(path string, st fileState) (err error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
+	defer func() {
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	w := bufio.NewWriter(f)
+	if _, err := w.Write(headerBytes(st.prefix)); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
+	var scratch []byte
+	write := func(kind byte, v uint32, host string) error {
+		scratch = encodeRecord(scratch, kind, v, host)
+		_, err := w.Write(scratch)
 		return err
 	}
-	return f.Close()
+	for h, v := range st.assignments {
+		if st.pending != nil && (v == st.cursor || h == *st.pending) {
+			continue
+		}
+		if err := write(recAssign, v, h); err != nil {
+			return err
+		}
+	}
+	if st.pending != nil {
+		if err := write(recAssign, st.cursor, *st.pending); err != nil {
+			return err
+		}
+	}
+	if st.cycle {
+		if err := write(recWrap, 0, ""); err != nil {
+			return err
+		}
+	}
+	if st.cursorSet {
+		if err := write(recCursor, st.cursor, ""); err != nil {
+			return err
+		}
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	return f.Sync()
 }

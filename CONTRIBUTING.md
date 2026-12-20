@@ -4,9 +4,10 @@
 
 ## 开发环境准备
 
-1. 安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 Go：
+1. 安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 rustup（内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链）。Go 只在构建或测试旧版 Go 内核（`core/`、`V2/`）时需要：
    ```sh
-   brew install xcodegen go
+   brew install xcodegen rustup
+   brew install go   # 可选
    ```
 2. **切勿直接手工编辑 `AppRoute.xcodeproj`**。所有目标、文件引用、Info.plist 与 Entitlements 均由根目录的 `project.yml` 生成。
 3. 如需在本地签名测试系统扩展，请复制并配置本地签名文件（已加入 `.gitignore`）：
@@ -28,10 +29,11 @@ AppRoute 的发布产物中**严禁链接或复制 GPL / LGPL / AGPL 代码**（
   1. 在 [THIRD_PARTY.md](THIRD_PARTY.md) 中如实登记出处、版本、许可证与使用范围；
   2. 在改编文件顶部保留 `// Adapted from <project> <path> (<license>)` 注释；
   3. 运行 `scripts/license-gate.sh` 并确保通过。
+- `scripts/license-gate.sh` 只检查 Go。修改 `rust-core/Cargo.lock` 后运行 `python3 scripts/rust-dependencies.py`，更新并核对 [Cargo 清单](rust-core/DEPENDENCIES.md)。
 
 ### 2. 网络不变量
 
-修改 `TransparentProxy/`、`core/` 或 `V2/` 路由与 DNS 逻辑时，请务必保证：
+修改 `TransparentProxy/`、`rust-core/`、`core/` 或 `V2/` 路由与 DNS 逻辑时，请务必保证：
 - 严格模式应用绝不因节点失败、内核重启或网络切换而回退直连；
 - 日志、错误信息与控制器响应中绝不输出密码、密钥或完整订阅 URL。
 
@@ -48,11 +50,14 @@ AppRoute 的发布产物中**严禁链接或复制 GPL / LGPL / AGPL 代码**（
 ## 提交前检查
 
 ```sh
-# 1. Go 核心与 V2 测试
+# 1. Rust 内核：平台条件、格式、Clippy、单元与 C 接口测试，以及 macOS 扩展联调
+scripts/check-platform-cfg.sh
+scripts/test-rust-core.sh --native
+scripts/test-rust-macos.sh
+
+# 2. 旧版 Go 内核与许可证闸门（修改 core/ 或 V2/ 时）
 (cd V2 && go vet ./... && go test ./...)
 (cd core && go vet ./... && go test ./...)
-
-# 2. 许可证闸门
 scripts/license-gate.sh
 
 # 3. macOS 无签名构建与 Swift 单元测试

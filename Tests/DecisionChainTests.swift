@@ -505,7 +505,7 @@ final class DecisionChainTests: XCTestCase {
         let result = chain(flow, info: FlowCoreInfo(upload: 1_000, download: 2_000_000))
         XCTAssertEqual(result.destination, "1.1.1.1:443")
         XCTAssertFalse(result.destinationIsHostname)
-        XCTAssertEqual(result.details.map(\.label), ["开始", "上传 / 下载", "远端地址", "进程 ID", "进程"])
+        XCTAssertEqual(result.details.map(\.label), ["开始", "上传 / 下载", "远端地址", "进程", "进程 ID"])
         // The file name on one line, the path behind it for the tooltip and the context menu.
         let process = result.details.first { $0.label == "进程" }
         XCTAssertEqual(process?.value, "node")

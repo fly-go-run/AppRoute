@@ -1,6 +1,35 @@
 import XCTest
 
 final class NodeReferencesTests: XCTestCase {
+    func testOfflineNodesReflectSavedRenamesAndCopies() {
+        var profile = RoutingProfile()
+        profile.localSources = [.init(id: "file", name: "本地"), .init(id: "manual-copies", name: "手动副本")]
+        let rows = ["HK · file", "HK · sub"].map {
+            NodeRow(name: $0, type: "SOCKS5", delay: .unknown, isCurrent: false, isTestable: false)
+        }
+        let group = GroupSnapshot(name: CoreDefaults.selectGroup, kind: .selector, current: "HK · file",
+                                  currentNode: "HK · file", currentDelay: .unknown, rows: rows)
+        let result = LocalNodeIndex.reconcile([group], local: ["SG · file", "HK · manual-copies"], profile: profile)
+        XCTAssertEqual(result[0].rows.map(\.name), ["HK · sub", "SG · file", "HK · manual-copies"])
+        XCTAssertNil(result[0].current)
+    }
+
+    func testMenuChecksExactOwnershipEvenWithSharedDisplayNames() {
+        var profile = RoutingProfile()
+        profile.localSources = [.init(id: "file", name: "本地")]
+        profile.subscriptions = [.init(id: "sub", name: "订阅")]
+        for action in [SourceNodeEdit.Action.edit, .rename, .delete] {
+            XCTAssertNotNil(SourceNodeEdit(target: "HK · file", manual: false, profile: profile, action: action))
+            XCTAssertNil(SourceNodeEdit(target: "HK · sub", manual: false, profile: profile, action: action))
+            XCTAssertNil(SourceNodeEdit(target: "HK · file", manual: true, profile: profile, action: action))
+        }
+        for action in [SourceNodeEdit.Action.copy, .details] {
+            XCTAssertNotNil(SourceNodeEdit(target: "HK · sub", manual: false, profile: profile, action: action))
+            XCTAssertNotNil(SourceNodeEdit(target: "HK", manual: true, profile: profile, action: action))
+            XCTAssertNil(SourceNodeEdit(target: "DIRECT", manual: false, profile: profile, action: action))
+        }
+    }
+
     func testRenameIncludesRawRuleTargetsWithoutChangingPayloadsOrFormatting() throws {
         let lines = [
             " AND,((NETWORK,TCP),(DST-PORT,443)), HK \r",

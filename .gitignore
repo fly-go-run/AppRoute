@@ -2,6 +2,8 @@
 .DS_Store
 .build-impl/
 .build-ios/
+.build-device/
+.build-ios-review/
 .build-release/
 .build-review/
 .build-signed/
@@ -13,3 +15,4 @@ Config/Local.xcconfig
 DerivedData/
 tools/*/.build/
 xcuserdata/
+__pycache__/

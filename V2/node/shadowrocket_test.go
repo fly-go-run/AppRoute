@@ -225,3 +225,20 @@ func TestShadowrocketRemarksAndFullBase64Socks(t *testing.T) {
 		t.Fatalf("no-auth base64 socks: %+v", sk2)
 	}
 }
+
+func TestSOCKSBase64Slash(t *testing.T) {
+	payload := base64.StdEncoding.EncodeToString([]byte("usr:a?@example.org:1080"))
+	if !strings.Contains(payload, "/") {
+		t.Fatal("fixture must contain a slash")
+	}
+	for _, addr := range []string{payload, strings.TrimRight(payload, "="), strings.ReplaceAll(payload, "/", "_"), "usr:a%3F@example.org:1080/path"} {
+		d, err := ParseLink("socks://" + addr + "?remarks=demo&tls=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, ok := d.Config.(socks5.Config)
+		if !ok || d.Name != "demo" || cfg.Server != "example.org" || cfg.Port != 1080 || cfg.Username != "usr" || cfg.Password != "a?" || !cfg.TLS {
+			t.Error("SOCKS endpoint or credentials changed")
+		}
+	}
+}

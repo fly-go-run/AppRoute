@@ -1,0 +1,21 @@
+mixed-port: 17890
+allow-lan: false
+mode: rule
+proxies:
+  - name: local
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+    udp: true
+proxy-groups:
+  - name: Pick
+    type: select
+    proxies: [REJECT, local]
+rule-providers:
+  loopback:
+    type: inline
+    behavior: ipcidr
+    payload: [127.0.0.0/8, "::1/128"]
+rules:
+  - RULE-SET,loopback,DIRECT,no-resolve
+  - MATCH,Pick

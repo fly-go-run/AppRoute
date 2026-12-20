@@ -151,3 +151,62 @@ func TestRouterUDPSessionPreCanceledParentRaceFree(t *testing.T) {
 		sess.Close()
 	}
 }
+
+func TestMobileApplyPreservesLastGoodConfiguration(t *testing.T) {
+	startCore(t, "MATCH,DIRECT")
+	t.Cleanup(func() {
+		applyFault = nil
+		_ = SetStrictDestinations(nil, nil)
+	})
+	if err := SetStrictDestinations([]string{"old.example"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	apply := func(cidrs []string) error {
+		_, err := ApplyMobile(currentLinks(), "MATCH,REJECT", "", nil, []string{"new.example"}, cidrs)
+		return err
+	}
+	checkOld := func() {
+		t.Helper()
+		if currentRules() != "MATCH,DIRECT" || !IsStrictDestination("old.example", netip.Addr{}) || IsStrictDestination("new.example", netip.Addr{}) {
+			t.Fatal("failed apply changed the current routing rules or matcher")
+		}
+	}
+	if err := apply([]string{"192.0.2.0/33"}); err == nil {
+		t.Fatal("accepted invalid CIDR")
+	}
+	checkOld()
+	applyFault = func() error { return context.Canceled }
+	if err := apply(nil); err == nil {
+		t.Fatal("expected failure before publication")
+	}
+	checkOld()
+	applyFault = nil
+	if err := apply(nil); err != nil {
+		t.Fatal(err)
+	}
+	if currentRules() != "MATCH,REJECT" || IsStrictDestination("old.example", netip.Addr{}) || !IsStrictDestination("new.example", netip.Addr{}) {
+		t.Fatal("successful apply did not publish both changes")
+	}
+	if _, err := ApplyMobile(currentLinks(), "MATCH,DIRECT", "", nil, nil, nil); err != nil || IsStrictDestination("new.example", netip.Addr{}) {
+		t.Fatalf("explicitly clearing strict destinations failed: %v", err)
+	}
+}
+
+func TestMobileStrictSavedPrefixWidths(t *testing.T) {
+	t.Cleanup(func() { _ = SetStrictDestinations(nil, nil) })
+	for _, width := range []string{"024", "+24", "24"} {
+		if err := SetStrictDestinations(nil, []string{"192.0.2.0/" + width, "2001:db8::/064"}); err != nil {
+			t.Fatalf("saved width %s: %v", width, err)
+		}
+		for ip, want := range map[string]bool{"192.0.2.255": true, "192.0.3.0": false, "2001:db8::1": true, "2001:db8:0:1::": false} {
+			if IsStrictDestination("", netip.MustParseAddr(ip)) != want {
+				t.Fatalf("width %s: wrong membership for %s", width, ip)
+			}
+		}
+	}
+	for _, bad := range []string{"192.0.2.0/033", "192.0.2.0/-1", "2001:db8::/+129", "192.0.2.0/24/1", "192.0.2.0/", "invalid/024"} {
+		if err := SetStrictDestinations(nil, []string{bad}); err == nil || !IsStrictDestination("", netip.MustParseAddr("192.0.2.1")) {
+			t.Fatalf("invalid prefix %q was accepted or replaced the last valid rules", bad)
+		}
+	}
+}

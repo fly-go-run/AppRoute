@@ -154,3 +154,31 @@ func (o *peekObserver) Established(f *Flow, e *Established) Tracker {
 	o.at()
 	return o.recObserver.Established(f, e)
 }
+
+func TestTCPRefusalRetryScope(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		direct, group bool
+		kind          string
+		want          int32
+	}{
+		{"DIRECT", true, false, KindRefused, 1},
+		{"node", false, false, KindRefused, 2},
+		{"group selecting DIRECT", false, true, KindRefused, 2},
+		{"timeout", true, false, KindTimeout, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := &fakeExit{name: tc.name, direct: tc.direct}
+			if tc.group {
+				x.next = &fakeExit{direct: true}
+			}
+			x.dial = func(context.Context, *Dial) (DialResult, error) {
+				return DialResult{}, &DialError{Kind: tc.kind, Final: x.calls.Load() >= 2, Err: net.ErrClosed}
+			}
+			_, _ = New(Options{}).dial(&Flow{Meta: ipMeta("203.0.113.2", 443)}, x, nil)
+			if got := x.calls.Load(); got != tc.want {
+				t.Fatalf("got %d attempts, want %d", got, tc.want)
+			}
+		})
+	}
+}

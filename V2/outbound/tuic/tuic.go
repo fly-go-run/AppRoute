@@ -69,19 +69,17 @@ const (
 	defaultConnWindow       = 64 << 20
 	// extraSessionIdle is how long a session beyond the first that carries nothing is kept.
 	extraSessionIdle = 10 * time.Minute
-	// iosTuicIdleClose is how long an idle TUIC session (streams == 0 && assocs == 0) stays open on iOS
-	// before closing to stop standby keepalive radio wakeups (matching Hysteria 2).
-	iosTuicIdleClose = 60 * time.Second
 )
 
 var errReset = errors.New("session reset")
 
 type node struct {
-	cfg   Config
-	tls   *tls.Config
-	qcfg  *quic.Config
-	pin   []byte
-	maxSt int
+	idleTimeout time.Duration
+	cfg         Config
+	tls         *tls.Config
+	qcfg        *quic.Config
+	pin         []byte
+	maxSt       int
 	// maxPayload caps the payload of one UDP datagram sent (0: only what the connection can carry).
 	maxPayload int
 
@@ -127,7 +125,7 @@ func New(cfg Config) (outbound.Outbound, error) {
 	if _, err := bbr.ParseProfile(cfg.BBRProfile); err != nil {
 		return nil, errors.New("unknown bbr profile")
 	}
-	n := &node{cfg: cfg, maxSt: cfg.MaxOpenStreams}
+	n := &node{cfg: cfg, maxSt: cfg.MaxOpenStreams, idleTimeout: outbound.MobileQUICIdleTimeout()}
 	if n.maxSt <= 0 {
 		n.maxSt = defaultMaxStreams
 	}
@@ -259,11 +257,22 @@ func (n *node) stopIdleTimerLocked(s *session) {
 }
 
 func (n *node) armIdleTimerLocked(s *session) {
-	if runtime.GOOS != "ios" || s.streams > 0 || s.assocs > 0 || s.idleTimer != nil {
+	if n.idleTimeout <= 0 || s.streams > 0 || s.assocs > 0 || s.idleTimer != nil {
 		return
 	}
-	s.idleTimer = time.AfterFunc(iosTuicIdleClose, func() {
+	select {
+	case <-s.done:
+		return
+	default:
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(n.idleTimeout, func() {
 		n.mu.Lock()
+		// A reuse may have stopped this callback and armed a new timer.
+		if s.idleTimer != timer {
+			n.mu.Unlock()
+			return
+		}
 		s.idleTimer = nil
 		if s.streams > 0 || s.assocs > 0 {
 			n.mu.Unlock()
@@ -282,6 +291,7 @@ func (n *node) armIdleTimerLocked(s *session) {
 			s.close(errors.New("idle"))
 		}
 	})
+	s.idleTimer = timer
 }
 
 func (n *node) Close() error { n.shutdown(true); return nil }

@@ -50,12 +50,14 @@ func TestLocalNetworkBlockPosition(t *testing.T) {
 	if !strings.HasPrefix(off[n], "IN-USER,com.example.a,") || off[len(off)-2] != "IP-CIDR,192.168.1.0/24,REJECT" {
 		t.Errorf("the policy block does not follow the local-network block: %v", off[n:])
 	}
-	on := rulesOf(t, true, rules)
-	if !strings.Contains(on[0], TailscaleName) || !strings.Contains(on[1], TailscaleName) || on[2] != localNetworkRules[0] {
-		t.Errorf("with Tailscale the block must follow its two rules: %v", on[:3])
-	}
-	if len(on) != len(off)+2 {
-		t.Errorf("Tailscale added %d rules, want 2", len(on)-len(off))
+	if testHasTailscale {
+		on := rulesOf(t, true, rules)
+		if !strings.Contains(on[0], TailscaleName) || !strings.Contains(on[1], TailscaleName) || on[2] != localNetworkRules[0] {
+			t.Errorf("with Tailscale the block must follow its two rules: %v", on[:3])
+		}
+		if len(on) != len(off)+2 {
+			t.Errorf("Tailscale added %d rules, want 2", len(on)-len(off))
+		}
 	}
 	// A block already in the text is replaced, never duplicated.
 	text := LocalNetworkHeader + "\nMATCH,REJECT\n" + LocalNetworkFooter + "\n" + rules

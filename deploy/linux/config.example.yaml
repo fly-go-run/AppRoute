@@ -1,6 +1,8 @@
 # AppRoute Linux Router Daemon (approuted) example configuration.
 # Save to /etc/approuted/config.yaml and protect permissions: chmod 600 /etc/approuted/config.yaml
 
+# Selections, today's traffic and source caches. Keep it on persistent storage:
+# OpenWrt links /var to /tmp (memory), so use /etc/approuted/state there.
 home_dir: /var/lib/approuted
 snapshot_dir: /usr/share/approuted/rulesets
 log_level: info
@@ -9,15 +11,16 @@ inbound:
   # TCP transparent proxy (nftables redirect)
   redir_port: 7894
   # UDP transparent proxy (nftables TPROXY)
-  tproxy_port: 7895
+  tproxy_port: 7893
   # Optional local/LAN SOCKS5 proxy (empty to disable)
-  socks_listen: "0.0.0.0:1080"
+  socks_listen: "127.0.0.1:1080"
   # Outbound socket fwmark to prevent routing loops (keeps Tailscale 0x00ff0000 mask clear)
   fwmark: 0x50005733
   ipv6: false
 
 dns:
-  listen: "127.0.0.1:1053"
+  # LAN port 53 is redirected here. Restrict access to trusted networks.
+  listen: ":1053"
   mode: "real-ip" # "real-ip" or "fake-ip"
   direct_servers:
     - "223.5.5.5:53"
@@ -27,8 +30,8 @@ dns:
     - "https://8.8.8.8/dns-query"
 
 controller:
-  # Embedded Web UI & REST API (set a strong secret if listening on LAN)
-  listen: "0.0.0.0:9091"
+  # Supply a strong secret before starting. Rust requires a nonempty ASCII token.
+  listen: "127.0.0.1:9091"
   secret: ""
   base_path: ""
 
@@ -40,7 +43,7 @@ subscriptions:
   # - id: main
   #   name: "My Subscription"
   #   url: "https://example.com/subscription"
-  #   interval: 43200
+  #   interval: 43200   # seconds between automatic refreshes; 0 or absent = daily; -1 = manual only
 
 nodes:
   # - "vless://uuid@example.com:443?security=reality&sni=www.example.com&fp=chrome&pbk=...&sid=...#HK-VLESS"
@@ -48,9 +51,8 @@ nodes:
 # Optional per-device policies (by LAN IP or CIDR):
 # devices:
 #   - name: "Apple TV"
-#     ip: "192.168.1.50"
-#     policy: "proxy"      # "rule" | "proxy" | "direct" | "block"
-#     target: "流媒体"
+#     cidr: "192.168.1.50/32"
+#     policy: "节点选择"    # A group name, node name, DIRECT or REJECT
 #     strict: false
 
 # Append built-in China-direct / Foreign-proxy rules from approute-rules (default: true)

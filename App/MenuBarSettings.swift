@@ -28,8 +28,8 @@ final class MenuBarSettings: ObservableObject {
     /// Part of the once-only default-profile migration: a stored choice that names 「AI」 now names 「国外 AI」.
     /// Returns whether anything changed.
     @discardableResult
-    static func migrateForeignAI(defaults: UserDefaults = .standard) -> Bool {
-        guard MenuBarGroups.migrateStoredForeignAI(in: defaults, key: defaultsKey) else { return false }
+    static func migrateForeignAI(from oldNames: Set<String>, defaults: UserDefaults = .standard) -> Bool {
+        guard MenuBarGroups.migrateStoredForeignAI(in: defaults, key: defaultsKey, oldNames: oldNames) else { return false }
         NotificationCenter.default.post(name: foreignAIRenamed, object: nil)
         return true
     }

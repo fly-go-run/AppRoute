@@ -1,5 +1,33 @@
 import Foundation
 
+/// The stored parts a node or subscription edit changes: `ProxyConfiguration` on the Mac, the iPhone app's saved state on iOS
+/// (which has no app policies). `NodeEdit` and `SubscriptionEdit` work on either, so both apps rename, edit and delete one way.
+protocol NodeDocument {
+    var shareLinks: String { get set }
+    var rules: String { get set }
+    var policies: [AppPolicy] { get set }
+    var profile: RoutingProfile? { get set }
+    /// Subscription URLs by subscription id: secrets, never in the profile.
+    var secretURLs: [String: String] { get set }
+}
+
+extension NodeDocument {
+    var hasShareLinks: Bool { ShareLinks.summary(of: shareLinks).links > 0 }
+
+    /// Whether any node source exists: a share link, a subscription or an imported file.
+    var hasNodeSource: Bool {
+        hasShareLinks || !(profile?.subscriptions.isEmpty ?? true) || !(profile?.localSources.isEmpty ?? true)
+    }
+
+    /// The share links read as nodes; names the profile's groups and chains hold are not available to a node.
+    var nodeList: NodeList { NodeList(text: shareLinks, taken: NodeNaming.taken(profile: profile)) }
+
+    /// Everything in this document that names one of `names`.
+    func references(to names: Set<String>) -> NodeReferences {
+        NodeReferences.find(names, policies: policies, rulesText: rules, profile: profile)
+    }
+}
+
 /// What names a node: app policies set to it, rule lines (and the default part's rule sets and final rule) that target it, and
 /// chains that use it as landing node or entry. Rename rewrites all of them in one result; delete lists them and rewrites
 /// nothing (a policy that points at a missing node is blocked by the core, never sent direct).
@@ -116,14 +144,14 @@ struct NodeReferences: Equatable, Sendable {
     }
 }
 
-/// Edits to the stored configuration that a node operation implies, as plain functions on `ProxyConfiguration` so the cascade
+/// Edits to the stored configuration that a node operation implies, as plain functions on a `NodeDocument` so the cascade
 /// can be tested without the controller. Each returns the configuration to save in one go.
 enum NodeEdit {
-    /// `old` renamed to `new` in the share links, and in every app policy, custom rule, rule-set line, final rule and chain
-    /// that named it. Fails (nothing changed) when the name is not allowed.
-    static func renaming(_ old: String, to new: String, in configuration: ProxyConfiguration) -> Result<ProxyConfiguration, NodeNaming.Problem> {
-        let list = NodeList(text: configuration.shareLinks, taken: NodeNaming.taken(profile: configuration.profile))
-        let references = NodeReferences.find([old], policies: configuration.policies, rulesText: configuration.rules, profile: configuration.profile)
+    /// `old` renamed to `new` in the share links, and in every app policy, custom rule, rule-set line, final rule, chain and
+    /// group member that named it. Fails (nothing changed) when the name is not allowed.
+    static func renaming<D: NodeDocument>(_ old: String, to new: String, in configuration: D) -> Result<D, NodeNaming.Problem> {
+        let list = configuration.nodeList
+        let references = configuration.references(to: [old])
         let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
         switch list.rename(old, to: name, needsRuleSafeName: !references.isEmpty) {
         case .failure(let problem): return .failure(problem)
@@ -138,12 +166,9 @@ enum NodeEdit {
                 return renamed
             }
             result.rules = renamingRuleTargets(old, to: name, in: configuration.rules)
-            if var profile = configuration.profile {
-                profile.chains = profile.chains.map { chain in
-                    RoutingProfile.Chain(node: chain.node == old ? name : chain.node, via: chain.via == old ? name : chain.via)
-                }
-                result.profile = profile
-            }
+            // Chains (landing node and entry) and the groups that list the node or start on it: the one profile renaming the
+            // followed subscription renames use too (R1).
+            result.profile = configuration.profile?.renaming([old: name]).profile
             // Whatever could not be rewritten (a rule line the document cannot take the new name on) would silently keep pointing at
             // the old name: refuse before anything changes.
             guard NodeReferences.find([old], policies: result.policies, rulesText: result.rules, profile: result.profile).isEmpty else {
@@ -151,6 +176,13 @@ enum NodeEdit {
             }
             return .success(result)
         }
+    }
+
+    /// 重命名…'s footnote, shown when the profile has groups that take nodes by name (a region group's filter).
+    static let renameFootnote = "地区分组按名称匹配，改名可能换组。"
+
+    static func hasNameMatchedGroups(_ profile: RoutingProfile?) -> Bool {
+        profile?.groups.contains { $0.filter != nil && $0.filter != RoutingProfile.allNodesFilter } == true
     }
 
     /// Why 编辑… cannot be saved.
@@ -163,9 +195,9 @@ enum NodeEdit {
     /// link, when the link is not a node, or when the name is not allowed. `entry` is the form's 入口 (nil: the form did not offer
     /// it and the chain stays; "" is 不使用): it is applied to the node under its new name, so a rename and an entry change are
     /// one configuration whose chain carries both.
-    static func editing(_ old: String, link: String, name: String, entry: String? = nil,
-                        in configuration: ProxyConfiguration) -> Result<ProxyConfiguration, EditRefusal> {
-        let list = NodeList(text: configuration.shareLinks, taken: NodeNaming.taken(profile: configuration.profile))
+    static func editing<D: NodeDocument>(_ old: String, link: String, name: String, entry: String? = nil,
+                                         in configuration: D) -> Result<D, EditRefusal> {
+        let list = configuration.nodeList
         guard let row = list.previewReplacing(old, with: link) else { return .failure(EditRefusal(text: "无法解析")) }
         guard let links = list.replacingLink(of: old, with: row) else { return .failure(EditRefusal(text: row.status.text ?? "无法解析")) }
         var replaced = configuration
@@ -182,6 +214,17 @@ enum NodeEdit {
         }
     }
 
+    /// 添加 in the node form: the one link the form wrote, added to the share links. Fails (nothing changed) when it is no node or
+    /// another node already has it. Answers the configuration and the name the node gets (the core's `HK-2` for a second `HK`).
+    static func adding<D: NodeDocument>(link: String, to configuration: D) -> Result<(document: D, name: String), EditRefusal> {
+        let list = configuration.nodeList
+        let rows = list.previewAdding(link)
+        guard let row = rows.first, row.isAddable else { return .failure(EditRefusal(text: rows.first?.status.text ?? "无法解析")) }
+        var result = configuration
+        result.shareLinks = list.adding(rows, chosen: [row.id])
+        return .success((result, row.name ?? ""))
+    }
+
     /// The rules text with every target `old` changed to `new`; lines that name nothing stay byte for byte.
     static func renamingRuleTargets(_ old: String, to new: String, in text: String) -> String {
         text.components(separatedBy: "\n").map { line in
@@ -196,11 +239,14 @@ enum NodeEdit {
 
     /// The configuration without the nodes `names`, or `keepOneNode` when none would be left. Policies, rules and chains that
     /// named them are left as they are; the nodes that stay keep their names.
-    static func deleting(_ names: Set<String>, from configuration: ProxyConfiguration) -> Result<ProxyConfiguration, DeleteRefusal> {
-        let list = NodeList(text: configuration.shareLinks, taken: NodeNaming.taken(profile: configuration.profile))
+    /// `allowsNoNode` lets the last node go (the iPhone while AppRoute is off, or in 仅 Tailscale: no core takes the configuration).
+    static func deleting<D: NodeDocument>(_ names: Set<String>, from configuration: D, allowsNoNode: Bool = false) -> Result<D, DeleteRefusal> {
+        let list = configuration.nodeList
         // A subscription is a node source of its own: the share links may all go while one exists.
         let hasSubscriptions = !(configuration.profile?.subscriptions.isEmpty ?? true) || !(configuration.profile?.localSources.isEmpty ?? true)
-        guard hasSubscriptions || list.nodes.contains(where: { !names.contains($0.name) }) else { return .failure(DeleteRefusal(text: keepOneNode)) }
+        guard allowsNoNode || hasSubscriptions || list.nodes.contains(where: { !names.contains($0.name) }) else {
+            return .failure(DeleteRefusal(text: keepOneNode))
+        }
         var result = configuration
         result.shareLinks = list.deleting(names)
         return .success(result)

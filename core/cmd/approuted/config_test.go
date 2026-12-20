@@ -165,3 +165,54 @@ func TestDefaultControllerListenIsLoopback(t *testing.T) {
 		t.Fatal("expected wildcard listen addresses to be recognized as non-loopback")
 	}
 }
+
+func TestOutboundModeReplacesOnlyTheRuleArea(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "state")
+	cfgPath := filepath.Join(dir, "config.yaml")
+	yamlText := `
+home_dir: ` + home + `
+strict_destinations:
+  domains: ["claude.ai"]
+rules:
+  - "DOMAIN-SUFFIX,example.com,DIRECT"
+nodes:
+  - "socks5://127.0.0.1:1080#test-node"
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		stored, mode, last string
+		userRules          bool
+	}{
+		{"", modeRule, "MATCH," + engine.SelectGroup, true},
+		{"bogus", modeRule, "MATCH," + engine.SelectGroup, true},
+		{modeGlobal, modeGlobal, "MATCH," + engine.SelectGroup, false},
+		{modeDirect, modeDirect, "MATCH,DIRECT", false},
+	}
+	for _, c := range cases {
+		if c.stored != "" {
+			if err := writeOutboundMode(home, c.stored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		loaded, err := loadConfig(cfgPath)
+		if err != nil {
+			t.Fatalf("%s: loadConfig: %v", c.stored, err)
+		}
+		if loaded.cfg.OutboundMode != c.mode || loaded.redactedSummary()["outboundMode"] != c.mode {
+			t.Fatalf("%s: mode %q, want %q", c.stored, loaded.cfg.OutboundMode, c.mode)
+		}
+		lines := strings.Split(loaded.engineOpts.Rules, "\n")
+		if lines[len(lines)-1] != c.last {
+			t.Fatalf("%s: last rule %q, want %q", c.stored, lines[len(lines)-1], c.last)
+		}
+		if !strings.Contains(lines[0], "claude.ai") {
+			t.Fatalf("%s: strict destination must stay first, got %q", c.stored, lines[0])
+		}
+		if got := slices.Contains(lines, "DOMAIN-SUFFIX,example.com,DIRECT"); got != c.userRules {
+			t.Fatalf("%s: user rules present=%v, want %v", c.stored, got, c.userRules)
+		}
+	}
+}

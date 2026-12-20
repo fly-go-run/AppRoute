@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Build AppRouteiOS (with embedded PacketTunneliOS + Go iOS arm64 core).
+# Build AppRouteiOS (with embedded PacketTunneliOS + iOS arm64 core, Rust by default).
 # Usage:
 #   scripts/build-ios.sh                   # Signed Debug build (uses Config/Local.xcconfig)
 #   APPROUTE_UNSIGNED=1 scripts/build-ios.sh   # Unsigned compile check
@@ -25,7 +25,7 @@ xcodebuild \
   -sdk iphoneos \
   -arch arm64 \
   -derivedDataPath .build-ios \
-  "${extra[@]}" \
+  "${extra[@]}" "$@" \
   build
 
 echo "built: .build-ios/Build/Products/${config}-iphoneos/AppRouteiOS.app"

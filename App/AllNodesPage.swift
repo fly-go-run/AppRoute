@@ -148,7 +148,7 @@ struct AllNodesDetail: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text("找到 \(visibleNames.count) 个节点")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
         }
@@ -159,7 +159,7 @@ struct AllNodesDetail: View {
             Button("删除", role: .destructive) { confirm(request) }
             Button("取消", role: .cancel) {}
         } message: { request in
-            Text(request.message)
+            if !request.message.isEmpty { Text(request.message) }
         }
         // Only the page on screen presents it: `nodes.actionError` is shared with the group's detail.
         .alert("操作未完成", isPresented: Binding(get: { isActive && (problem != nil || nodes.actionError != nil) }, set: {
@@ -353,7 +353,6 @@ struct AllNodesDetail: View {
                 Button("删除…") { deleteRequest = .unrecognised(lines) }
             }
         } else {
-            // Nodes of a subscription are read-only: testing and, for one node, the chain entry are all that is offered.
             let isLocal = names.allSatisfy { list.entry(named: $0) != nil }
             if isServing {
                 Button("测速") {
@@ -363,6 +362,14 @@ struct AllNodesDetail: View {
                 }
             }
             if names.count == 1, let name = names.first {
+                Button("查看详情") {
+                    nav.inspectedNode = name
+                    nav.selectedNodes = [name]
+                    nav.showsNodeInspector = true
+                }
+                SourceNodeMenu(name: name, manual: isLocal, profile: controller.configuration.profile, details: false) {
+                    nav.sourceNode = $0
+                }.disabled(!controller.canEditPolicies)
                 // Return does it too: the table's default action.
                 if exitGroup(offering: name) != nil { Button("使用此节点") { useAsExit(name) }.keyboardShortcut(.return, modifiers: []) }
                 // Absent, not disabled, when there is nothing to offer (a UDP-based node, no entry left).

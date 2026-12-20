@@ -157,6 +157,35 @@ final class NF1ServiceRowsTests: XCTestCase {
         XCTAssertEqual(ServiceRouting.rows(groups).map(\.name), ["其他国外 AI", "流媒体"])
     }
 
+    func testOverviewPrioritisesExplicitChoicesAndShowsSharedAIOnlyOnce() {
+        let services = DefaultProfile.specificForeignAIGroups.map { service($0, now: DefaultProfile.foreignAI, resolved: "美国 01") }
+        var groups = services + [service(DefaultProfile.foreignAI, now: "美国 01"),
+                                 service("流媒体", now: CoreDefaults.selectGroup),
+                                 service("Telegram", now: CoreDefaults.selectGroup)]
+        for index in services.indices {
+            groups[index].rows.insert(row(DefaultProfile.foreignAI, current: true, group: true), at: 0)
+        }
+        XCTAssertEqual(ServiceRouting.featured(from: ServiceRouting.rows(groups)).map(\.name), ["其他国外 AI", "流媒体", "Telegram"])
+        groups[2] = service("Gemini", now: "DIRECT")
+        XCTAssertEqual(ServiceRouting.featured(from: ServiceRouting.rows(groups)).map(\.name), ["Gemini", "其他国外 AI", "流媒体"])
+    }
+
+    func testServiceRowsIgnoreNodeLatencyAndKeepTheirOrderWhenSwitchingToDirect() {
+        var gemini = service("Gemini", now: DefaultProfile.foreignAI, resolved: "美国 01")
+        gemini.rows.insert(row(DefaultProfile.foreignAI, current: true, group: true), at: 0)
+        gemini.currentDelay = .milliseconds(160)
+        let other = service(DefaultProfile.foreignAI, now: "美国 01")
+        let rows = ServiceRouting.rows([other, gemini])
+        XCTAssertEqual(rows.map(\.name), ["Gemini", "其他国外 AI"])
+        XCTAssertEqual(rows.first?.targetIsGone, false)
+        gemini.currentDelay = .timeout
+        XCTAssertEqual(ServiceRouting.rows([other, gemini]), rows)
+        gemini = service("Gemini", now: "DIRECT")
+        let direct = ServiceRouting.rows([other, gemini])
+        XCTAssertEqual(direct.map(\.name), rows.map(\.name))
+        XCTAssertEqual(direct.first?.label, "直连")
+    }
+
     func testTheClosedMenuReadsFollowDirectAutoOrTheNode() {
         XCTAssertEqual(ServiceRouting.row(for: service("其他国外 AI", now: CoreDefaults.selectGroup, resolved: "日本 01")).label, "跟随节点选择")
         XCTAssertEqual(ServiceRouting.row(for: service("其他国外 AI", now: "DIRECT")).label, "直连")
@@ -437,5 +466,94 @@ final class NF1SelectionTests: XCTestCase {
         let store = NodeStore(seed: seed)
         XCTAssertTrue(store.chooseRemembered("香港 01", in: CoreDefaults.selectGroup))
         XCTAssertEqual(store.remembered.first { $0.name == CoreDefaults.selectGroup }?.current, "香港 01")
+    }
+}
+
+final class ForeignAIUpgradeTests: XCTestCase {
+    private func legacy() -> ProxyConfiguration {
+        var config = ProxyConfiguration(providerConfiguration: nil)
+        let original = DefaultProfile.make(legacyAI: true)
+        config.profile = original.profile
+        config.rules = original.rules
+        return config
+    }
+
+    func testNestedSelectionAndRollback() throws {
+        var config = legacy()
+        config.profile?.groups.append(.init(name: "办公", type: .select, members: ["国外 AI", "DIRECT"], initial: "国外 AI"))
+        config.pendingSelections = ["办公": "国外 AI", "国外 AI": "US", "其他": "DIRECT"]
+        config.lastGood = config.snapshot
+        let migrated = try XCTUnwrap(ServiceRouting.migrateForeignAISplit(config))
+        XCTAssertEqual(migrated.profile?.groups.last?.members, ["其他国外 AI", "DIRECT"])
+        XCTAssertEqual(migrated.profile?.groups.last?.initial, "其他国外 AI")
+        XCTAssertEqual(migrated.pendingSelections, ["办公": "其他国外 AI", "其他国外 AI": "US", "其他": "DIRECT"])
+        XCTAssertEqual(migrated.lastGood, migrated.snapshot)
+        XCTAssertNil(ServiceRouting.migrateForeignAISplit(migrated))
+    }
+
+    func testRepairAlreadyRenamedProfileOnlyWhenReferenceIsDangling() throws {
+        var c = ProxyConfiguration(providerConfiguration: nil)
+        c.profile?.groups.append(.init(name: "办公", type: .select, members: ["国外 AI", "DIRECT"], initial: "国外 AI"))
+        c.lastGood = c.snapshot
+        let repaired = try XCTUnwrap(ServiceRouting.migrateForeignAISplit(c))
+        XCTAssertEqual(repaired.profile?.groups.last?.members, ["其他国外 AI", "DIRECT"])
+        XCTAssertEqual(repaired.rules, c.rules)
+        XCTAssertEqual(repaired.lastGood, repaired.snapshot)
+        XCTAssertNil(ServiceRouting.migrateForeignAISplit(repaired))
+        c.shareLinks = "trojan://demo@example.org:443?remarks=国外+AI"
+        XCTAssertNil(ServiceRouting.migrateForeignAISplit(c))
+    }
+
+    func testCollisionViaRemarksAndVMessNameProtectsBothSnapshots() throws {
+        var config = legacy()
+        let vmess = Data(#"{"ps":"OpenAI"}"#.utf8).base64EncodedString()
+        for link in ["trojan://demo@example.org:443?remarks=%43laude", "socks://example.org:1080?remarks=其他国外+AI",
+                     "vmess://\(vmess)#other", "trojan://demo@example.org:443#Gemini"] {
+            config.shareLinks = link
+            XCTAssertNil(ServiceRouting.migrateForeignAISplit(config))
+            config.lastGood = config.snapshot
+            config.shareLinks = ""
+            XCTAssertNil(ServiceRouting.migrateForeignAISplit(config))
+            config.lastGood = nil
+        }
+        config.shareLinks = "trojan://demo@example.org:443?remarks=Claude#Other"
+        XCTAssertNotNil(ServiceRouting.migrateForeignAISplit(config))
+    }
+
+    func testMissingProfileRestoresLegacyRulesAndPreservesConflictingNode() throws {
+        var c = legacy()
+        c.profile = nil
+        let migrated = try XCTUnwrap(ProfileMigration.migrate(c)).configuration
+        XCTAssertEqual(migrated.profile, DefaultProfile.make().profile)
+        XCTAssertEqual(migrated.rules, DefaultProfile.make().rules)
+        c.shareLinks = "trojan://demo@example.org:443?remarks=Claude"
+        let kept = try XCTUnwrap(ProfileMigration.migrate(c)).configuration
+        XCTAssertEqual(kept.profile, DefaultProfile.make(legacyAI: true).profile)
+        XCTAssertEqual(kept.rules, c.rules)
+    }
+
+    func testCustomAndImportedAISelectorsRemainEditable() throws {
+        var c = legacy()
+        c.profile?.groups.append(.init(name: "OpenAI", type: .select, members: ["DIRECT"]))
+        XCTAssertNil(ServiceRouting.migrate(c))
+        XCTAssertNil(ServiceRouting.migrateForeignAISplit(c))
+        XCTAssertNotNil(ProfileGroupEdit.deleting("OpenAI", from: c))
+        c.profile?.localSources = [.init(id: "q9w8e7r6", name: "source.yaml", groups: ["国外 AI"])]
+        c.profile?.groups.removeAll { $0.name == "OpenAI" }
+        XCTAssertNil(ServiceRouting.migrateForeignAISplit(c))
+        XCTAssertNil(ServiceRouting.migrate(c))
+        XCTAssertFalse(ServiceRouting.isService("国外 AI", in: try XCTUnwrap(c.profile)))
+    }
+
+    func testImportedMenuMovesOnlyWhenGroupMigrates() {
+        let current = ProxyConfiguration(providerConfiguration: nil)
+        var doc = ConfigurationDocument.make(from: legacy(), enhancedMode: false,
+                                             menuBarGroups: ["国外 AI", "AI", "其他国外 AI"], includeSecrets: true, appVersion: "0.1.1")
+        let plan = doc.importPlan(replacing: current)
+        XCTAssertEqual(plan.menuBarGroups, ["其他国外 AI", "AI"])
+        let options = MenuBarGroups.candidates(profile: plan.configuration.profile, chosen: plan.menuBarGroups)
+        XCTAssertEqual(MenuBarGroups.shown(options, chosen: plan.menuBarGroups).map(\.name), ["其他国外 AI"])
+        doc.shareLinks = "trojan://demo@example.org:443?remarks=Claude"
+        XCTAssertEqual(doc.importPlan(replacing: current).menuBarGroups, doc.menuBarGroups)
     }
 }

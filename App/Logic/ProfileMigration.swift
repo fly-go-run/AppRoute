@@ -41,7 +41,7 @@ enum ProfileMigration {
         migrated.profile = profile
         // No stored profile means no group of the owner's named 「AI」 (a profile that has one never reaches this point,
         // so a group the owner made later is never rewritten).
-        let aiIsANode = hasNode(named: oldForeignAI, in: configuration.shareLinks)
+        let aiIsANode = ShareLinks.containsNode(namedAnyOf: [oldForeignAI], in: configuration.shareLinks)
         let renamedPolicies = aiIsANode ? 0 : renameForeignAI(in: &migrated.policies)
 
         let template = Set(legacyTemplate.components(separatedBy: "\n").map(trimmed))
@@ -52,6 +52,12 @@ enum ProfileMigration {
         // existed saved the configuration again and dropped the key): only the profile is missing then.
         let header = trimmed(defaultRules.components(separatedBy: "\n")[0])
         if lines.contains(where: { trimmed($0) == header }) {
+            // Rebuild the matching generation first. A name collision must leave
+            // both the old rules and their targets usable.
+            if DefaultProfile.usesLegacyForeignAI(configuration.rules) {
+                migrated.profile = DefaultProfile.make(legacyAI: true).profile
+                migrated = ServiceRouting.migrateForeignAISplit(migrated) ?? migrated
+            }
             return Outcome(configuration: migrated, keptLines: 0, renamedPolicies: renamedPolicies)
         }
 
@@ -78,26 +84,6 @@ enum ProfileMigration {
         migrated.rules = own.isEmpty ? tail : own.joined(separator: "\n") + "\n\n" + tail
         return Outcome(configuration: migrated, keptLines: kept + (ownMatch == nil ? 0 : 1), renamedPolicies: renamedPolicies,
                        renamedRuleLines: renamedLines, movedMatch: ownMatch == nil ? 0 : 1)
-    }
-
-    /// Whether a share link names a node exactly `name`. The core takes the name from the `#fragment` (percent-decoded and
-    /// trimmed; a clash only appends a numeric suffix, so the first node keeps it) and, for vmess, from the JSON `ps`.
-    static func hasNode(named name: String, in shareLinks: String) -> Bool {
-        shareLinks.components(separatedBy: .newlines).contains { line in
-            let line = trimmed(line)
-            guard !line.hasPrefix("#") else { return false }
-            if line.lowercased().hasPrefix("vmess://"), let ps = vmessName(String(line.dropFirst(8))) { return ps == name }
-            guard let hash = line.firstIndex(of: "#") else { return false }
-            return trimmed(String(line[line.index(after: hash)...]).removingPercentEncoding ?? "") == name
-        }
-    }
-
-    private static func vmessName(_ payload: String) -> String? {
-        var base64 = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
-        guard let data = Data(base64Encoded: base64), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let ps = json["ps"] as? String else { return nil }
-        return trimmed(ps)
     }
 
     /// 代理 policies whose target is exactly 「AI」 (or its stored fallback-suffixed form) now name 国外 AI.

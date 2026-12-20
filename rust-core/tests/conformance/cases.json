@@ -1,0 +1,547 @@
+[
+  {
+    "name": "public-address-reaches-final-match",
+    "note": "Baseline: a public address outside every bundled rule set takes the final MATCH to 节点选择.",
+    "flow": {
+      "host": "1.1.1.1",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "proxy",
+      "exit": "proxy-a",
+      "rule": "MATCH"
+    }
+  },
+  {
+    "name": "lan-user-reject-does-not-override",
+    "note": "Codex 2026-12-17 via ar_core_preview. Owner 2026-12-17: user rules never override LAN direct (CLAUDE.md LAN exception), on every host.",
+    "rules": [
+      "IP-CIDR,10.8.0.0/16,REJECT,no-resolve"
+    ],
+    "flow": {
+      "host": "10.8.0.4",
+      "port": 8080
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "lan-user-reject-does-not-override-udp",
+    "note": "As above for private unicast UDP, which the macOS host leaves to the core (LAN1).",
+    "rules": [
+      "IP-CIDR,10.8.0.0/16,REJECT,no-resolve"
+    ],
+    "flow": {
+      "host": "10.8.0.4",
+      "port": 8080,
+      "network": "udp"
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "router"
+    ]
+  },
+  {
+    "name": "lan-private-ipv4-direct",
+    "note": "LAN exception: a private IPv4 destination goes direct by the built-in block.",
+    "flow": {
+      "host": "192.168.1.20",
+      "port": 445
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "lan-ula-direct",
+    "note": "LAN exception: IPv6 ULA outside the tailnet prefix goes direct.",
+    "flow": {
+      "host": "fd00::5",
+      "port": 445
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "lan-dns-port-53-follows-user-rule",
+    "note": "The LAN block excludes DNS port 53, so a user rule for the resolver decides (it would be DIRECT by the block otherwise).",
+    "rules": [
+      "IP-CIDR,192.168.1.1/32,REJECT,no-resolve"
+    ],
+    "flow": {
+      "host": "192.168.1.1",
+      "port": 53,
+      "network": "udp"
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "IP-CIDR,192.168.1.1/32"
+    },
+    "hostDirect": [
+      "router"
+    ]
+  },
+  {
+    "name": "lan-dns-port-53-default-rules",
+    "note": "Without a user rule, LAN DNS is decided by each host's default rules (owner 2026-12-17: not auto-direct). The address is not one of the system's resolvers, which macOS hands to the system (DNS9).",
+    "flow": {
+      "host": "192.168.1.1",
+      "port": 53,
+      "network": "udp"
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "RULE-SET,geoip-private"
+    },
+    "hostDirect": [
+      "router"
+    ],
+    "profiles": {
+      "android": {
+        "expect": {
+          "outcome": "proxy",
+          "exit": "proxy-a",
+          "rule": "MATCH"
+        },
+        "reason": "Android's default rules have no geoip-private set; the final MATCH decides."
+      }
+    }
+  },
+  {
+    "name": "lan-link-local-direct",
+    "note": "LAN exception covers link-local 169.254/16.",
+    "flow": {
+      "host": "169.254.1.1",
+      "port": 80
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "lan-multicast-direct",
+    "note": "LAN exception covers multicast.",
+    "flow": {
+      "host": "239.255.255.250",
+      "port": 1900,
+      "network": "udp"
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "lan-block-leaves-tailnet-ula-to-user-rule",
+    "note": "The LAN block's fc00::/7 excludes the tailnet ULA fd7a:115c:a1e0::/48; without a tailnet bridge a user rule decides.",
+    "rules": [
+      "IP-CIDR6,fd7a:115c:a1e0::/48,REJECT,no-resolve"
+    ],
+    "tailnet": false,
+    "flow": {
+      "host": "fd7a:115c:a1e0::1",
+      "port": 22
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "IP-CIDR6,fd7a:115c:a1e0::/48"
+    },
+    "hostDirect": [
+      "router"
+    ]
+  },
+  {
+    "name": "lan-block-leaves-tailnet-ula-to-default-rules",
+    "note": "Same address with no user rule: the LAN block must not catch it, so each host's default rules decide.",
+    "tailnet": false,
+    "flow": {
+      "host": "fd7a:115c:a1e0::1",
+      "port": 22
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "RULE-SET,geoip-private"
+    },
+    "hostDirect": [
+      "router"
+    ],
+    "profiles": {
+      "android": {
+        "expect": {
+          "outcome": "proxy",
+          "exit": "proxy-a",
+          "rule": "MATCH"
+        },
+        "reason": "Android's default rules have no geoip-private set; the final MATCH decides."
+      }
+    }
+  },
+  {
+    "name": "tailnet-before-rules",
+    "note": "PL1 P0 list: a registered tailnet bridge takes tailnet addresses before any rule (policy trace).",
+    "rules": [
+      "IP-CIDR,100.64.0.0/10,REJECT,no-resolve"
+    ],
+    "flow": {
+      "host": "100.100.1.2",
+      "port": 22
+    },
+    "expect": {
+      "outcome": "proxy",
+      "exit": "Tailscale",
+      "rule": "-"
+    },
+    "hostDirect": [
+      "router"
+    ],
+    "profiles": {
+      "android": {
+        "expect": {
+          "outcome": "reject",
+          "exit": "REJECT",
+          "rule": "IP-CIDR,100.64.0.0/10"
+        },
+        "reason": "Android registers no tailnet bridge (HostCaps); the rules decide."
+      },
+      "router": {
+        "expect": {
+          "outcome": "reject",
+          "exit": "REJECT",
+          "rule": "IP-CIDR,100.64.0.0/10"
+        },
+        "reason": "approuted has no tailnet bridge; tailscaled runs beside it and nftables bypasses 100.64/10."
+      }
+    }
+  },
+  {
+    "name": "global-mode-keeps-lan-direct",
+    "note": "UX8: 全局 replaces only the user rules area; the LAN block stays.",
+    "mode": "global",
+    "flow": {
+      "host": "192.168.1.20",
+      "port": 445
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "global-mode-public-address",
+    "note": "UX8: 全局 sends a public address to 节点选择 even when a user rule says DIRECT.",
+    "mode": "global",
+    "rules": [
+      "IP-CIDR,1.1.1.0/24,DIRECT,no-resolve"
+    ],
+    "flow": {
+      "host": "1.1.1.1",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "proxy",
+      "exit": "proxy-a",
+      "rule": "MATCH"
+    }
+  },
+  {
+    "name": "strict-never-exits-direct-by-rule",
+    "note": "CLAUDE.md invariant: a strict flow matching a DIRECT rule is blocked, never dialled direct.",
+    "rules": [
+      "DOMAIN-SUFFIX,direct.test,DIRECT"
+    ],
+    "flow": {
+      "host": "www.direct.test",
+      "port": 443,
+      "strict": true
+    },
+    "expect": {
+      "outcome": "strict-direct",
+      "exit": "DIRECT",
+      "rule": "DOMAIN-SUFFIX,direct.test"
+    }
+  },
+  {
+    "name": "non-strict-direct-rule-control",
+    "note": "Control for the strict case: the same flow without strict goes direct.",
+    "rules": [
+      "DOMAIN-SUFFIX,direct.test,DIRECT"
+    ],
+    "flow": {
+      "host": "www.direct.test",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "DOMAIN-SUFFIX,direct.test"
+    }
+  },
+  {
+    "name": "strict-never-exits-direct-by-group",
+    "note": "CLAUDE.md invariant (owner 2026-10-07): 节点选择 switched to DIRECT by hand still blocks a strict flow.",
+    "select": {
+      "节点选择": "DIRECT"
+    },
+    "flow": {
+      "host": "1.1.1.1",
+      "port": 443,
+      "strict": true
+    },
+    "expect": {
+      "outcome": "strict-direct",
+      "exit": "DIRECT",
+      "rule": "MATCH"
+    }
+  },
+  {
+    "name": "strict-lan",
+    "note": "LAN1: a strict flow reaches the local network directly through the core's LAN block on every platform (CLAUDE.md); only a strictDestinations entry stays refused (src/builtin.rs tests). Only macOS marks flows strict; the router marks strict devices.",
+    "flow": {
+      "host": "192.168.1.20",
+      "port": 445,
+      "strict": true
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "lan-ipv4-mapped-ipv6",
+    "note": "An IPv4-mapped IPv6 destination gets the LAN block by its IPv4 address, ahead of a user REJECT; other IP rules still see it as IPv6.",
+    "rules": [
+      "IP-CIDR,192.168.0.0/16,REJECT,no-resolve",
+      "MATCH,REJECT"
+    ],
+    "flow": {
+      "host": "::ffff:192.168.1.20",
+      "port": 445
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "AND"
+    },
+    "hostDirect": [
+      "macos",
+      "router"
+    ]
+  },
+  {
+    "name": "explicit-reject-public-address",
+    "note": "An explicit REJECT for a non-LAN address applies on every profile.",
+    "rules": [
+      "IP-CIDR,1.1.1.0/24,REJECT,no-resolve"
+    ],
+    "flow": {
+      "host": "1.1.1.1",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "IP-CIDR,1.1.1.0/24"
+    }
+  },
+  {
+    "name": "explicit-reject-wins-over-strict",
+    "note": "A strict flow that matches REJECT is rejected, not reported as a strict DIRECT denial.",
+    "rules": [
+      "IP-CIDR,1.1.1.0/24,REJECT,no-resolve"
+    ],
+    "flow": {
+      "host": "1.1.1.1",
+      "port": 443,
+      "strict": true
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "IP-CIDR,1.1.1.0/24"
+    }
+  },
+  {
+    "name": "first-match-reject-before-direct",
+    "note": "Rules match in order: the earlier REJECT suffix wins over a later exact DIRECT.",
+    "rules": [
+      "DOMAIN-SUFFIX,example.test,REJECT",
+      "DOMAIN,api.example.test,DIRECT"
+    ],
+    "flow": {
+      "host": "api.example.test",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "DOMAIN-SUFFIX,example.test"
+    }
+  },
+  {
+    "name": "first-match-direct-before-reject",
+    "note": "Rules match in order: reversed, the exact DIRECT wins.",
+    "rules": [
+      "DOMAIN,api.example.test,DIRECT",
+      "DOMAIN-SUFFIX,example.test,REJECT"
+    ],
+    "flow": {
+      "host": "api.example.test",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "DOMAIN,api.example.test"
+    }
+  },
+  {
+    "name": "captive-probe-direct-on-apple",
+    "note": "Captive-portal and system-service direct rules stay per platform (owner 2026-12-17, P2).",
+    "rules": [
+      "DOMAIN-SUFFIX,apple.com,REJECT"
+    ],
+    "flow": {
+      "host": "captive.apple.com",
+      "port": 80
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "DOMAIN,captive.apple.com"
+    },
+    "profiles": {
+      "android": {
+        "expect": {
+          "outcome": "reject",
+          "exit": "REJECT",
+          "rule": "DOMAIN-SUFFIX,apple.com"
+        },
+        "reason": "Android ships no Apple captive-portal rules."
+      },
+      "router": {
+        "expect": {
+          "outcome": "reject",
+          "exit": "REJECT",
+          "rule": "DOMAIN-SUFFIX,apple.com"
+        },
+        "reason": "The router ships no captive-portal rules."
+      }
+    }
+  },
+  {
+    "name": "fake-ip-restored-before-rules",
+    "note": "A fake IP is matched as the name it stands for (the fake range is also in geoip-private, so an unrestored match would be DIRECT).",
+    "rules": [
+      "DOMAIN,fake.test,REJECT"
+    ],
+    "flow": {
+      "host": "fake:fake.test",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "DOMAIN,fake.test"
+    }
+  },
+  {
+    "name": "fake-ip-address-not-seen-by-ip-rules",
+    "note": "After restoring, an IP rule for the fake range does not match: only the name is judged.",
+    "rules": [
+      "IP-CIDR,198.18.0.0/16,REJECT,no-resolve",
+      "DOMAIN,fake.test,DIRECT"
+    ],
+    "flow": {
+      "host": "fake:fake.test",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "direct",
+      "exit": "DIRECT",
+      "rule": "DOMAIN,fake.test"
+    }
+  },
+  {
+    "name": "sniffed-name-rule",
+    "note": "SN1: a flow that carries a name and the address it connected to (the preview address hint) matches the name first.",
+    "rules": [
+      "DOMAIN,sni.test,REJECT"
+    ],
+    "flow": {
+      "host": "sni.test",
+      "ip": "1.1.1.1",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "DOMAIN,sni.test"
+    }
+  },
+  {
+    "name": "sniffed-unmatched-name-uses-address",
+    "note": "SN1: a name no rule matches falls to IP rules judged by the address it carries. Rule order for no-resolve IP rules is asserted in src/policy.rs (a_sniffed_flow_keeps_rule_order_for_its_own_address): preview treats the hint as a lookup answer, which no-resolve rules skip.",
+    "rules": [
+      "IP-CIDR,1.1.1.0/24,REJECT"
+    ],
+    "flow": {
+      "host": "other.test",
+      "ip": "1.1.1.1",
+      "port": 443
+    },
+    "expect": {
+      "outcome": "reject",
+      "exit": "REJECT",
+      "rule": "IP-CIDR,1.1.1.0/24"
+    }
+  }
+]

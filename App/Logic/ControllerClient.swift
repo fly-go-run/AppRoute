@@ -281,3 +281,30 @@ struct ControllerClient: ControllerAPI {
         }
     }
 }
+
+struct ModulePanel: Codable, Identifiable, Sendable {
+    let id: Int
+    let name, title, content: String
+    let updated: TimeInterval
+    let failed, scheduled, running: Bool
+    var webKey: String?
+}
+
+extension ControllerClient {
+    func moduleWeb(_ id: Int, _ payload: Data) async throws -> Data {
+        let req = makeRequest(method: "POST", segments: ["module-web", String(id)], body: payload, timeout: 10)
+        let (data, response) = try await transport(req)
+        try Self.check(response)
+        return data
+    }
+
+    func modulePanels(run: Int? = nil) async throws -> [ModulePanel] {
+        if let run {
+            let (_, response) = try await transport(makeRequest(method: "POST", segments: ["module-panels", String(run)]))
+            try Self.check(response)
+        }
+        let (data, response) = try await transport(makeRequest(method: "GET", segments: ["module-panels"]))
+        try Self.check(response)
+        return try JSONDecoder().decode([ModulePanel].self, from: data)
+    }
+}

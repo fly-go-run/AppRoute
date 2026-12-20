@@ -33,6 +33,13 @@ type Outbound interface {
 	Close() error
 }
 
+// LazyPacketReader is optional for associations that wait for a datagram internally.
+// ReadFromLazy has the semantics of ReadFrom. It calls buffer once when ready to
+// copy a datagram (possibly empty), and never retains the function or its result.
+type LazyPacketReader interface {
+	ReadFromLazy(buffer func() []byte) (int, net.Addr, error)
+}
+
 // Dialer is how an outbound reaches its server; the caller (an adapter with its own resolver, interface binding and
 // chain entry) supplies it, a nil field means the system's.
 type Dialer struct {

@@ -174,9 +174,9 @@ struct AppsList: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.15)) { showSystemProcesses.toggle() }
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .rotationEffect(.degrees(showsSystem ? 90 : 0))
                                 .frame(width: 10)
@@ -186,11 +186,11 @@ struct AppsList: View {
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 8)
                             Text("\(sections.system.count)")
-                                .font(.caption)
+                                .font(.subheadline)
                                 .foregroundStyle(.tertiary)
                                 .monospacedDigit()
                         }
-                        .padding(.top, 10)
+                        .padding(.top, 8)
                         .padding(.bottom, 4)
                         .contentShape(Rectangle())
                     }
@@ -266,15 +266,15 @@ struct AppsList: View {
                 StatusBadge(word: "当前直连", help: warning, blocksTraffic: true)
                     .lineLimit(1)
                     .fixedSize()
-            } else if let word = entry.listWord {
+            } else if let word = entry.listWord(targetState.targets(visible: pageIsActive)) {
+                // 拦截 is a policy, not a measurement: grey like the others (taste §2, MW1).
                 Text(word)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(word == "拦截" ? CalmTheme.caution : .secondary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.middle)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
         .listRowSeparator(.hidden)
         // The bundle id or path is for whoever looks for it.
         .help(entry.identity.subtitle)
@@ -300,15 +300,19 @@ struct AppsList: View {
         }
     }
 
-    /// `--select <name>` (design review): matches an app by name or id, once.
+    /// `--select <name>` (design review): matches an app by name or id, once. The list fills in steps (policies, then the
+    /// sample's traffic names the apps), so a requested app not listed yet is waited for instead of settling on the first row.
     private func applyRequestedSelection() {
         guard nav.selectedApp == nil, nav.appsQuery.isEmpty else { return }
         let entries = sections.all
-        let requested = LaunchOptions.select.flatMap { raw in
+        if let raw = LaunchOptions.select {
             let wanted = raw.lowercased()
-            return entries.first { $0.name.lowercased() == wanted || $0.id.lowercased() == wanted }?.id
+            if let match = entries.first(where: { $0.name.lowercased() == wanted || $0.id.lowercased() == wanted }) {
+                nav.selectedApp = match.id
+            }
+            return
         }
-        nav.selectedApp = requested ?? entries.first?.id
+        nav.selectedApp = entries.first?.id
     }
 }
 
@@ -355,36 +359,28 @@ struct AppDetailColumn: View {
     var body: some View {
         if let entry {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // Header card: app icon, name, bundle/path subtitle, and live flow count when active.
-                    HStack(spacing: 14) {
-                        AppIconView(kind: entry.identity.kind, size: 44)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.name)
-                                .font(.system(size: 18, weight: .semibold))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            if entry.identity.pathPattern == nil, !entry.identity.subtitle.isEmpty {
-                                Text(entry.identity.subtitle)
-                                    .font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 12) {
+                    // The title: icon and name, no card of its own (MW1). The bundle id or path is for whoever looks for it: the
+                    // tooltip and 拷贝 Bundle ID (IA §1); the number of connections is on 全部连接, the one way to them.
+                    HStack(spacing: 8) {
+                        AppIconView(kind: entry.identity.kind, size: 32)
+                        Text(entry.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .help(entry.identity.subtitle)
+                    .contextMenu {
+                        if let bundleID = entry.identity.bundleIdentifier {
+                            Button("拷贝 Bundle ID") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(bundleID, forType: .string)
                             }
                         }
-                        Spacer(minLength: 8)
-                        if let app = entry.stat, app.flows > 0 {
-                            Text("\(app.flows) 条连接")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .surface(radius: CalmRadius.hero)
-                    .help(entry.identity.subtitle)
                     // Native selectable text and its accessibility context must belong to this app. Only the header
                     // carries it: giving the whole column the identity rebuilt every control on each click (PERF1).
                     .id(entry.id)
@@ -397,12 +393,12 @@ struct AppDetailColumn: View {
                         if entry.showsProcesses {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("进程")
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                     .padding(.leading, 4)
                                 VStack(spacing: 0) {
                                     ForEach(Array(app.processList.enumerated()), id: \.element.name) { index, process in
-                                        if index > 0 { CalmDivider(inset: 16) }
+                                        if index > 0 { CalmDivider(inset: 12) }
                                         HStack(spacing: 8) {
                                             Text(process.name)
                                                 .font(.system(size: 13))
@@ -410,11 +406,10 @@ struct AppDetailColumn: View {
                                                 .truncationMode(.middle)
                                             Spacer(minLength: 8)
                                             Text("\(process.flows) 条连接")
-                                                .font(.system(size: 12.5))
                                                 .monospacedDigit()
                                                 .foregroundStyle(.secondary)
                                         }
-                                        .padding(.horizontal, 16)
+                                        .padding(.horizontal, 12)
                                         .frame(minHeight: 40)
                                         .contentShape(Rectangle())
                                         .contextMenu {
@@ -435,39 +430,39 @@ struct AppDetailColumn: View {
                         let recent = ConnectionRows.recentRows(of: app, updates: flows.updates, snapshot: live.snapshot)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("最近连接")
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .padding(.leading, 4)
                             VStack(spacing: 0) {
                                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, row in
-                                    if index > 0 { CalmDivider(inset: 16) }
+                                    if index > 0 { CalmDivider(inset: 12) }
                                     let target = row.target
                                     HStack(spacing: 8) {
+                                        // As the 连接 table writes it: the text face with even digits, an address in grey.
                                         Text(target.text)
-                                            .font(.system(size: 13, design: target.isHostname ? .default : .monospaced))
+                                            .font(.system(size: 13))
+                                            .monospacedDigit()
                                             .foregroundStyle(target.isHostname ? .primary : .secondary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                         Spacer(minLength: 8)
                                         OutcomeText(outcome: row.outcome)
-                                            .font(.system(size: 12.5))
                                     }
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, 12)
                                     .frame(minHeight: 40)
                                 }
-                                if !recent.isEmpty { CalmDivider(inset: 16) }
-                                ChevronRow(action: { nav.showConnections(for: app.identity, policies: controller.configuration.policies) }) {
+                                if !recent.isEmpty { CalmDivider(inset: 12) }
+                                ChevronRow(value: app.flows > 0 ? "\(app.flows)" : nil, inset: 12, minHeight: 40,
+                                           action: { nav.showConnections(for: app.identity, policies: controller.configuration.policies) }) {
                                     Text("全部连接").font(.system(size: 13))
                                 }
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 40)
                             }
                             .surface()
                         }
                     }
                 }
                 .frame(maxWidth: 740, alignment: .leading)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
             }
@@ -504,34 +499,32 @@ struct AppDetailColumn: View {
     private func connectionCard(_ entry: AppEntry) -> some View {
         VStack(spacing: 0) {
             if let pattern = entry.identity.pathPattern {
-                ChevronRow(action: { nav.editsPathEntry = true }, trailing: {
-                    Text(pattern).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }, label: { Text("路径").font(.system(size: 13.5)) })
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
+                ChevronRow(inset: 12, minHeight: 44, action: { nav.editsPathEntry = true }, trailing: {
+                    Text(pattern).font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }, label: { Text("路径").font(.system(size: 13)) })
                 .help(pattern)
-                CalmDivider(inset: 16)
+                CalmDivider(inset: 12)
             }
 
             HStack(spacing: 12) {
-                Text("联网方式").font(.system(size: 13.5))
+                Text("联网方式").font(.system(size: 13))
                 Spacer(minLength: 8)
                 NeutralSegmentedControl(
                     segments: entry.choices.map { .init(value: $0, label: $0.label, help: $0 == .followRules ? controller.outboundMode.followDefaultHelp : nil) },
                     selection: Binding(get: { entry.choice }, set: { choose($0, for: entry, controller, nav) }),
                     accessibilityLabel: "联网方式", fillsWidth: false)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .frame(minHeight: 48)
 
             if entry.isProtectedClient && entry.choice == .followRules {
-                CalmDivider(inset: 16)
+                CalmDivider(inset: 12)
                 HStack(spacing: 8) {
-                    Text("隧道连接").font(.system(size: 13.5))
+                    Text("隧道连接").font(.system(size: 13))
                     Spacer(minLength: 8)
                     StatusBadge(word: "受保护", help: FlowOutcome.protectedClientDetail)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
                 .frame(minHeight: 44)
             }
 
@@ -539,9 +532,9 @@ struct AppDetailColumn: View {
                 let menu = targetState.targets(visible: pageIsActive).menuSections(including: target)
                 let emptyGroups = Set(controller.groupIssues)
                 let issue = entry.targetMissing ? ProxyTargets.TargetIssue.missing : targetState.targets(visible: pageIsActive).targetIssue(for: target, emptyGroups: emptyGroups)
-                CalmDivider(inset: 16)
+                CalmDivider(inset: 12)
                 HStack(spacing: 8) {
-                    Text("使用").font(.system(size: 13.5))
+                    Text("使用").font(.system(size: 13))
                     Spacer(minLength: 8)
                     if let issue {
                         StatusBadge(word: issue.word, help: entry.missingTargetNote ?? targetState.targets(visible: pageIsActive).targetNote(for: target, emptyGroups: emptyGroups) ?? issue.word,
@@ -579,16 +572,16 @@ struct AppDetailColumn: View {
                     .accessibilityLabel("使用")
                     .help(targetState.targets(visible: pageIsActive).currentNodeHelp(for: target) ?? "")
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
                 .frame(minHeight: 46)
 
                 if !entry.targetMissing {
-                    CalmDivider(inset: 16)
+                    CalmDivider(inset: 12)
                     HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("严格模式").font(.system(size: 13.5))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("严格模式").font(.system(size: 13))
                             Text(ChainRules.strictModeExplanation(isStrict: entry.isStrict, targetIsChained: controller.chainEntries[target] != nil))
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
@@ -597,12 +590,12 @@ struct AppDetailColumn: View {
                             .toggleStyle(.switch)
                             .controlSize(.small)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 12)
                 }
             }
         }
-        .surface(radius: CalmRadius.hero)
+        .surface()
     }
 }
 

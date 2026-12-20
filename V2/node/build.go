@@ -698,6 +698,11 @@ func buildSocks5(f *fields, d *Def) error {
 
 func buildHTTP(f *fields, d *Def) error {
 	var n names
+	// The CONNECT client uses standard TLS with no application protocol negotiation.
+	n.add(f.set("ech-opts"), "ech-opts")
+	n.add(f.set("client-fingerprint") && lower(f.str("client-fingerprint")) != "none", "client-fingerprint")
+	n.add(f.set("alpn"), "alpn")
+	n.add(f.set("reality-opts"), "reality-opts")
 	n.add(f.str("name-cert-verify") != "", "name-cert-verify")
 	n.add(f.str("certificate") != "", "certificate") // a client certificate here, not a trust anchor
 	n.add(f.str("private-key") != "", "private-key")

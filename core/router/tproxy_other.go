@@ -20,6 +20,10 @@ func NewTProxyServer(port int, _ bool, _ int, _ *DeviceTable, _ *log.Logger) *TP
 
 func (*TProxyServer) SetDevices(*DeviceTable) {}
 
+func (*TProxyServer) UDPStats() TProxyUDPStatsSnapshot { return TProxyUDPStatsSnapshot{} }
+
+func (*TProxyServer) SetEmergencyLocalUDPCap(int) {}
+
 func (s *TProxyServer) Start() error {
 	if s.port <= 0 {
 		return nil

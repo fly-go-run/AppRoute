@@ -90,6 +90,23 @@ func (s *selectionStore) save(values map[string]string) error {
 	return nil
 }
 
+// saveWithDocument publishes the caller's staged document as the last
+// fallible step. On failure the running selectors must keep their old choices.
+func (s *selectionStore) saveWithDocument(values map[string]string, install func() error) error {
+	before := s.values
+	if err := s.save(values); err != nil {
+		return err
+	}
+	if install != nil {
+		if err := install(); err != nil {
+			rollback := s.save(before)
+			s.values = before
+			return errors.Join(err, rollback)
+		}
+	}
+	return nil
+}
+
 // commit durably stores the choice immediately before the infallible publish.
 // The caller holds selectionTxn and has already completed all fallible work.
 // A failed write never invokes publish or mutates the store's values.
@@ -115,6 +132,20 @@ func restoreNativeSelections(exits map[string]V2X.Exit, old *snapshot, ns nodeSe
 	for _, g := range ns.profileGroups {
 		initial[g.name] = g.initial
 	}
+	// The choice of another group can itself be a renamed group. Keep real
+	// nodes/groups with the old name, and never invent an unavailable member.
+	renamed := map[string]string{}
+	for current, legacy := range groupSelectionAliases {
+		if _, ok := exits[current].(V2X.Chooser); ok && exits[legacy] == nil {
+			renamed[legacy] = current
+		}
+	}
+	member := func(name string) string {
+		if replacement := renamed[name]; replacement != "" {
+			return replacement
+		}
+		return name
+	}
 	for name, x := range exits {
 		ch, ok := x.(V2X.Chooser)
 		if !ok {
@@ -131,7 +162,7 @@ func restoreNativeSelections(exits map[string]V2X.Exit, old *snapshot, ns nodeSe
 			}
 		}
 		if picked == "" {
-			if alias := groupSelectionAliases[name]; alias != "" {
+			if alias := groupSelectionAliases[name]; alias != "" && renamed[alias] == name {
 				if manual && old != nil {
 					if prev, ok := old.exits[alias].(V2X.Chooser); ok {
 						picked = prev.Now()
@@ -142,6 +173,7 @@ func restoreNativeSelections(exits map[string]V2X.Exit, old *snapshot, ns nodeSe
 				}
 			}
 		}
+		picked = member(picked)
 		if !chooserHas(ch, picked) {
 			if to := moves[picked]; to != "" && chooserHas(ch, to) {
 				picked = to
@@ -149,7 +181,7 @@ func restoreNativeSelections(exits map[string]V2X.Exit, old *snapshot, ns nodeSe
 				picked = initial[name]
 			}
 		}
-		if p := pending[name]; p != "" && chooserHas(ch, p) {
+		if p := member(pending[name]); p != "" && chooserHas(ch, p) {
 			picked = p
 		}
 		if picked != "" && chooserHas(ch, picked) {

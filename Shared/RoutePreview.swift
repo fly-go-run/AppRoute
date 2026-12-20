@@ -49,6 +49,7 @@ struct RoutePreviewResult: Codable, Equatable, Sendable {
     var outcome: String?
     /// `OutboundMode` raw value when the matched rule is the mode block's `MATCH`.
     var mode: String?
+    var moduleSource: String?
 }
 
 /// What the core reports (`AppRouteCorePreviewRoute`), decoded tolerantly.
@@ -58,8 +59,9 @@ struct CorePreviewReport: Decodable, Equatable, Sendable {
     var candidateChain: [String]?
     var outcome: String?
     var mode: String?
+    var moduleSource: String?
 
-    private enum Keys: String, CodingKey { case rule, payload, candidateChain, outcome, mode }
+    private enum Keys: String, CodingKey { case rule, payload, candidateChain, outcome, mode, moduleSource }
 
     init(rule: String? = nil, payload: String? = nil, candidateChain: [String]? = nil, outcome: String? = nil, mode: String? = nil) {
         self.rule = rule
@@ -75,6 +77,7 @@ struct CorePreviewReport: Decodable, Equatable, Sendable {
         payload = try? c.decodeIfPresent(String.self, forKey: .payload)
         candidateChain = try? c.decodeIfPresent([String].self, forKey: .candidateChain)
         outcome = try? c.decodeIfPresent(String.self, forKey: .outcome)
+        moduleSource = try? c.decodeIfPresent(String.self, forKey: .moduleSource)
         mode = try? c.decodeIfPresent(String.self, forKey: .mode)
     }
 }
