@@ -72,7 +72,7 @@ struct SourceNodeEdit: Identifiable, Sendable {
 
     private static func run(_ op: String, _ document: some ImportedSourceDocument,
                             _ request: [String: Any], _ cached: String) throws -> Data {
-        #if APPROUTE_RUST_CORE
+        #if APPROUTE_DOCUMENT_ABI
         let doc = String(decoding: try JSONEncoder().encode(Document(document)), as: UTF8.self)
         let raw = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
         guard let reply = ar_document(op, doc, raw, "", cached, "") else { throw Problem(code: "invalid") }

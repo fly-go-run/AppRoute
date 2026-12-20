@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import Foundation
 import Network
 
@@ -556,4 +555,3 @@ enum EmbeddedCore {
 private extension CoreIdentity {
     var abi: CoreABI.Identity { .init(process: process, path: processPath, user: user) }
 }
-#endif

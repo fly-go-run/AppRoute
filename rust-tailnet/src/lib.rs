@@ -280,3 +280,38 @@ pub unsafe extern "C" fn ArTsDial(id: u64, host: *const c_char, port: u16, udp: 
     });
     value.unwrap_or(-1)
 }
+
+#[cfg(test)]
+mod endpoint_tests {
+    use std::collections::{BTreeSet, HashSet};
+    use ts_transport::{DynEndpoint, Endpoint, EndpointStorage};
+
+    #[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Ord, PartialOrd)]
+    struct Alternate(u16);
+
+    impl Endpoint for Alternate {
+        fn ty(&self) -> &str {
+            "udp" // Same label, different concrete address type.
+        }
+
+        fn ep_clone(&self) -> EndpointStorage {
+            ts_transport::smallbox::smallbox![*self]
+        }
+    }
+
+    #[test]
+    fn endpoint_equality_tracks_order_and_hash_keys() {
+        let a = DynEndpoint::udp("127.0.0.1:80".parse().unwrap());
+        let b = DynEndpoint::udp("127.0.0.1:81".parse().unwrap());
+        let other = DynEndpoint::from(Alternate(80));
+        let keys = [a.clone(), a, b, other.clone(), other];
+        for x in &keys {
+            for y in &keys {
+                assert_eq!(x == y, x.cmp(y).is_eq());
+                assert_eq!(x == y, y == x);
+            }
+        }
+        assert_eq!(keys.iter().collect::<HashSet<_>>().len(), 3);
+        assert_eq!(keys.iter().collect::<BTreeSet<_>>().len(), 3);
+    }
+}

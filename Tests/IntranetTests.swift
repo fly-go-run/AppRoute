@@ -4,11 +4,6 @@ import XCTest
 /// IN1 (docs/specs/IN1-intranet-and-split-dns.md): office intranet names. The Go side has its own tests; these cover the
 /// Swift types, the copies of the core's lists and what the app and the extension decide from them.
 final class IntranetTests: XCTestCase {
-    private func goSource(_ relative: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
-    }
-
     private func normalized(_ text: String) -> String? {
         if case let .success(name) = IntranetDomains.normalize(text) { return name }
         return nil
@@ -84,21 +79,11 @@ final class IntranetTests: XCTestCase {
         XCTAssertFalse(IntranetDomains.isIntranet("landing.example.com", user: []))
     }
 
-    func testBuiltinDirectMatchesTheCoresBlock() throws {
-        let go = try goSource("core/engine/intranet.go")
-        let line = try XCTUnwrap(go.components(separatedBy: "\n").first { $0.hasPrefix("var builtinIntranetSuffixes") })
-        let suffixes = line.components(separatedBy: "\"").enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
-        XCTAssertEqual(suffixes, IntranetDomains.builtin)
-        XCTAssertTrue(go.contains("IntranetHeader = \"\(BuiltinDirect.intranetHeader)\""))
-        XCTAssertTrue(go.contains("IntranetFooter = \"\(BuiltinDirect.intranetFooter)\""))
-        // One rule per suffix, DIRECT, for the non-strict inbound name only.
-        XCTAssertTrue(go.contains("\"AND,((DOMAIN-SUFFIX,\"+s+\"),(IN-NAME,\"+flowInName+\")),DIRECT\""))
-        XCTAssertTrue(go.contains("flowInName       = \"approute\""))
-        XCTAssertEqual(IntranetDomains.rules(user: ["corp.test"]).last, "AND,((DOMAIN-SUFFIX,corp.test),(IN-NAME,approute)),DIRECT")
-        XCTAssertEqual(IntranetDomains.rules(user: []).count, IntranetDomains.builtin.count)
-        // The block is inserted right after the local-network block.
-        let config = try goSource("core/engine/config.go")
-        XCTAssertTrue(config.contains("names := append(append([]string{IntranetHeader}, intranetRules(intranet)...), IntranetFooter)"))
+    func testIntranetRulesOnlyMatchNonStrictInbound() {
+        let expected = (IntranetDomains.builtin + ["corp.test"]).map {
+            "AND,((DOMAIN-SUFFIX,\($0)),(IN-NAME,approute)),DIRECT"
+        }
+        XCTAssertEqual(IntranetDomains.rules(user: ["corp.test"]), expected)
     }
 
     func testComposedTextPutsTheIntranetBlockRightAfterTheLocalNetwork() {

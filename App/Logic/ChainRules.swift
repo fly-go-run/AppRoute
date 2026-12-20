@@ -2,7 +2,7 @@ import Foundation
 
 /// 链式代理 (C1): which entries a landing node may be given, how a chained node is described in 节点与策略组, and
 /// how the profile's chain list is edited. A pure type: it applies the same rules the core enforces
-/// (`core/engine/chains.go`), so the app never stores what the core would refuse.
+/// (`rust-core/src/chain.rs`), so the app never stores what the core would refuse.
 enum ChainRules {
     /// A node as the app knows it: its imported name and the type the controller reports (`Vless`, `Hysteria2`, ...).
     struct Node: Equatable, Sendable {

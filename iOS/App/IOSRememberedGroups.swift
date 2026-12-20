@@ -10,7 +10,7 @@ final class IOSRememberedGroups {
     private(set) var model: RememberedGroups
     @ObservationIgnored private let store: RememberedGroupsStore?
     /// Hands a choice made while off to the next start (the extension's selection table); nil where nothing can take it (the
-    /// review demo, which has no App Group, and the Go core, whose selections the app cannot write).
+    /// review demo, which has no App Group).
     @ObservationIgnored private let handOff: ((_ group: String, _ member: String) -> Void)?
     /// Whether a choice can be made while off at all.
     @ObservationIgnored let canChoose: Bool

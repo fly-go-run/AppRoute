@@ -58,19 +58,19 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             state: routingState,
             reload: { [recordEvent, logger] rules in
                 let missing = try ExtensionEvents.recordingFailure(recordEvent) { try EmbeddedCore.reload(rules: rules) }
-                Self.logV2Summary(logger)
+                Self.logCoreSummary(logger)
                 return missing
             },
             updateNodes: { [recordEvent, logger] links in
                 let missing = try ExtensionEvents.recordingFailure(recordEvent) { try EmbeddedCore.updateNodes(shareLinks: links) }
-                Self.logV2Summary(logger)
+                Self.logCoreSummary(logger)
                 return missing
             },
             apply: { [secretURLs, recordEvent, logger] links, rules, profile in
                 let result = try ExtensionEvents.recordingFailure(recordEvent) {
                     try EmbeddedCore.apply(shareLinks: links, rules: rules, profile: profile, secretURLs: secretURLs.current)
                 }
-                Self.logV2Summary(logger)
+                Self.logCoreSummary(logger)
                 return result
             },
             groupIssues: { EmbeddedCore.groupIssues },
@@ -95,9 +95,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             testNodes: { try EmbeddedCore.testNodes(links: $0) })
     }()
 
-    /// The core's one-line V2 summary (counts and option names only, see core/engine/v2summary.go), so `log stream` shows which
-    /// nodes and components V2 serves without reading a file inside the extension's container. Public by construction.
-    private static func logV2Summary(_ logger: Logger) {
+    /// The Rust core reports a public count of skipped nodes using the existing status field.
+    private static func logCoreSummary(_ logger: Logger) {
         guard let line = EmbeddedCore.status()?.v2Summary, !line.isEmpty else { return }
         logger.notice("\(line, privacy: .public)") // notice: shown by a plain `log stream` and kept for `log show`
     }
@@ -115,7 +114,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                     logger.info("core start took \((ContinuousClock.now - began).formatted(.units(allowed: [.seconds, .milliseconds], width: .abbreviated)), privacy: .public)")
                 }
                 try EmbeddedCore.start(generation: generation, homeDirectory: Self.coreHomeDirectory, settings: settings)
-                Self.logV2Summary(logger)
+                Self.logCoreSummary(logger)
             },
             stop: { EmbeddedCore.stop(generation: $0) }),
         state: routingState,
@@ -129,14 +128,14 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             routingQueue: { [routingQueue] work in routingQueue.async(execute: work) },
             reload: { [recordEvent, logger] rules in
                 let missing = try ExtensionEvents.recordingFailure(recordEvent) { try EmbeddedCore.reload(rules: rules) }
-                Self.logV2Summary(logger)
+                Self.logCoreSummary(logger)
                 return missing
             },
             apply: { [secretURLs, recordEvent, logger] links, rules, profile in
                 let result = try ExtensionEvents.recordingFailure(recordEvent) {
                     try EmbeddedCore.apply(shareLinks: links, rules: rules, profile: profile, secretURLs: secretURLs.current)
                 }
-                Self.logV2Summary(logger)
+                Self.logCoreSummary(logger)
                 return result
             },
             startMissingTargets: { EmbeddedCore.missingTargets },
@@ -185,9 +184,6 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         lifecycle.activate()
         events.start()
         networkDiagnostics.start()
-        #if !APPROUTE_RUST_CORE
-        reportCoreCrashLog()
-        #endif
         // Policies and the paused flag come first and independent of the core: a restarted extension enforces
         // 禁止联网 and strict mode (and stays paused if it was) even if the core below cannot start.
         let routing = RoutingConfiguration(providerConfiguration: configuration)
@@ -257,19 +253,6 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         guard lifecycle.launch(settings: settings) else { throw NodeUpdateUnsupported() }
     }
 
-    #if !APPROUTE_RUST_CORE
-    /// The Go runtime's crash output goes to core-crash.log; one public line when a crash happened since the last start.
-    private func reportCoreCrashLog() {
-        let result = EmbeddedCore.setupCrashLog()
-        if !result.ok {
-            logger.error("core crash log could not be set up (\(CoreErrorCategory.other, privacy: .public))")
-        } else if let crashedAt = result.unreported {
-            logger.error("core crashed previously at \(crashedAt.formatted(.iso8601), privacy: .public), see core-crash.log")
-            events.append(ExtensionEvents.coreCrashed(crashedAt: crashedAt, at: Date()))
-        }
-    }
-
-    #endif
 
     private func applyNetworkSettings(_ completionHandler: @escaping (Error?) -> Void) {
         let settings = NETransparentProxyNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
@@ -334,14 +317,12 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     /// (it could quote a rule line): the reply's error is already redacted.
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
         nonisolated(unsafe) let completionHandler = completionHandler
-        #if APPROUTE_RUST_CORE
         if let request = try? JSONDecoder().decode(SubscriptionNodeRequest.self, from: messageData) {
             DispatchQueue.global(qos: .userInitiated).async {
                 completionHandler?(EmbeddedCore.cachedNode(request.subscriptionNode))
             }
             return
         }
-        #endif
         routingUpdates.handle(messageData) { [logger] reply in
             var reply = reply
             reply.status?.extensionBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
@@ -602,11 +583,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                     do {
                         let hint = FlowDestination.udpHint(hostname: context.hostname, endpoint: remoteEndpoint)
                         var flags = verdict.coreFlags
-                        #if APPROUTE_RUST_CORE
                         if flags == 0, Self.isDNSPort(remoteEndpoint), decidedUnder.index.resolve(coreIdentity) == .none {
                             flags = FlowDecision.CoreFlowFlags.dnsByQuery
                         }
-                        #endif
                         fd = try EmbeddedCore.openUDP(identity: coreView, sourcePort: sourcePort, token: token,
                                                       flags: flags, hint: hint)
                     } catch let failure as EmbeddedCore.Failure where failure.isPortInUse {

@@ -1,7 +1,6 @@
 import XCTest
 
-/// AN2: the node form's link model. Fake links only: zero UUID, `sample-password`, example.com. The expected strings of the
-/// "as the form writes it" test are copied into `V2/node/form_links_test.go`, which parses them with the core's `ParseLink`.
+/// AN2: the node form's link model. Fake links only: zero UUID, `sample-password`, example.com.
 final class NodeLinkFormTests: XCTestCase {
     private let uuid = "00000000-0000-0000-0000-000000000000"
     private let key = "fKPnbtIiqMqqs2UQ0BZqAzP6mKSvG3ZZ2s1iMWwLDgM"
@@ -34,7 +33,7 @@ final class NodeLinkFormTests: XCTestCase {
         try XCTUnwrap(NodeLinkForm.parse(link), file: file, line: line)
     }
 
-    // MARK: As the form writes it (the Go golden test reads the same strings)
+    // MARK: As the form writes it
 
     static let writtenVLESSReality = "vless://00000000-0000-0000-0000-000000000000@hk.example.com:443?encryption=none&type=tcp&security=reality&flow=xtls-rprx-vision&sni=www.example.com&fp=chrome&pbk=fKPnbtIiqMqqs2UQ0BZqAzP6mKSvG3ZZ2s1iMWwLDgM&sid=0a1b#%E9%A6%99%E6%B8%AF%20Reality"
     static let writtenVLESSWebSocket = "vless://00000000-0000-0000-0000-000000000000@ws.example.com:8443?encryption=none&type=ws&security=tls&sni=ws.example.com&fp=firefox&allowInsecure=1&path=%2Fray%3Fed%3D2048&host=cdn.example.com#WS%20TLS"

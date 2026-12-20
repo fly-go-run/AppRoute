@@ -18,8 +18,7 @@ struct UDPDatagram: Equatable, Sendable {
     var payload: Data
 }
 
-/// The message format of the socket pair behind `AppRouteCoreOpenUDP` (see `core/approutecore.h` and
-/// `core/engine/udp.go`). Every message is one datagram:
+/// Socket pair format used by `ar_core_open_udp`. Every message is one datagram:
 ///
 /// - data: address type (1 IPv4, 3 domain, 4 IPv6), the address (4 bytes, 1 length byte and the name, 16 bytes), the
 ///   port (2 bytes, big endian), then the payload, which may be empty;

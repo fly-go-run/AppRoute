@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end tests of the Rust Tailscale backend against a local control
-# server, DERP and Go reference peer (V2/tailnetlab). Argument: data rounds.
+# server, DERP and Go reference peer (rust-tailnet/tests/peer/tailnetlab). Argument: data rounds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export APPROUTE_LAB_DIR="$PWD/.build/rust-tailnet/lab" APPROUTE_ROUNDS="${1:-3}"
@@ -12,6 +12,6 @@ cp rust-tailnet/target/release/libapproute_tailnet.a "$out/tailnet.a"
 swiftc -O -swift-version 6 -target arm64-apple-macosx15.0 -module-cache-path "$out/cache" \
   -import-objc-header rust-core/include/approute_rust.h rust-tailnet/tests/lab.swift \
   "$out/tailnet.a" -lresolv -framework Security -framework SystemConfiguration -o "$out/lab"
-(cd V2 && go test -run '^TestTailnet(Rounds|Renew|TimedRenew|Lock|SplitDNS|Shutdown)$' -count=1 -timeout 3h -v \
-  -tags "$(../scripts/tailscale-tags.sh)" ./tailnetlab) | tee "$out/log"
+(cd rust-tailnet/tests/peer && go test -run '^TestTailnet(Rounds|Renew|TimedRenew|Lock|SplitDNS|Shutdown)$' -count=1 -timeout 3h -v \
+  -tags "$(../../../scripts/tailscale-tags.sh)" ./tailnetlab) | tee "$out/log"
 python3 rust-tailnet/tests/summary.py "$out/log"

@@ -17,7 +17,7 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     /// whose name matches, and every name does. Not a name-matching group: renaming a node never changes where it lands.
     static let allNodesFilter = ".*"
 
-    /// Suffix of a landing node's hidden entry group (C1); the core's `EntrySuffix` (core/engine/chains.go): keep both identical.
+    /// Suffix of a landing node's hidden entry group (C1); the core's `EntrySuffix`: keep both identical.
     static let entrySuffix = " · 入口"
 
     /// A name a group can take: not empty, not reserved (case-insensitively, as the core treats the built-ins),

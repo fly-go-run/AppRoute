@@ -125,6 +125,7 @@ dependencies = [
  "ts_control",
  "ts_http_util",
  "ts_packet",
+ "ts_transport",
 ]
 
 [[package]]
@@ -879,12 +880,6 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
-
-[[package]]
-name = "dyn-eq"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c2ccfadbde142e9ecc53ccb6020c5a2901247452810bb66cf57ceb11ac050f4"
 
 [[package]]
 name = "dyn-hash"
@@ -3981,10 +3976,7 @@ dependencies = [
 [[package]]
 name = "ts_transport"
 version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc61276c5ea0d0c9b88f0ef376fca414ca5d7fd56fc409e1d7248b8065c5dbdc"
 dependencies = [
- "dyn-eq",
  "dyn-hash",
  "smallbox",
  "ts_keys",

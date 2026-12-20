@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import CryptoKit
 import Foundation
 
@@ -223,4 +222,3 @@ enum RustSources {
         }
     }
 }
-#endif

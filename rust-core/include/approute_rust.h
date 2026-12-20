@@ -293,14 +293,6 @@ typedef struct ArWebReply ArWebReply;
 ArWebReply *ar_module_web_begin(const ArCore *, const char *request);
 char *ar_module_web_finish(ArWebReply *);
 
-// ---- Keyword index for the Go rule engine (V2/rule, optional) ----
-// Concatenated little-endian uint32 length + bytes, copied on construction.
-// Buffers must be valid for the duration of a call. Free after all readers exit.
-typedef struct ArKeywords ArKeywords;
-ArKeywords *ar_keywords_new(const uint8_t *, size_t);
-ptrdiff_t ar_keywords_next(const ArKeywords *, const uint8_t *, size_t, size_t);
-void ar_keywords_free(ArKeywords *);
-
 // ---- Tailscale backend (rust-tailnet) ----
 // The host drives it by generation (tailnet id) and hands ArTsDial, ArTsDNS
 // and ArMacLine to the core as callbacks. 1 means success where an int is

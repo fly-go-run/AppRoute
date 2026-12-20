@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import Foundation
 
 /// The addresses of the interfaces that are up, for the core's `network` request (PL2-M4: `change` 2).
@@ -18,4 +17,3 @@ enum MacInterfaceAddresses {
         }
     }
 }
-#endif

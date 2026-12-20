@@ -582,7 +582,6 @@ private struct MobileTelemetryView: View {
         List {
             if manager.isRunning, let rt = manager.runtimeSnapshot {
                 Section("内存") {
-                    #if APPROUTE_RUST_CORE
                     value("隧道内存", IOSByteFormat.megabytes(rt.physFootprintBytes))
                     value("进程峰值", IOSByteFormat.megabytes(rt.peakFootprintBytes))
                     value("常驻内存", IOSByteFormat.megabytes(rt.residentBytes))
@@ -594,27 +593,9 @@ private struct MobileTelemetryView: View {
                     Button("清理内核缓存") {
                         Task { await manager.triggerFreeOSMemory() }
                     }
-                    #else
-                    LabeledContent("隧道内存") {
-                        Text("\(IOSByteFormat.megabytes(rt.physFootprintBytes)) / 50 MiB")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    value("峰值", IOSByteFormat.megabytes(rt.peakFootprintBytes))
-                    value("Go 堆", IOSByteFormat.megabytes(rt.goHeapInuseBytes))
-                    value("Go 系统内存", IOSByteFormat.megabytes(rt.goSysBytes))
-                    value("GC 次数", "\(rt.goNumGC)")
-                    value("Goroutine", "\(rt.goGoroutines)")
-                    Button("释放空闲内存") {
-                        Task { await manager.triggerFreeOSMemory() }
-                    }
-                    #endif
                 }
 
                 Section("流量") {
-                    #if !APPROUTE_RUST_CORE
-                    value("网卡", rt.defaultIface ?? "—")
-                    #endif
                     value("TCP 连接", "\(rt.activeTCP)")
                     value("UDP 连接", "\(rt.activeUDP)")
                     value("入站包", "\(rt.packetsIn)")
@@ -655,10 +636,6 @@ private struct MobileTelemetryView: View {
             }
 
             Section {
-                #if !APPROUTE_RUST_CORE
-                tuningStepper("Go 内存上限", value: \.memLimitMiB, range: IOSMobileTuningBounds.memLimitRange, step: 2) { "\($0) MiB" }
-                tuningStepper("GOGC", value: \.gogc, range: IOSMobileTuningBounds.gogcRange, step: 5) { "\($0)%" }
-                #endif
                 tuningStepper("TCP 保活", value: \.keepAliveIdleSec, range: IOSMobileTuningBounds.keepAliveRange, step: 60) { "\($0) 秒" }
                 Toggle("Fake-IP", isOn: tuningBinding(\.fakeIP))
                 Toggle("过滤 AAAA", isOn: tuningBinding(\.filterAAAA))

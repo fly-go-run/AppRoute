@@ -2,8 +2,7 @@ import XCTest
 
 /// AP3 (docs/specs/AP3-path-pattern-policies.md): app policies by path pattern.
 final class PathPatternTests: XCTestCase {
-    /// The two executables of the 2026-11-06 report, and the patterns the owner adds for them. The same table is pinned in the
-    /// core by `TestPathPatternAP3` (V2/rule), so the extension's lookup and the generated rule agree.
+    /// The two executables of the 2026-11-06 report, and the patterns the owner adds for them.
     static let cases: [(pattern: String, path: String, matches: Bool)] = [
         ("/private/tmp/.devTools/*", "/private/tmp/.devTools/HelperDaemon/0.3.5/HelperDaemon", true),
         ("/private/tmp/.devTools/*", "/private/tmp/.devTools/", true),

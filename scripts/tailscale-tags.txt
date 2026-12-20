@@ -1,5 +1,4 @@
-# Build tags of the embedded Tailscale node (V2/outbound/tailscale), one per line; scripts/tailscale-tags.sh prints them comma-separated.
-# They are fixed in the shipped build (scripts/build-core.sh) and used by the license gate and the tests of V2/outbound/tailscale.
+# Go reference peer only. These tags never affect the shipped Rust library.
 # Each ts_omit_* tag compiles a feature of upstream tailscale.com out. tailnetlock stays in: a tailnet that uses Tailnet Lock must keep being checked.
 
 # What the node must never do here (spec V2-R7 requirement 6): upload its logs, read the proxy settings of the system, collect or publish metrics, read machine policy.

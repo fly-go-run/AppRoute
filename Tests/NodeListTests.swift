@@ -193,7 +193,7 @@ final class NodeListTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix(NodeFixtures.shadowrocket), "everything else stays")
     }
 
-    // MARK: Links the core refuses (ported from core/engine/sharelink_shadowrocket_test.go)
+    // MARK: Links the core refuses
 
     private static let srKey = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq"
     private static let srUUID = "33333333-3333-3333-3333-333333333333"

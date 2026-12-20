@@ -122,6 +122,28 @@ pub async fn register(
            'tracing::debug!("waiting for browser authorization");')
 
 
+# Fetch the transport archive alone, before resolving the SDK. The lockfile
+# records the patched path package, so Cargo never resolves its old equality crate.
+TRANSPORT_SHA256 = "dc61276c5ea0d0c9b88f0ef376fca414ca5d7fd56fc409e1d7248b8065c5dbdc"
+
+
+def endpoint_equality(base):
+    change(base, "Cargo.toml", '[dependencies.dyn-eq]\nversion = "0.1"\n', '')
+    source = "src/endpoint.rs"
+    change(base, source, "use dyn_eq::DynEq;\n", "")
+    change(base, source, "Any + DynEq + private::Sealed", "Any + private::Sealed")
+    change(base, source, "T: DynEq + Ord + 'static", "T: Ord + 'static")
+    change(base, source, "dyn_eq::eq_trait_object!(Endpoint);", """
+// DynOrd compares concrete endpoints and returns None across types.
+// Keep equality consistent with DynEndpoint::cmp, including borrowed endpoints.
+impl PartialEq for dyn Endpoint + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.dyn_cmp(other) == Some(Ordering::Equal)
+    }
+}
+impl Eq for dyn Endpoint + '_ {}""")
+
+
 def prepare():
     manifest = (ROOT / "Cargo.toml").read_text()
     lock = (ROOT / "Cargo.lock").read_text()
@@ -132,6 +154,7 @@ def prepare():
     fingerprint = digest.hexdigest()[:16]
     base = OUT / fingerprint
     crates = dict.fromkeys(("ts_runtime", "tailscale", "ts_derp", "ts_control", "ts_control_serde", "ts_netstack_smoltcp"), "0.7.1")
+    crates["ts_transport"] = "0.7.1"
     crates["smoltcp"] = "0.14.0"
     crates["ts_tunnel"] = "0.7.1"
     crates["kameo"] = "0.21.1"
@@ -139,14 +162,29 @@ def prepare():
         import re
         cache = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "registry/cache"
         with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-            for name in crates:
-                spec = re.search(r'name = "' + name + r'"\nversion = "([^"]+)"\nsource = "[^"]+"\nchecksum = "([0-9a-f]+)"', lock)
-                specs = re.finditer(spec.re, lock)
-                version, checksum = next(s.groups() for s in specs if s.group(1) == crates[name])
+            # Bootstrap the local transport patch first. All subsequent
+            # downloads use the same patch and locked graph as the build.
+            for name in ["ts_transport", *(n for n in crates if n != "ts_transport")]:
+                version = crates[name]
                 archive = f"{name}-{version}"
+                if name == "ts_transport":
+                    checksum = TRANSPORT_SHA256
+                else:
+                    spec = re.search(r'name = "' + name + r'"\nversion = "' + re.escape(version) +
+                                     r'"\nsource = "[^"]+"\nchecksum = "([0-9a-f]+)"', lock)
+                    checksum = spec.group(1)
                 sources = list(cache.glob(f"*/{archive}.crate"))
                 if not sources:
-                    subprocess.run(["cargo", "fetch", "--locked", "--target", sys.argv[1]], check=True)
+                    if name == "ts_transport":
+                        # Keep Cargo from resolving the enclosing project before
+                        # its local transport patch exists.
+                        with tempfile.TemporaryDirectory() as isolated:
+                            subprocess.run(["cargo", "info", f"{name}@{version}"], cwd=isolated,
+                                           stdout=subprocess.DEVNULL, check=True)
+                    else:
+                        patch = f'patch.crates-io.ts_transport.path="{tmp}/ts_transport"'
+                        subprocess.run(["cargo", "fetch", "--config", patch, "--locked",
+                                        "--target", sys.argv[1]], check=True)
                     sources = list(cache.glob(f"*/{archive}.crate"))
                 path = next(p for p in sources if hashlib.sha256(p.read_bytes()).hexdigest() == checksum)
                 with tarfile.open(path, "r:gz") as f:
@@ -155,6 +193,8 @@ def prepare():
                             raise ValueError("unexpected SDK archive entry")
                         f.extract(member, tmp)
                 (Path(tmp) / archive).rename(Path(tmp) / name)
+                if name == "ts_transport":
+                    endpoint_equality(Path(tmp) / name)
             extend(Path(tmp) / "ts_runtime", Path(tmp) / "tailscale", Path(tmp) / "ts_control")
             control_patch.wire(change, Path(tmp)/"ts_control_serde", Path(tmp)/"ts_control", Path(tmp)/"ts_runtime")
             control_patch.apply(change, Path(tmp)/"tailscale", Path(tmp)/"ts_runtime", Path(tmp)/"ts_control")

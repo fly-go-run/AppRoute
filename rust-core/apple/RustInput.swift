@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import Foundation
 
 // PL2-M2: today's traffic is the core's (rust-core/src/traffic.rs). It counts
@@ -68,4 +67,3 @@ struct RustInput: Sendable {
         return ["sourceBodies": bodies, "sourceUrls": urls, "ruleSources": ruleSources]
     }
 }
-#endif

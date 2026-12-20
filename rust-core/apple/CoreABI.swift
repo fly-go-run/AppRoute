@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import Foundation
 
 /// The option structs of approute_rust.h (ABI1, docs/specs/ABI1-single-c-contract.md),
@@ -92,4 +91,3 @@ enum CoreABI {
         return step(0, [])
     }
 }
-#endif

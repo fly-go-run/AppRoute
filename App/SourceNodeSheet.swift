@@ -14,7 +14,6 @@ struct SourceNodeMenu: View {
     }
 
     var body: some View {
-        #if APPROUTE_RUST_CORE
         if let copy = item(.copy) {
             if details, let view = item(.details) {
                 Button("查看详情", systemImage: "info.circle") { present(view) }
@@ -29,7 +28,6 @@ struct SourceNodeMenu: View {
                 Button("删除…", systemImage: "trash", role: .destructive) { present(delete) }
             }
         }
-        #endif
     }
 }
 

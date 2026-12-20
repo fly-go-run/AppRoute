@@ -184,7 +184,7 @@ enum SharedPaths {
     static let eventLog = logDirectory.appendingPathComponent("events.jsonl")
     static let networkDiagnosticLog = logDirectory.appendingPathComponent("network-diagnostics.jsonl")
     static let dnsNetworkDiagnosticLog = logDirectory.appendingPathComponent("dns-network-diagnostics.jsonl")
-    /// The Go runtime's fatal-error output of the embedded core (stack traces only), see `EmbeddedCore.setupCrashLog`.
+    /// Legacy crash logs remain subject to the startup permissions check.
     static let coreCrashLog = logDirectory.appendingPathComponent("core-crash.log")
     static var extensionBundleIdentifier: String { AppIdentifiers.extensionBundleID }
 }

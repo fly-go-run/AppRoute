@@ -321,37 +321,16 @@ def contract(client):
     assert result["outcome"] == "reject", result
 
 
-def reference(cmd, client):
-    with subprocess.Popen(cmd) as proc:
-        try:
-            for _ in range(12):
-                assert proc.poll() is None
-                try:
-                    api(client, "/version")
-                    break
-                except OSError:
-                    time.sleep(0.05)
-            contract(client)
-            print("Go dashboard contract passed")
-        finally:
-            proc.terminate()
-            proc.wait(5)
-
-
 def exercise(stack, client, router, upstream, binary, home):
     cfg = home / "gateway.yaml"
     config = CONFIG.replace("HOME", str(home))
-    if len(sys.argv) == 2:
-        config = config.replace("  filter_aaaa: false", """  filter_aaaa: false
+    config = config.replace("  filter_aaaa: false", """  filter_aaaa: false
   hosts: {baidu.com: 198.51.100.6, local.test: 192.0.2.10}""")
-        config = config.replace("  - MATCH,DIRECT", "  - DOMAIN,www.gstatic.com,REJECT\n  - MATCH,DIRECT")
+    config = config.replace("  - MATCH,DIRECT", "  - DOMAIN,www.gstatic.com,REJECT\n  - MATCH,DIRECT")
     cfg.write_text(config)
     (home / "leases").write_text("123 mac 192.0.2.2 old *\n123 mac 192.0.2.8 tv *\n")
     (home / "outbound-mode").write_text("rule\n")
     cmd = ["ip", "netns", "exec", router, binary, "-config", str(cfg)]
-    if len(sys.argv) == 3:
-        reference(cmd[:4] + [os.path.abspath(sys.argv[2])] + cmd[5:], client)
-        return
     subprocess.run(["ip", "netns", "exec", router, "sysctl", "-qw", "net.ipv6.bindv6only=1"], check=True)
     nft = ["ip", "netns", "exec", router, "nft"]
     subprocess.run(nft + ["-f", "-"], check=True, text=True, input="""

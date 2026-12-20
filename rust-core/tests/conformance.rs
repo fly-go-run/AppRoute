@@ -16,7 +16,7 @@
 //! - Android: the default document from `ar_document`, composed as
 //!   RustTunnel.kt and ModuleConfig.kt do (both checked by source).
 //! - Apple: the user rules and profile shipped by DefaultProfile.swift (the
-//!   core/engine/testdata copies, which Tests/ProfileMigrationTests.swift
+//!   tests/fixtures copies, which Tests/ProfileMigrationTests.swift
 //!   keeps equal), with no intranet suffixes of the owner's.
 //! - Router: DEFAULT_RULES, default rule sets and intranet suffixes parsed
 //!   from src/router/config.rs, which compiles only with `router` on Linux.
@@ -66,8 +66,8 @@ const RUST_INPUT: &str = include_str!("../apple/RustInput.swift");
 const MAC_CORE_SWIFT: &str = include_str!("../../TransparentProxy/RustEmbeddedCore.swift");
 const IOS_SOURCES_SWIFT: &str = include_str!("../../iOS/PacketTunnel/IOSRustSources.swift");
 const APP_POLICY_SWIFT: &str = include_str!("../../Shared/AppPolicy.swift");
-const APPLE_RULES: &str = include_str!("../../core/engine/testdata/default_rules.txt");
-const APPLE_PROFILE: &str = include_str!("../../core/engine/testdata/default_profile.json");
+const APPLE_RULES: &str = include_str!("fixtures/default_rules.txt");
+const APPLE_PROFILE: &str = include_str!("fixtures/default_profile.json");
 const RUST_TUNNEL_KT: &str =
     include_str!("../../Android/app/src/main/java/org/approute/android/RustTunnel.kt");
 const MODULE_CONFIG_KT: &str =

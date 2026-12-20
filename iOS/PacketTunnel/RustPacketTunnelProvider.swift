@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import Darwin
 import Foundation
 import Network
@@ -152,7 +151,7 @@ private final class RustSession: @unchecked Sendable {
         return true
     }
 
-    // The Go local API may block. Do not hold up packet injection or retain
+    // The Tailscale API may block. Do not hold up packet injection or retain
     // the core pointer. Stale calls can only address their own generation.
     private let nodeQueue = DispatchQueue(label: "AppRoute.Tailnet", qos: .utility)
     func nodeRequest(_ action: Int32, completion: (@Sendable (Data?) -> Void)?) {
@@ -274,9 +273,8 @@ private final class RustSession: @unchecked Sendable {
         let udp = (data["activeUdpRoutes"] as? NSNumber)?.int64Value ?? 0
         func bytes(_ field: String) -> Int64 { meters[field]?.int64Value ?? 0 }
         return IOSRuntimeSnapshot(physFootprintBytes: sample.physFootprintBytes, peakFootprintBytes: sample.peakFootprintBytes,
-            residentBytes: sample.residentBytes, goHeapAllocBytes: 0, goHeapInuseBytes: 0, goSysBytes: 0, goNumGC: 0,
-            goGoroutines: 0, activeConns: active + udp, uploadTotal: bytes("tcpUploadBytes") + bytes("udpUploadBytes"),
-            downloadTotal: bytes("tcpDownloadBytes") + bytes("udpDownloadBytes"), memoryLimitMiB: 0, defaultIface: nil,
+            residentBytes: sample.residentBytes, activeConns: active + udp, uploadTotal: bytes("tcpUploadBytes") + bytes("udpUploadBytes"),
+            downloadTotal: bytes("tcpDownloadBytes") + bytes("udpDownloadBytes"), defaultIface: nil,
             packetsIn: ingress.accepted, packetsOut: lock.withLock { packetsOut }, activeTCP: active, activeUDP: udp,
             dnsQueries: meters["dnsQueries"]?.uint64Value ?? 0, sampledAt: Date(), capacityDrops: counts)
     }
@@ -874,4 +872,3 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 }
-#endif

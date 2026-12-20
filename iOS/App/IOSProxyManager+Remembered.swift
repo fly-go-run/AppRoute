@@ -53,8 +53,7 @@ extension IOSProxyManager {
 
 extension IOSRememberedGroups {
     /// The app's copy: `Application Support/AppRoute/groups.json` in the app's own container (the review demo keeps it in
-    /// memory). A choice is handed to the Rust extension through its selection table; the Go core keeps its selections in a file
-    /// of its own that the app does not write, so there a remembered group is shown but not chosen.
+    /// memory). A choice is handed to the Rust extension through its selection table.
     static func forApp() -> IOSRememberedGroups {
         #if APPROUTE_REVIEW_DEMO
         if IOSDemoLaunch.isActive { return IOSRememberedGroups(store: nil) }
@@ -62,13 +61,9 @@ extension IOSRememberedGroups {
         let store = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
             RememberedGroupsStore(fileURL: $0.appendingPathComponent("AppRoute", isDirectory: true).appendingPathComponent("groups.json"))
         }
-        #if APPROUTE_RUST_CORE
         let groups = IOSRememberedGroups(store: store) { group, member in
             IOSPendingSelections(store: IOSAppGroup.defaults).record(group: group, member: member)
         }
-        #else
-        let groups = IOSRememberedGroups(store: store, canChoose: false)
-        #endif
         // Before the first unlock after a restart the file cannot be read yet; read it once it can.
         if let store, groups.model.groups.isEmpty, FileManager.default.fileExists(atPath: store.fileURL.path) {
             final class Once: @unchecked Sendable { var token: NSObjectProtocol? }

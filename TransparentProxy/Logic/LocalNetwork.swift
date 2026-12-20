@@ -4,8 +4,7 @@ import Network
 /// The local network (LAN1, `docs/specs/LAN1-local-network-direct.md`): destinations every non-blocked app reaches directly,
 /// strict ones included, so routers, NAS, printers, AirDrop and office intranet addresses work and never leave the LAN.
 ///
-/// One definition with the core: `ranges` equals `LocalNetworkRanges` in
-/// `V2/exit/localnet.go` (a test reads that file), and the core's built-in 本地网络 block
+/// Tests keep `ranges` in sync with rust-core/src/builtin.rs. The built-in 本地网络 block
 /// carries the same ranges for UDP. Not local: 100.64.0.0/10 and the tailnet's fd7a:115c:a1e0::/48 (they keep their rules), the
 /// enhanced-mode fake-IP range and loopback. Destination port 53 is never local: a DNS query to the router in plaintext would hand
 /// the app the local resolver's (possibly poisoned) answers; the core answers it as DNS1 does.

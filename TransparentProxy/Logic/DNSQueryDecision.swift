@@ -31,7 +31,7 @@ enum DNSQueryDecision {
         case direct
     }
 
-    /// The captive-portal probe hosts the core routes DIRECT (`captiveHosts` in core/engine/config.go: keep both lists
+    /// The captive-portal probe hosts the core routes DIRECT (`CAPTIVE` in rust-core/src/builtin.rs: keep both lists
     /// identical). They keep their real addresses so the system's login detection and the hotspot's own resolver work.
     static let captiveProbeHosts: Set<String> = [
         "captive.apple.com", "www.apple.com", "connectivitycheck.gstatic.com",

@@ -1,4 +1,4 @@
-// One process per run (V2/tailnetlab drives it). No real identity or public control URL.
+// One process per run (tests/peer/tailnetlab drives it). No real identity or public control URL.
 import Darwin
 import Foundation
 

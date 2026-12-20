@@ -1,10 +1,8 @@
 import Foundation
 import Network
 
-/// The rules the core adds to every configuration right after the app policies: the login-page probes and the system
-/// services, all DIRECT. The lists live in `rust-core/src/builtin.rs` (and `core/engine/config.go` until the Go core retires);
-/// the app does not link the core, so this copy is for the 规则 page and the generated-config view. A Swift test compares it
-/// with the Go file and `swift_display_copies_match` in builtin.rs reads this file, so the copies cannot drift apart.
+/// Display copy of the core's rules. The Rust test swift_display_copies_match
+/// in rust-core/src/builtin.rs checks the lists against the engine.
 enum BuiltinDirect {
     static let captiveHeader = "# 登录页检测（由 AppRoute 内置）"
     static let captiveFooter = "# 登录页检测结束"
@@ -139,7 +137,7 @@ enum BuiltinDirect {
 
     /// The rules text as the core ends up with it: the local-network block first, the 内网域名 block (`intranetDomains` are the
     /// owner's suffixes) right after it, then the app-policy block, the two other built-in blocks right after it (at the top of
-    /// the rest when there is no policy block), then the stored rules. Mirrors `withBuiltinBlocks` in core/engine/config.go.
+    /// the rest when there is no policy block), then the stored rules.
     /// With the built-in Tailscale on, its block is the very first thing, above the local-network block (`TailscaleBuiltin`). In
     /// 全局 and 直连 the stored rules are replaced by the mode's one `MATCH` (`OutboundMode.rules`), below all of those blocks.
     static func composed(policies: [AppPolicy], rules: String, tailscale: Bool = false, mode: OutboundMode = .rule,

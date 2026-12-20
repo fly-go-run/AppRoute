@@ -1,5 +1,5 @@
 //! macOS only. The caller supplies the configured node reached through the
-//! authenticated controller. Same classification and budgets as V2/lineprobe.
+//! authenticated controller.
 use serde::Serialize;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{

@@ -48,6 +48,8 @@ dependencies {
 }
 tasks.register('bundleAssets', Sync) {
     from(rootProject.file('../rust-core/src/http_modules')) { include 'runtime.js' }
+    from(rootProject.file('../LICENSE'))
+    from(rootProject.file('../rust-tailnet/LICENSE.tailscale'))
     from(rootProject.file('../App')) { include 'HTTPModuleLicenses.txt' }
     into layout.buildDirectory.dir('snapshot')
 }

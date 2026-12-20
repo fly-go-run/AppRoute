@@ -13,7 +13,7 @@ final class RoutingRulesTests: XCTestCase {
     /// Non-strict 代理 gets the fallback suffix (the core builds a [target, DIRECT] group for it), strict stays plain.
     func testNonStrictProxyTargetCarriesTheFallbackSuffix() {
         let match = AppPolicy.Match.bundle(identifier: "com.a", path: "/A.app")
-        XCTAssertEqual(RoutingRules.fallbackSuffix, " · 可回退") // core/engine FallbackSuffix
+        XCTAssertEqual(RoutingRules.fallbackSuffix, " · 可回退")
         XCTAssertEqual(RoutingRules.rule(for: policy(match, .proxy(target: "HK 01"))), "IN-USER,com.a,HK 01 · 可回退")
         XCTAssertEqual(RoutingRules.rule(for: policy(match, .proxy(target: "HK 01"), strict: true)), "IN-USER,com.a,HK 01")
         let tool = AppPolicy.Match.executable(path: "/usr/bin/x")
@@ -75,7 +75,7 @@ final class RoutingRulesTests: XCTestCase {
             "# 应用策略结束",
             user,
         ].joined(separator: "\n")
-        // The core finds the block by these exact marker lines (core/engine PolicyHeader / PolicyFooter).
+        // The core finds the block by these exact marker lines.
         XCTAssertEqual(RoutingRules.policyHeader, "# 应用策略（由 AppRoute 生成）")
         XCTAssertEqual(RoutingRules.policyFooter, "# 应用策略结束")
         XCTAssertEqual(RoutingRules.compose(policies: [b, tool, loose, a], userRules: user), expected)

@@ -720,16 +720,14 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const YAML: &str = include_str!("../../../core/cmd/approuted/testdata/rr1.yaml");
+    const YAML: &str = include_str!("../../tests/fixtures/rr1.yaml");
 
     #[test]
     fn go_fixture_rules_profile_and_modes() {
         let mut cfg: Config = serde_yaml_ng::from_str(YAML).unwrap();
         cfg.normalize().unwrap();
-        let expected: Value = serde_json::from_str(include_str!(
-            "../../../core/cmd/approuted/testdata/rr1.json"
-        ))
-        .unwrap();
+        let expected: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/rr1.json")).unwrap();
         assert_eq!(cfg.profile().unwrap(), expected["profile"]);
         let (_, rules) = cfg.rules("rule").unwrap();
         assert_eq!(rules, expected["rules"]);

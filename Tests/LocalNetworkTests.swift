@@ -153,32 +153,13 @@ final class LocalNetworkTests: XCTestCase {
 
     // MARK: One definition with the core (acceptance 5)
 
-    private func goSource(_ path: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-    }
-
-    private func quotedList(_ go: String, after start: String) -> [String] {
-        let lines = go.components(separatedBy: "\n")
-        guard let begin = lines.firstIndex(where: { $0.hasPrefix(start) }),
-              let end = lines[begin...].firstIndex(of: "}") else { return [] }
-        return lines[(begin + 1)..<end].compactMap { line in
-            let parts = line.components(separatedBy: "\"")
-            return parts.count >= 3 ? parts[1] : nil
-        }
-    }
-
-    func testRangesEqualTheCores() throws {
-        let go = try goSource("V2/exit/localnet.go")
-        XCTAssertEqual(quotedList(go, after: "var LocalNetworkRanges"), LocalNetwork.ranges)
-        XCTAssertEqual(quotedList(go, after: "var LocalNetworkExcluded"), LocalNetwork.excluded)
-        XCTAssertTrue(go.contains("const LocalNetworkDNSPort = \(LocalNetwork.dnsPort)"))
-        // The rules text the app shows is the one the engine writes, in the same order.
-        let engine = try goSource("core/engine/config.go")
-        XCTAssertEqual(quotedList(engine, after: "var localNetworkRules"), BuiltinDirect.localNetworkRules)
+    func testLocalNetworkDisplayMatchesExtension() {
+        // rust-core/src/builtin.rs independently checks the displayed rules.
         XCTAssertEqual(BuiltinDirect.localNetworkRanges, LocalNetwork.ranges)
-        XCTAssertTrue(engine.contains("LocalNetworkHeader = \"\(BuiltinDirect.localNetworkHeader)\""))
-        XCTAssertTrue(engine.contains("LocalNetworkFooter = \"\(BuiltinDirect.localNetworkFooter)\""))
+        XCTAssertEqual(LocalNetwork.excluded, [BuiltinDirect.localNetworkExcluded])
+        for rule in BuiltinDirect.localNetworkRules {
+            XCTAssertTrue(rule.contains("(NOT,((DST-PORT,\(LocalNetwork.dnsPort))))"))
+        }
     }
 
     // MARK: Explanation (acceptance 6)

@@ -159,19 +159,19 @@ final class ProfileMigrationTests: XCTestCase {
     }
 }
 
-/// The Swift default and the Go core's fixtures are one definition: they must not drift apart.
+/// The Swift default and the Rust core's fixtures are one definition: they must not drift apart.
 final class DefaultProfileDriftTests: XCTestCase {
     private func fixture(_ name: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent("core/engine/testdata/\(name)"), encoding: .utf8)
+        return try String(contentsOf: root.appendingPathComponent("rust-core/tests/fixtures/\(name)"), encoding: .utf8)
     }
 
-    func testDefaultProfileEqualsTheGoFixture() throws {
+    func testDefaultProfileEqualsTheRustFixture() throws {
         let (profile, rules) = DefaultProfile.make()
         XCTAssertEqual(try fixture("default_rules.txt"), rules)
         let json = try fixture("default_profile.json")
         XCTAssertEqual(RoutingProfileCoding.decode(json), profile)
-        XCTAssertEqual(RoutingProfileCoding.encode(profile), json, "regenerate the Go testdata (see profile_test.go) when the default changes")
+        XCTAssertEqual(RoutingProfileCoding.encode(profile), json, "regenerate rust-core/tests/fixtures when the default changes")
     }
 }
 

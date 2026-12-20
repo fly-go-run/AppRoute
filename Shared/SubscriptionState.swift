@@ -129,7 +129,7 @@ struct SubscriptionState: Codable, Equatable, Sendable, Identifiable {
 enum SubscriptionFailure {
     static let kinds: Set<String> = ["download", "parse", "apply", "cache", "no-url", "duplicate-name"]
 
-    /// A subscription's id: the profile validates it the same way (`core/engine/subscriptions.go`).
+    /// A subscription's id: the profile validates it the same way.
     static func isValidID(_ id: String) -> Bool {
         (1...32).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
     }

@@ -4,7 +4,7 @@
 
 ## 身份与回退
 
-- 2026-12-18 移除了 Go tsnet 桥 `V2/tsbridge`（含 Mac 的 Go lineprobe 封装），不再有 `APPROUTE_TAILNET` 开关。旧版 Go 内核（`APPROUTE_MACOS_CORE=APPROUTE_GO_CORE`）仍自带 tsnet，直到 Go 内核整体退役。
+- AppRoute 只使用 Rust 内核。Go 测试对端与客户端独立构建。
 - Rust 版首次加入真实网络需要重新登录，会使用独立的节点身份。状态位于核心工作目录的 `tailscale-rust/identity.json`，目录权限为 0700，文件为 0600。密钥以本地文件保存。损坏时拒绝重建，不能把该文件加入诊断包。
 - Rust 版不读写 Go 的 `tailscale/tailscaled.state`。回退只能换回已保留的旧版客户端，两套身份互相独立。回退本身不会从控制台删除 Rust 设备。
 
@@ -33,7 +33,9 @@ Apple 平台将代理和 Tailscale 合成一个静态库，避免链接两份 Ru
 
 ## SDK 适配
 
-用 `rust-tailnet/cargo.sh` 执行本模块的 Cargo 命令。首次构建需下载锁定依赖。`prepare.py` 核对 Cargo.lock 中的 SHA-256，将需要本地适配的固定版本 crate 解压至被忽略的 `target/sdk`，生成临时清单及锁文件。原始 Cargo 缓存不变。直接运行未经过包装的 Cargo 命令会缺少扩展接口。`sdk/` 下的辅助代码和锁文件一起参与版本摘要。修改后各目标独立失效。升级时需要复查以下差异。
+用 `rust-tailnet/cargo.sh` 执行本模块的 Cargo 命令。首次构建需下载锁定依赖。`prepare.py` 核对 Cargo.lock 和脚本中固定的 SHA-256，将需要本地适配的固定版本 crate 解压至被忽略的 `target/sdk`，生成临时清单及锁文件。原始 Cargo 缓存不变。直接运行未经过包装的 Cargo 命令会缺少扩展接口。`sdk/` 下的辅助代码和锁文件一起参与版本摘要。修改后各目标独立失效。升级时需要复查以下差异。
+
+- `ts_transport` 的端点相等判断通过 `DynOrd::dyn_cmp` 实现，类型不同即不相等，同类型按排序比较。构建在解析依赖前应用此补丁。
 
 - 从控制面维护的设备数据库生成快照，供设备列表及当前网络后缀下的 A、AAAA 查询使用。未知设备返回 NXDOMAIN，其他后缀交回原解析流程。同一后缀下的附加 A 和 AAAA 记录只允许指向已知设备，不能覆盖设备名称。读取控制面的网络显示名和设备系统字段。
 - 优先处理待确认的登录链接，删除注册请求、响应和登录链接的日志。在线登出时通过已有机器身份请求过期，控制面请求失败则保留密钥供重试。
@@ -54,7 +56,7 @@ scripts/test-tailnet-lab.sh 10
 APPROUTE_TCP_SWEEP=1 scripts/test-tailnet-lab.sh 8
 ```
 
-端到端测试在 `V2/tailnetlab`（仅测试代码，不进任何产物）：独立临时目录、回环的 Tailscale 测试控制面、临时证书的 DERP、STUN 和 Go tsnet 回显对端（`V2/outbound/tailscale/lab`）。Go 只用作测试基础设施和参考对端。测试用的 `lab` 功能允许本机控制面和临时证书，禁止将这种产物打包发布。不要在压测期间并行编译、开其他压测或启用 `APPROUTE_SAMPLE_IDLE`。
+端到端测试在 `rust-tailnet/tests/peer/tailnetlab`（仅测试代码，不进任何产物）：独立临时目录、回环的 Tailscale 测试控制面、临时证书的 DERP、STUN 和 Go tsnet 回显对端（`rust-tailnet/tests/peer/lab`）。Go 只用作测试基础设施和参考对端。测试用的 `lab` 功能允许本机控制面和临时证书，禁止将这种产物打包发布。不要在压测期间并行编译、开其他压测或启用 `APPROUTE_SAMPLE_IDLE`。
 
 ### 本地扩展的能力范围
 

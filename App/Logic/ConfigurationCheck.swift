@@ -5,7 +5,7 @@ import Foundation
 /// the core). It must never refuse what the core would take: a target that could be a subscription's node, or anything it
 /// cannot know, passes, and the running core (the apply that follows) or the next start decides.
 enum ConfigurationCheck {
-    /// Every rule type the core accepts (Clash-compatible names; `V2/rule` compiles them).
+    /// Every rule type the core accepts (Clash-compatible names; `rust-core/src/rules.rs` compiles them).
     static let ruleTypes: Set<String> = [
         "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-REGEX", "DOMAIN-WILDCARD", "GEOSITE", "GEOIP", "SRC-GEOIP", "IP-ASN",
         "SRC-IP-ASN", "IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR", "IP-SUFFIX", "SRC-IP-SUFFIX", "SRC-PORT", "DST-PORT", "IN-PORT", "DSCP",

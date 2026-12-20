@@ -56,8 +56,8 @@ fn unsupported_imports_and_certificate_bypass_are_rejected() {
 fn app_default_profile_uses_bundled_snapshots_without_fetching() {
     let mut cfg = json!({
         "version":1,
-        "appProfile":include_str!("../../core/engine/testdata/default_profile.json"),
-        "rules":include_str!("../../core/engine/testdata/default_rules.txt"),
+        "appProfile":include_str!("fixtures/default_profile.json"),
+        "rules":include_str!("fixtures/default_rules.txt"),
         "shareLinks":"ss://YWVzLTEyOC1nY206dGVzdA@127.0.0.1:1234#Example"
     });
     Core::validate(&cfg.to_string()).unwrap();

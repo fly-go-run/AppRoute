@@ -1,8 +1,8 @@
 import Foundation
 import os
 
-/// Names of subscription nodes. The core names them `<original name> · <subscription id>` (`core/engine/subscriptions.go`,
-/// `subNameSep`); app policies, rules and chains refer to that internal name, while the UI shows the original one. Which ids
+/// Names of subscription nodes. The core names them `<original name> · <subscription id>`.
+/// App policies, rules and chains refer to that internal name, while the UI shows the original one. Which ids
 /// exist is registered here, so a node of a local share link whose name happens to end in ` · x` is never cut.
 enum SubscriptionNodeNames {
     static let separator = " · "

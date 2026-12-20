@@ -13,7 +13,7 @@
 | macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG 0.1.2](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-0.1.2-arm64.dmg) 或 Homebrew |
 | iOS 18+ | 在 iPhone 上用域名和 IP 规则分流，支持按需连接 | [自行签名与安装](docs/ios-sideload.md) |
 | Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [APK 0.3.7](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [安装说明](Android/README.md) |
-| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) <br> Go [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-linux-amd64) |
+| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) |
 
 [v0.1.2 发布说明与 SHA-256 校验文件](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) · [路由器部署指南](deploy/linux/README.md)
 
@@ -73,7 +73,7 @@ brew install --cask fly-go-run/tap/approute
 
 ## 从源码构建
 
-需要 Xcode（macOS 15+ SDK）、[XcodeGen](https://github.com/yonaskolb/XcodeGen) 和用 rustup 安装的 Rust（`brew install xcodegen rustup`）。内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链，见 [rust-tailnet/README.md](rust-tailnet/README.md)。Go（`brew install go`）只在构建 Go 版内核或运行 Tailscale 端到端测试时需要。
+需要 Xcode（macOS 15+ SDK）、[XcodeGen](https://github.com/yonaskolb/XcodeGen) 和用 rustup 安装的 Rust（`brew install xcodegen rustup`）。内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链，见 [rust-tailnet/README.md](rust-tailnet/README.md)。Go（`brew install go`）只在运行 Tailscale 端到端测试时需要。
 
 ```sh
 # 无签名编译与示例数据预览（无需 Apple 开发者账号）
@@ -98,12 +98,11 @@ scripts/install.sh
 ```sh
 scripts/build-core.sh                 # 编译 macOS 扩展使用的 Rust 代理内核和 Tailscale 静态库
 scripts/test-rust-macos.sh            # 在本机临时组网中测试，不改变系统代理
-scripts/build.sh APPROUTE_MACOS_CORE=APPROUTE_GO_CORE  # 回退到 Go/V2
 scripts/release-dmg.sh                # Developer ID 签名、公证并打包 DMG
 APPROUTE_UNSIGNED=1 scripts/build-ios.sh  # 构建 iOS 客户端
 scripts/build-android.sh              # 构建 Android 客户端，见 Android/README.md
 scripts/build-rust-core.sh router arm64   # 交叉编译 Rust 版软路由守护进程
-scripts/build-router.sh               # 交叉编译 Go/V2 版 Linux / OpenWrt 软路由二进制
+scripts/build-router.sh               # 交叉编译 Rust 版 Linux / OpenWrt 软路由二进制
 ```
 
 测试与许可证检查步骤详见 [CONTRIBUTING.md](CONTRIBUTING.md)；Homebrew Cask 配方位于 [packaging/homebrew/approute.rb](packaging/homebrew/approute.rb)。
@@ -121,8 +120,6 @@ AppRoute/
 ├── Android/             # Android 客户端 (Kotlin + VpnService)
 ├── rust-core/           # 各端代理内核、C 接口、JNI、Rust 软路由守护进程和联调测试
 ├── rust-tailnet/        # 内置 Tailscale 的 Rust 后端（tailscale-rs）
-├── core/                # 旧版 Go 嵌入式 C ABI、引擎、TUN 栈与软路由守护进程 (cmd/approuted)
-├── V2/                  # 旧版无 GPL 的 Go 代理内核（分发、规则集、DNS、出站协议、策略组）
 ├── Config/              # XcodeGen 共享与本地签名配置模板
 ├── Tests/               # Swift 单元测试
 ├── deploy/linux/        # 通用 Linux / OpenWrt 部署脚本与示例配置
@@ -135,4 +132,4 @@ AppRoute/
 - 贡献约定与测试检查：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 第三方依赖与许可清单：[THIRD_PARTY.md](THIRD_PARTY.md)
 
-本项目原创代码采用 **[MIT License](LICENSE)** 开源。仓内少量基于 `XTLS/Xray-core` 改编并显式标注声明的协议适配文件保留上游 **MPL-2.0** 文件级许可，详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+AppRoute 采用 **[MIT 许可证](LICENSE)** 开源。第三方依赖及内置数据保留[各自的许可条款](THIRD_PARTY.md)。

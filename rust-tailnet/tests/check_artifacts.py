@@ -16,9 +16,9 @@ def check(label, data):
         if mark not in data:
             raise ValueError(f"{label} is missing the Rust identity store")
     for mark in (b"Go buildinf:", b"runtime.goexit", b"tailscale.com/tsnet",
-                 b"APPROUTE_LAB_", b"tskey-auth-kTEST"):
+                 b"APPROUTE_LAB_", b"tskey-auth-kTEST", b"dyn_eq..DynEq", b"dyn-eq-0.1."):
         if mark in data:
-            raise ValueError(f"{label} contains a Go or lab marker")
+            raise ValueError(f"{label} contains a retired dependency or test-only marker")
     print(label, len(data), "bytes")
 
 

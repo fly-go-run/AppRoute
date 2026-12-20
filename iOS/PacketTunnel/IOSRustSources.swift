@@ -1,4 +1,3 @@
-#if APPROUTE_RUST_CORE
 import Foundation
 
 extension RustInput {
@@ -72,4 +71,3 @@ extension RustSources.Legacy {
         return (try? JSONDecoder().decode(Previous.self, from: data)).map { $0.secretURLs ?? [:] }
     }
 }
-#endif

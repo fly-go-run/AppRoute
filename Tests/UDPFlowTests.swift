@@ -29,7 +29,7 @@ final class UDPWireTests: XCTestCase {
     }
 
     func testTheLayoutIsTheOneTheCoreReads() throws {
-        // type 1, the four address bytes, the port big endian, the payload: what core/engine/udp.go parses.
+        // type 1, the four address bytes, the port big endian, the payload: what the Rust core parses.
         XCTAssertEqual(UDPWire.encode(datagram(ip4(1, 2, 3, 4), 0x1234, "x")), Data([1, 1, 2, 3, 4, 0x12, 0x34, 0x78]))
         XCTAssertEqual(UDPWire.encode(datagram(.name("ab"), 80, "")), Data([3, 2, 0x61, 0x62, 0, 80]))
     }
