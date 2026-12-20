@@ -13,8 +13,8 @@ android {
         buildConfigField "boolean", "MODULE_DEVICE_TEST", project.hasProperty("moduleDeviceTest").toString()
         minSdk 29
         targetSdk 36
-        versionCode 15
-        versionName '0.3.6'
+        versionCode 16
+        versionName '0.3.7'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildFeatures {

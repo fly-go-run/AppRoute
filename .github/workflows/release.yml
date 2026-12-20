@@ -46,6 +46,15 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "AppRoute $TAG" --generate-notes
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            # A published release may already contain verified binaries and checksums.
+            assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for file in .build/router/approuted-linux-{amd64,arm64}{,.sha256}; do
+              if grep -Fxq "$(basename "$file")" <<< "$assets"; then
+                echo "Existing router assets on $TAG. Use a manual run to replace them."
+                exit 0
+              fi
+            done
           fi
           gh release upload "$TAG" \
             .build/router/approuted-linux-amd64 \

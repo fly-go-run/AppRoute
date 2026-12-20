@@ -15,7 +15,7 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     ENABLE_HARDENED_RUNTIME: YES
     MARKETING_VERSION: "0.1.2"
-    CURRENT_PROJECT_VERSION: "202612192140"
+    CURRENT_PROJECT_VERSION: "202612201657"
     # The embedded core is a darwin/arm64 c-archive only (scripts/build-core.sh); Release would otherwise also build x86_64 and fail to link.
     ARCHS: arm64
 targets:
