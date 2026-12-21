@@ -97,7 +97,8 @@ enum RoutePreviewDecision {
         if let identity {
             verdict = snapshot.decide(identity: identity, transport: transport, ownProcess: false, hostname: hostname,
                                       fakeIPDestination: fakeIP, tailnetDestination: tailnet, localNetwork: local,
-                                      linkScopedLocal: linkScoped, systemResolver: systemResolver)
+                                      linkScopedLocal: linkScoped, systemResolver: systemResolver,
+                                      allowNativeUDP: request.port != LocalNetwork.dnsPort && fakeIPRange == nil && !issuingFakeIPs)
         } else {
             // No app: no policy lookup, and "identity incomplete" does not apply (nobody asked). The destination checks are the same.
             verdict = FlowDecision.decide(policy: nil, strict: false, routing: snapshot.routing, transport: transport, ownProcess: false,

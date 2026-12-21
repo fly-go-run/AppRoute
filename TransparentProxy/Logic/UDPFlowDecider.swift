@@ -17,7 +17,7 @@ enum UDPFlowDecider {
     static func decide<Opened>(
         snapshot: @autoclosure () -> RoutingState.Snapshot, identity: CoreIdentity, hostname: String?,
         fakeIP: Bool, tailnet: Bool, linkScopedLocal: Bool = false, systemResolver: Bool = false,
-        failClosedOnOpenError: Bool = false,
+        allowNativeUDP: Bool = false, failClosedOnOpenError: Bool = false,
         open: (_ verdict: FlowDecision.Verdict, _ coreView: CoreIdentity, _ decidedUnder: RoutingState.Snapshot) throws -> Opened,
         openFailed: (Error) -> Void = { _ in }
     ) -> UDPFlowOutcome<Opened> {
@@ -25,7 +25,7 @@ enum UDPFlowDecider {
         let decidedUnder = snapshot()
         var verdict = decidedUnder.decide(identity: identity, transport: .udp, ownProcess: false, hostname: hostname,
                                           fakeIPDestination: fakeIP, tailnetDestination: tailnet,
-                                          linkScopedLocal: linkScopedLocal, systemResolver: systemResolver)
+                                          linkScopedLocal: linkScopedLocal, systemResolver: systemResolver, allowNativeUDP: allowNativeUDP)
         if verdict.action == .core {
             do {
                 return .core(try open(verdict, decidedUnder.index.forCore(identity), decidedUnder), decidedUnder: decidedUnder)

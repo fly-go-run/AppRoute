@@ -27,6 +27,9 @@ use tokio::{
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const IDLE: Duration = Duration::from_secs(90);
+// Swift UDPFlowPump uses the same interval. A reader runs independently
+// for each destination, so receiving from the app alone isn't sufficient.
+const MAC_IDLE: Duration = Duration::from_secs(300);
 const MAX_DESTINATIONS: usize = 32;
 const MAX_PACKET: usize = 65536;
 
@@ -629,6 +632,7 @@ pub(crate) enum Endpoint {
     #[cfg(unix)]
     Native {
         options: NativeOptions,
+        deadline: Option<std::sync::Mutex<tokio::time::Instant>>,
         socket: tokio::net::UnixDatagram,
         reason: std::sync::atomic::AtomicU8,
     },
@@ -650,6 +654,8 @@ pub(crate) fn native_pair(
         app,
         Endpoint::Native {
             options,
+            deadline: (crate::platform::Target::current() == crate::platform::Target::Macos)
+                .then(|| std::sync::Mutex::new(tokio::time::Instant::now() + MAC_IDLE)),
             socket: tokio::net::UnixDatagram::from_std(peer)?,
             reason: Default::default(),
         },
@@ -671,6 +677,44 @@ impl Endpoint {
     fn native(&self) -> bool {
         !matches!(self, Self::Socks { .. })
     }
+    fn activity(&self) {
+        #[cfg(unix)]
+        if let Self::Native {
+            deadline: Some(deadline),
+            ..
+        } = self
+        {
+            let mut due = deadline.lock().unwrap();
+            *due = tokio::time::Instant::now() + MAC_IDLE;
+        }
+    }
+
+    // Recheck at expiry instead of waking the receiver on every reply.
+    // Re-entering select! after reload/worker completion cannot extend the deadline.
+    async fn recv_until_idle(
+        &self,
+        buf: &mut [u8],
+        client: &mut Option<SocketAddr>,
+    ) -> io::Result<Option<usize>> {
+        #[cfg(unix)]
+        if let Self::Native {
+            deadline: Some(deadline),
+            ..
+        } = self
+        {
+            loop {
+                let due = *deadline.lock().unwrap();
+                if tokio::time::Instant::now() >= due {
+                    return Ok(None);
+                }
+                if let Ok(result) = tokio::time::timeout_at(due, self.recv(buf, client)).await {
+                    return result;
+                }
+            }
+        }
+        timeout(IDLE, self.recv(buf, client)).await?
+    }
+
     async fn send(&self, packet: &[u8]) -> io::Result<usize> {
         match self {
             Self::Route(path) => {
@@ -680,7 +724,11 @@ impl Endpoint {
             }
             Self::Socks { socket, .. } => socket.send(packet).await,
             #[cfg(unix)]
-            Self::Native { socket, .. } => socket.send(&packet[3..]).await,
+            Self::Native { socket, .. } => {
+                let n = socket.send(&packet[3..]).await?;
+                self.activity();
+                Ok(n)
+            }
         }
     }
     // Normalize both front ends to an unfragmented SOCKS datagram. Read
@@ -730,6 +778,11 @@ impl Endpoint {
                     }
                     if n + 3 == buf.len() {
                         continue;
+                    }
+                    if let Some(header) = addr_len(&buf[3..n + 3]) {
+                        if n - header <= 65535 {
+                            self.activity();
+                        }
                     }
                     return Ok(Some(n + 3));
                 }
@@ -864,7 +917,20 @@ pub(crate) async fn forward(
     let mut serial = 0u64;
     let mut readers = JoinSet::<(Vec<u8>, bool)>::new();
     let mut epoch = state.udp_epoch.load(std::sync::atomic::Ordering::Acquire);
-    let mut pool = Pool::default();
+    let new_pool = || {
+        #[cfg(unix)]
+        if matches!(
+            &*app,
+            Endpoint::Native {
+                deadline: Some(_),
+                ..
+            }
+        ) {
+            return Pool::measured(state.meters.clone());
+        }
+        Pool::default()
+    };
+    let mut pool = new_pool();
     let mut current = Arc::downgrade(&*state.policy.read().map_err(|_| invalid())?);
     let mut restored_direct = false;
     let mut queries = JoinSet::<Vec<u8>>::new();
@@ -885,7 +951,7 @@ pub(crate) async fn forward(
                 current = next;
                 if reset {
                     epoch = next_epoch;
-                    pool = Pool::default();
+                    pool = new_pool();
                 }
                 routes.retain(|_,entry| {
                     let keep = !reset && entry.path.as_ref().is_some_and(|p| p.unchanged(&policy,&id));
@@ -910,7 +976,7 @@ pub(crate) async fn forward(
                 }
                 continue
             }
-            result=timeout(IDLE,app.recv(&mut buf,&mut client))=>result??,
+            result=app.recv_until_idle(&mut buf,&mut client)=>result?,
         };
         let Some(size) = next else { break };
         let Some(n) = addr_len(&buf[3..size]) else {
@@ -1110,6 +1176,58 @@ pub(crate) async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn native_idle_is_bidirectional_and_not_extended_by_repoll() {
+        if crate::platform::Target::current() != crate::platform::Target::Macos {
+            return;
+        }
+        use tokio::time::{advance, Instant};
+        let (socket, app) = native_pair(NativeOptions::default()).unwrap();
+        let mut buf = [0; 128];
+        let mut client = None;
+        let packet = [0, 0, 0, 1, 192, 0, 2, 1, 1, 1, 42];
+        // One upload, then ten minutes without another upload. The recv
+        // remains pending across both of the original timeout boundaries.
+        socket.send(&packet[3..]).unwrap();
+        assert_eq!(
+            app.recv_until_idle(&mut buf, &mut client).await.unwrap(),
+            Some(packet.len())
+        );
+        {
+            let pending = app.recv_until_idle(&mut buf, &mut client);
+            tokio::pin!(pending);
+            for _ in 0..6 {
+                tokio::select! {
+                    _ = &mut pending => panic!("closed while receiving replies"),
+                    _ = tokio::time::sleep(Duration::from_secs(100)) => {}
+                }
+                app.send(&packet).await.unwrap();
+                let mut out = [0; 32];
+                assert_eq!(socket.recv(&mut out).unwrap(), packet.len() - 3);
+            }
+        }
+        // Upload only, then alternating packets.
+        for i in 0..8 {
+            advance(Duration::from_secs(150)).await;
+            socket.send(&packet[3..]).unwrap();
+            assert_eq!(
+                app.recv_until_idle(&mut buf, &mut client).await.unwrap(),
+                Some(packet.len())
+            );
+            if i >= 4 {
+                app.send(&packet).await.unwrap();
+            }
+        }
+        let last = Instant::now();
+        advance(Duration::from_secs(299)).await;
+        assert_eq!(
+            app.recv_until_idle(&mut buf, &mut client).await.unwrap(),
+            None
+        );
+        assert_eq!(last.elapsed(), Duration::from_secs(300));
+    }
 
     #[test]
     fn ss_reply_only_accepts_the_routed_peer() {

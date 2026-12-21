@@ -31,6 +31,14 @@ struct AppPolicy: Hashable, Identifiable, Sendable {
     /// Strict mode (fail closed when the proxy is unavailable); only meaningful for `.proxy`. The extension
     /// enforces it (`FlowDecision`) and `RoutingRules.compose` leaves such a policy without a direct fallback.
     var strict: Bool = false
+    /// Explicit whole-socket exception for a non-strict proxy policy. Older
+    /// extensions ignore the extra key and continue to proxy both transports.
+    var nativeUDP: Bool = false
+
+    var usesNativeUDP: Bool {
+        guard case .proxy = action else { return false }
+        return nativeUDP && !strict
+    }
 
     var id: String {
         switch match {
@@ -56,7 +64,7 @@ struct AppPolicy: Hashable, Identifiable, Sendable {
 /// (AP3) is written the same way: the `executable` match at the pattern plus a `pathPattern: true` sibling. An extension from
 /// before reads an exact path with a `*` in it, which no process has: the policy matches nothing there, nothing fails to decode.
 extension AppPolicy: Codable {
-    private enum CodingKeys: String, CodingKey { case match, displayName, action, strict, signedIdentity, pathPattern }
+    private enum CodingKeys: String, CodingKey { case match, displayName, action, strict, signedIdentity, pathPattern, nativeUDP }
     private struct StoredSignedIdentity: Codable { var identifier: String; var team: String }
 
     func encode(to encoder: Encoder) throws {
@@ -73,6 +81,7 @@ extension AppPolicy: Codable {
         try container.encode(displayName, forKey: .displayName)
         try container.encode(action, forKey: .action)
         try container.encode(strict, forKey: .strict)
+        if usesNativeUDP { try container.encode(true, forKey: .nativeUDP) }
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +98,8 @@ extension AppPolicy: Codable {
         action = try container.decode(Action.self, forKey: .action)
         strict = try container.decode(Bool.self, forKey: .strict)
         normalizeProtectedClient()
+        // A malformed optional override must not invalidate the policy array.
+        if case .proxy = action, !strict { nativeUDP = (try? container.decode(Bool.self, forKey: .nativeUDP)) ?? false }
     }
 
     /// 代理 is not a choice for a proxy client with a tunnel of its own (`ProtectedClient`), so one stored before that, or

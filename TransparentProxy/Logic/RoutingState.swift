@@ -184,12 +184,13 @@ final class RoutingState: @unchecked Sendable {
                     routing: FlowDecision.Routing? = nil, hostname: String? = nil,
                     fakeIPDestination: Bool = false, tailnetDestination: Bool = false,
                     localNetwork: Bool = false, linkScopedLocal: Bool = false,
-                    systemResolver: Bool = false, ruleDirect: Bool = false) -> FlowDecision.Verdict {
+                    systemResolver: Bool = false, ruleDirect: Bool = false,
+                    allowNativeUDP: Bool = false) -> FlowDecision.Verdict {
             let resolved: AppPolicyIndex.Lookup = ownProcess ? .none : index.resolve(identity)
             return decide(resolved: resolved, identity: identity, transport: transport, ownProcess: ownProcess,
                           routing: routing, hostname: hostname, fakeIPDestination: fakeIPDestination,
                           tailnetDestination: tailnetDestination, localNetwork: localNetwork,
-                          linkScopedLocal: linkScopedLocal, systemResolver: systemResolver, ruleDirect: ruleDirect)
+                          linkScopedLocal: linkScopedLocal, systemResolver: systemResolver, ruleDirect: ruleDirect, allowNativeUDP: allowNativeUDP)
         }
 
         /// Variant of `decide` taking a pre-resolved `AppPolicyIndex.Lookup` so callers that inspect the app's policy
@@ -198,7 +199,8 @@ final class RoutingState: @unchecked Sendable {
                     ownProcess: Bool, routing: FlowDecision.Routing? = nil, hostname: String? = nil,
                     fakeIPDestination: Bool = false, tailnetDestination: Bool = false,
                     localNetwork: Bool = false, linkScopedLocal: Bool = false,
-                    systemResolver: Bool = false, ruleDirect: Bool = false) -> FlowDecision.Verdict {
+                    systemResolver: Bool = false, ruleDirect: Bool = false,
+                    allowNativeUDP: Bool = false) -> FlowDecision.Verdict {
             var policy: AppPolicy?
             var unverified = false
             if !ownProcess {
@@ -207,6 +209,14 @@ final class RoutingState: @unchecked Sendable {
                 case .none: break
                 case .unidentified: unverified = true
                 }
+            }
+            // NE hands back the entire socket, including all future destinations.
+            // Only explicit app-wide consent qualifies. Never infer it from a rule,
+            // or allow it when a subsequent packet might require a special route.
+            if allowNativeUDP, transport == .udp, policy?.usesNativeUDP == true,
+               !tailscale, !tailscaleOnly, !fakeIPDestination, !tailnetDestination,
+               !systemResolver, identity?.isSystemResolver != true, identity?.isProtectedTunnel != true {
+                return .init(action: .direct, handling: .direct, reason: FlowReason.nativeUDP)
             }
             // Only a strict app is closed for a missing target; a non-strict one reaches the core, whose rule for it falls back to
             // 自动选择 and then DIRECT (R1).

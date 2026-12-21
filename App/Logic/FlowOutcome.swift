@@ -289,6 +289,7 @@ struct FlowOutcome: Equatable {
             case FlowReason.coreUnavailable: return FlowOutcome(text: "直连", group: .direct, detail: "内核不可用")
             case FlowReason.localName, FlowReason.localNetwork: return FlowOutcome(text: "直连", group: .direct, detail: "本地网络")
             case FlowReason.systemDNS: return FlowOutcome(text: "系统 DNS", group: .direct, detail: "由系统处理")
+            case FlowReason.nativeUDP: return FlowOutcome(text: "直连", group: .direct, detail: "仅代理 TCP，UDP 由系统处理")
             case FlowReason.ruleDirect: return FlowOutcome(text: "直连", group: .direct, detail: ruleDirectDetail)
             case FlowReason.captiveAssistant: return FlowOutcome(text: "直连", group: .direct, detail: "Wi-Fi 登录")
             case FlowReason.protectedClient: return FlowOutcome(text: "直连", group: .direct, detail: "受保护：\(protectedClientDetail)")

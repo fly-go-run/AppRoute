@@ -99,6 +99,41 @@ final class UDPPolicyChangeTests: XCTestCase {
         return PolicyChange.closeKind(for: udpApp, from: old, to: from.snapshot, transport: transport)
     }
 
+    func testNativeUDPNeedsWholeAppConsentAndSafeContext() throws {
+        let original = policy(.proxy(target: "HK"))
+        var split = original
+        split.nativeUDP = true
+        XCTAssertFalse(AppPolicyCoding.encode([original]).contains("nativeUDP"))
+        XCTAssertEqual(AppPolicyCoding.decode(AppPolicyCoding.encode([original, split])), [original, split])
+        let routing = state([split])
+        func verdict(_ transport: FlowDecision.Transport = .udp, allowed: Bool = true,
+                     fake: Bool = false, tail: Bool = false) -> FlowDecision.Verdict {
+            routing.snapshot.decide(identity: udpApp, transport: transport, ownProcess: false,
+                                    fakeIPDestination: fake, tailnetDestination: tail, allowNativeUDP: allowed)
+        }
+        XCTAssertEqual(verdict().reason, FlowReason.nativeUDP)
+        XCTAssertEqual(verdict(.tcp).action, .core)
+        XCTAssertEqual(verdict(allowed: false).action, .core) // DNS or remembered fake range
+        XCTAssertEqual(verdict(fake: true).action, .core)
+        XCTAssertEqual(routing.snapshot.dnsAccess(identity: udpApp), .allowed)
+        routing.setTailscale(true)
+        XCTAssertEqual(verdict().action, .core) // next datagram might be tailnet
+        XCTAssertEqual(verdict(tail: true).action, .core)
+        routing.setTailscale(false)
+        routing.setPolicies([original])
+        XCTAssertEqual(verdict().action, .core)
+        XCTAssertEqual(change(.udp, from: state([original])) { $0.setPolicies([split]) }, .aborted)
+        XCTAssertEqual(change(.udp, from: state([split])) { $0.setPolicies([original]) }, .aborted)
+        XCTAssertNil(change(.tcp, from: state([original])) { $0.setPolicies([split]) })
+        split.strict = true
+        routing.setPolicies([split])
+        XCTAssertTrue(verdict().strictExit)
+        split.action = .block
+        routing.setPolicies([split])
+        XCTAssertEqual(verdict().action, .close)
+        XCTAssertEqual(routing.snapshot.dnsAccess(identity: udpApp), .blocked)
+    }
+
     func testTurningStrictOnEndsALiveUDPFlowButNotATCPOne() {
         let proxy = AppPolicy.Action.proxy(target: "HK")
         XCTAssertEqual(change(.udp, from: state([policy(proxy)])) { $0.setPolicies([policy(proxy, strict: true)]) }, .aborted,
@@ -326,6 +361,23 @@ final class UDPFlowPumpTests: XCTestCase {
                        "the source the core reports, in order, empty payloads included")
     }
 
+    func testManyIndependentUDPAssociations() throws {
+        let done = expectation(description: "all finished")
+        done.expectedFulfillmentCount = 128
+        let pairs = (0..<128).map { _ in (pair(), FakeUDPFlow()) }
+        let packet = try XCTUnwrap(UDPWire.encode(datagram(ip4(192, 0, 2, 1), 4444, "tail")))
+        for (fds, flow) in pairs { _ = start(flow, fds.pump, finished: done) }
+        for (fds, _) in pairs {
+            coreSend(fds.core, packet)
+            coreSend(fds.core, UDPWire.closeMessage)
+        }
+        wait(for: [done], timeout: 5)
+        for (_, flow) in pairs {
+            XCTAssertEqual(flow.writtenCount, 1)
+            XCTAssertEqual(flow.closed, [nil])
+        }
+    }
+
     func testNormalCloseAfterReplyInSameBatch() throws {
         for _ in 0..<20 {
             let (fd, core) = pair()
@@ -369,7 +421,11 @@ final class UDPFlowPumpTests: XCTestCase {
             }
             wait(for: [done], timeout: 2)
             flow.failWrites(nil)
-            _ = pump.droppedCounters // barrier after the late completion
+            let stats = pump.droppedCounters // barrier after the late completion
+            XCTAssertEqual(stats.drainTimeouts, end == .timeout ? 1 : 0)
+            XCTAssertEqual(stats.writeFailures, end == .failure ? 1 : 0)
+            XCTAssertEqual(stats.replies, 2)
+            XCTAssertEqual(stats.peakToFlow, 1)
             let expected: FlowCloseKind? = switch end {
             case .success: nil
             case .revoke: .hostUnreachable

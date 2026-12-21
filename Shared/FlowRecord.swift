@@ -160,6 +160,7 @@ enum FlowReason {
     static let systemDNS = "system-dns"
     /// BP1, BP2: a 跟随默认 app's TCP flow that the core matched, in process, to DIRECT (the literal exit or select groups on it), by the
     /// hostname the app used or by its address alone, went back to the system, so it does not depend on the extension staying up.
+    static let nativeUDP = "native-udp"
     static let ruleDirect = "rule-direct"
     /// A flow of the system's Captive Network Assistant went direct.
     static let captiveAssistant = "captive-assistant"
