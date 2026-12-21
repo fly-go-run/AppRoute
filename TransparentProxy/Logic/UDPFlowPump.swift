@@ -131,6 +131,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
 
     private var toCore = CursorQueue<Data>()
     private var toFlow = CursorQueue<UDPDatagram>()
+    private var drainingReplies = false
     private var inputEnded = false
     private var flowReading = false
     private var flowWriting = false
@@ -192,13 +193,14 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     // MARK: flow -> core
 
     private func readFromFlow() {
-        guard !closed, !inputEnded, !flowReading, toCore.isEmpty else { return }
+        guard !closed, !drainingReplies, !inputEnded, !flowReading, toCore.isEmpty else { return }
         flowReading = true
         flow.readDatagrams { [self] datagrams, error in
             queue.async { [self] in
                 flowReading = false
                 guard !closed else { return }
                 if error != nil { close(.aborted); return }
+                guard !drainingReplies else { return }
                 guard let datagrams else {
                     // Keep the descriptor and policy registration until the core acknowledges the
                     // EOF. Its pending first datagram may still be selecting or dialing an exit.
@@ -206,7 +208,8 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                     toCore.append(UDPWire.closeMessage)
                     flushToCore()
                     queue.asyncAfter(deadline: .now() + 7) { [weak self] in
-                        self?.close(nil) // one second beyond the core's six-second drain budget
+                        guard let self, !drainingReplies else { return }
+                        close(nil) // one second beyond the core's six-second drain budget
                     }
                     return
                 }
@@ -261,7 +264,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         }
         let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
         source.setEventHandler { [self] in
-            guard !closed else { return }
+            guard !closed, !drainingReplies else { return }
             if !writeSuspended {
                 source.suspend()
                 writeSuspended = true
@@ -290,7 +293,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         defer { UDPReceiveBufferPool.shared.release(buffer) }
         // Bounded per event so one busy flow does not hold its queue; the source fires again while data is left.
         for _ in 0..<Self.batch {
-            guard !closed else { return }
+            guard !closed, !drainingReplies else { return }
             let count = Darwin.recv(fd, buffer, UDPReceiveBufferPool.bufferSize, 0)
             if count < 0 {
                 let err = errno
@@ -310,7 +313,11 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                 if inputEnded { continue }
                 if toFlow.count < maxQueued { toFlow.append(datagram) } else { counters.droppedToFlow += 1 }
             case let .close(reason):
-                close(reason.flowCloseKind, tellCore: false)
+                if reason == .normal, flowWriting || !toFlow.isEmpty {
+                    drainReplies()
+                } else {
+                    close(reason.flowCloseKind, tellCore: false)
+                }
                 return
             case nil:
                 counters.droppedToFlow += 1
@@ -319,15 +326,33 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         writeToFlow()
     }
 
+    // A normal close can follow a reply in the very same recv batch. The pump remains
+    // registered (and revocable) until NE acknowledges the last write or the deadline wins.
+    private func drainReplies() {
+        drainingReplies = true
+        cancelReadSource()
+        cancelWriteSource()
+        toCore.removeAll()
+        queue.asyncAfter(deadline: .now() + 1) { [self] in
+            guard !closed else { return }
+            close(.aborted, tellCore: false)
+        }
+        writeToFlow()
+    }
+
     private func writeToFlow() {
-        guard !closed, !inputEnded, !flowWriting, !toFlow.isEmpty else { return }
+        guard !closed, !flowWriting, !inputEnded || drainingReplies else { return }
+        guard !toFlow.isEmpty else {
+            if drainingReplies { close(nil, tellCore: false) }
+            return
+        }
         let batch = toFlow.popBatch(maxCount: Self.batch)
         flowWriting = true
         flow.writeDatagrams(batch) { [self] error in
             queue.async { [self] in
                 flowWriting = false
                 guard !closed else { return }
-                if inputEnded { return }
+                if inputEnded && !drainingReplies { return }
                 if error != nil {
                     close(.aborted)
                 } else {
@@ -342,7 +367,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private func scheduleIdleCheck() {
         let due = lastActivity.addingTimeInterval(idleTimeout)
         queue.asyncAfter(deadline: .now() + max(0.01, due.timeIntervalSince(now()))) { [weak self] in
-            guard let self, !closed else { return }
+            guard let self, !closed, !drainingReplies else { return }
             if now().timeIntervalSince(lastActivity) >= idleTimeout {
                 close(nil)
             } else {
@@ -355,7 +380,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private func close(_ kind: FlowCloseKind?, tellCore: Bool = true) {
         guard !closed else { return }
         closed = true
-        if tellCore {
+        if tellCore && !drainingReplies {
             UDPWire.abortMessage.withUnsafeBytes { _ = Darwin.send(fd, $0.baseAddress, $0.count, 0) }
         }
         flow.close(kind)

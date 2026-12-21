@@ -326,6 +326,60 @@ final class UDPFlowPumpTests: XCTestCase {
                        "the source the core reports, in order, empty payloads included")
     }
 
+    func testNormalCloseAfterReplyInSameBatch() throws {
+        for _ in 0..<20 {
+            let (fd, core) = pair()
+            let flow = FakeUDPFlow()
+            let reply = datagram(ip4(192, 0, 2, 1), 4444, "tail")
+            coreSend(core, try XCTUnwrap(UDPWire.encode(reply)))
+            coreSend(core, Data([0, 0]))
+            let done = expectation(description: "finished")
+            _ = start(flow, fd, finished: done)
+            wait(for: [done], timeout: 2)
+            XCTAssertEqual(flow.written, [[reply]])
+            XCTAssertEqual(flow.closed, [nil])
+        }
+    }
+
+    func testDrainWhileWriting() throws {
+        enum End { case success, failure, revoke, timeout, refused }
+        for end in [End.success, .failure, .revoke, .timeout, .refused] {
+            let (fd, core) = pair()
+            let flow = FakeUDPFlow()
+            flow.completeWrites = false
+            let done = expectation(description: "finished")
+            let pump = start(flow, fd, finished: done)
+            let packet = try XCTUnwrap(UDPWire.encode(datagram(ip4(192, 0, 2, 1), 4444, "tail")))
+            coreSend(core, packet)
+            eventually("first write") { flow.writtenCount == 1 }
+            coreSend(core, packet)
+            coreSend(core, Data([0, end == .refused ? 1 : 0]))
+            if end != .refused {
+                usleep(30_000)
+                XCTAssertTrue(flow.closed.isEmpty)
+            }
+            switch end {
+            case .success:
+                flow.failWrites(nil)
+                eventually("second write") { flow.writtenCount == 2 }
+                flow.failWrites(nil)
+            case .failure: flow.failWrites(NSError(domain: "test", code: 1))
+            case .revoke: pump.terminate(.hostUnreachable)
+            case .timeout, .refused: break
+            }
+            wait(for: [done], timeout: 2)
+            flow.failWrites(nil)
+            _ = pump.droppedCounters // barrier after the late completion
+            let expected: FlowCloseKind? = switch end {
+            case .success: nil
+            case .revoke: .hostUnreachable
+            case .refused: .refused
+            default: .aborted
+            }
+            XCTAssertEqual(flow.closed, [expected])
+        }
+    }
+
     func testTheCoresCloseMessageEndsTheFlowWithItsReason() {
         for (reason, expected) in [(UInt8(1), FlowCloseKind.refused), (2, .hostUnreachable), (3, .aborted)] {
             let (pumpFD, core) = pair()
