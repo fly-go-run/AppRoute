@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Security
+import os.log
 
 struct AppIdentity: Sendable {
     var pid: Int32
@@ -25,6 +26,8 @@ final class AppIdentityResolver: @unchecked Sendable {
     private static let negativeTTL: TimeInterval = 2.0
     private static let bundleCacheLimit = 2048
 
+    private let logger = Logger(subsystem: AppIdentifiers.macAppBundleID, category: "identity")
+    private var nextDiagnostic: TimeInterval = 0
     private var currentCache: [Data: AppIdentity] = [:]
     private var previousCache: [Data: AppIdentity] = [:]
     private var negativeCache: [Data: (identity: AppIdentity, expiresAt: TimeInterval)] = [:]
@@ -49,6 +52,7 @@ final class AppIdentityResolver: @unchecked Sendable {
 
         var code: SecCode?
         var codeIdentifier: String?
+        var retry = false
         let attributes = [kSecGuestAttributeAudit: auditToken] as CFDictionary
         if SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code {
             var staticCode: SecStaticCode?
@@ -81,11 +85,22 @@ final class AppIdentityResolver: @unchecked Sendable {
         // the system (Apple's own binaries carry no Team ID) and cached with the identity.
         if let code, let team = identity.teamIdentifier, let codeIdentifier,
            identity.appBundlePath == nil || codeIdentifier == ProtectedClient.shadowrocketTunnel.identifier,
-           let candidate = SignedIdentity(identifier: codeIdentifier, team: team), Self.satisfies(code, candidate) {
-            identity.signed = candidate
+           let candidate = SignedIdentity(identifier: codeIdentifier, team: team) {
+            let status = DynamicSignature.check(code, requirement: candidate.requirement)
+            if status == errSecSuccess {
+                identity.signed = candidate
+            } else {
+                retry = true
+                let report = lock.withLock {
+                    guard now >= nextDiagnostic else { return false }
+                    nextDiagnostic = now + 60
+                    return true
+                }
+                if report { logger.error("Dynamic signature rejected, OSStatus \(status, privacy: .public)") }
+            }
         }
 
-        storeIdentity(identity, for: auditToken)
+        storeIdentity(identity, for: auditToken, retry: retry || codeIdentifier == nil)
         return identity
     }
 
@@ -104,10 +119,10 @@ final class AppIdentityResolver: @unchecked Sendable {
         return nil
     }
 
-    private func storeIdentity(_ identity: AppIdentity, for auditToken: Data) {
+    private func storeIdentity(_ identity: AppIdentity, for auditToken: Data, retry: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        if identity.executablePath != nil {
+        if !retry, identity.executablePath != nil {
             negativeCache.removeValue(forKey: auditToken)
             previousCache.removeValue(forKey: auditToken)
             promoteToCurrentLocked(identity, for: auditToken)
@@ -130,15 +145,6 @@ final class AppIdentityResolver: @unchecked Sendable {
             currentCache.removeAll(keepingCapacity: true)
         }
         currentCache[auditToken] = identity
-    }
-
-    /// The running code against the identity's requirement. The kernel already holds a running process to its signed pages, so
-    /// the executable's pages and resources are not hashed again here.
-    private static func satisfies(_ code: SecCode, _ identity: SignedIdentity) -> Bool {
-        var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(identity.requirement as CFString, [], &requirement) == errSecSuccess,
-              let requirement else { return false }
-        return SecCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSDoNotValidateExecutable | kSecCSDoNotValidateResources), requirement) == errSecSuccess
     }
 
     private static func pidPath(_ pid: Int32) -> String? {
