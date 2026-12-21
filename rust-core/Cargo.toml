@@ -99,6 +99,7 @@ security-framework = { version = "3.7", optional = true }
 rquickjs = { version = "0.15", default-features = false, features = ["bindgen"], optional = true }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 # TLS and REALITY tests generate certificates locally, with or without modules.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 

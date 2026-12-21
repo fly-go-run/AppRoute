@@ -119,6 +119,16 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         var droppedToCore = 0
         /// Replies not delivered: the queue towards the app was full, or the message was oversize or malformed.
         var droppedToFlow = 0
+        var uploads = 0
+        var replies = 0
+        var peakToCore = 0
+        var peakToFlow = 0
+        var writeFailures = 0
+        var drainTimeouts = 0
+        var lifetime: TimeInterval = 0
+        var lastActivityUptime: TimeInterval = 0
+        var end = ""
+
     }
 
     private let flow: UDPFlowTransport
@@ -126,7 +136,9 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private let queue: DispatchQueue
     private let idleTimeout: TimeInterval
     private let maxQueued: Int
-    private let now: @Sendable () -> Date
+    private let now: @Sendable () -> TimeInterval
+    private let started: TimeInterval
+    private let report: (@Sendable (Counters) -> Void)?
     private var onFinish: (@Sendable () -> Void)?
 
     private var toCore = CursorQueue<Data>()
@@ -139,14 +151,15 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private var writeSource: DispatchSourceWrite?
     private var writeSuspended = false
     private var activeSources = 0
-    private var lastActivity: Date
+    private var lastActivity: TimeInterval
     private var closed = false
     private var fdClosed = false
     private var counters = Counters()
 
     /// - Parameter onFinish: called once after everything is closed.
     init(flow: UDPFlowTransport, fd: Int32, idleTimeout: TimeInterval = defaultIdleTimeout,
-         maxQueued: Int = defaultMaxQueued, now: @escaping @Sendable () -> Date = { Date() },
+         maxQueued: Int = defaultMaxQueued, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         report: (@Sendable (Counters) -> Void)? = nil,
          onFinish: (@Sendable () -> Void)? = nil) {
         self.flow = flow
         self.fd = fd
@@ -154,7 +167,9 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         self.maxQueued = maxQueued
         self.now = now
         self.onFinish = onFinish
-        lastActivity = now()
+        self.report = report
+        started = now()
+        lastActivity = started
         queue = DispatchQueue(label: "\(AppIdentifiers.macAppBundleID).udp-pump.flow", target: Self.workers)
     }
 
@@ -187,7 +202,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
 
     /// Ends the flow from outside (its app's policy changed): the app sees the error for `kind`.
     func terminate(_ kind: FlowCloseKind) {
-        queue.async { [self] in close(kind) }
+        queue.async { [self] in close(kind, cause: "terminated") }
     }
 
     // MARK: flow -> core
@@ -195,7 +210,8 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private func readFromFlow() {
         guard !closed, !drainingReplies, !inputEnded, !flowReading, toCore.isEmpty else { return }
         flowReading = true
-        flow.readDatagrams { [self] datagrams, error in
+        flow.readDatagrams { [weak self] datagrams, error in
+            guard let self else { return }
             queue.async { [self] in
                 flowReading = false
                 guard !closed else { return }
@@ -217,14 +233,17 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                     readFromFlow()
                     return
                 }
-                lastActivity = now()
+                let timestamp = now()
                 for datagram in datagrams {
                     guard let message = UDPWire.encode(datagram) else {
                         counters.droppedToCore += 1
                         continue
                     }
+                    counters.uploads += 1
+                    lastActivity = timestamp
                     if toCore.count < maxQueued { toCore.append(message) } else { counters.droppedToCore += 1 }
                 }
+                counters.peakToCore = max(counters.peakToCore, toCore.count)
                 flushToCore()
             }
         }
@@ -306,12 +325,16 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                 counters.droppedToFlow += 1 // larger than any valid message: truncated or hostile
                 continue
             }
-            lastActivity = now()
             let message = UDPWire.decode(UnsafeRawBufferPointer(start: buffer, count: count))
             switch message {
             case let .datagram(datagram):
                 if inputEnded { continue }
-                if toFlow.count < maxQueued { toFlow.append(datagram) } else { counters.droppedToFlow += 1 }
+                lastActivity = now()
+                counters.replies += 1
+                if toFlow.count < maxQueued {
+                    toFlow.append(datagram)
+                    counters.peakToFlow = max(counters.peakToFlow, toFlow.count)
+                } else { counters.droppedToFlow += 1 }
             case let .close(reason):
                 if reason == .normal, flowWriting || !toFlow.isEmpty {
                     drainReplies()
@@ -335,7 +358,8 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         toCore.removeAll()
         queue.asyncAfter(deadline: .now() + 1) { [self] in
             guard !closed else { return }
-            close(.aborted, tellCore: false)
+            counters.drainTimeouts += 1
+            close(.aborted, tellCore: false, cause: "drain-timeout")
         }
         writeToFlow()
     }
@@ -348,13 +372,15 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         }
         let batch = toFlow.popBatch(maxCount: Self.batch)
         flowWriting = true
-        flow.writeDatagrams(batch) { [self] error in
+        flow.writeDatagrams(batch) { [weak self] error in
+            guard let self else { return }
             queue.async { [self] in
                 flowWriting = false
                 guard !closed else { return }
                 if inputEnded && !drainingReplies { return }
                 if error != nil {
-                    close(.aborted)
+                    counters.writeFailures += 1
+                    close(.aborted, cause: "write-error")
                 } else {
                     writeToFlow()
                 }
@@ -365,11 +391,11 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     // MARK: closing and idle
 
     private func scheduleIdleCheck() {
-        let due = lastActivity.addingTimeInterval(idleTimeout)
-        queue.asyncAfter(deadline: .now() + max(0.01, due.timeIntervalSince(now()))) { [weak self] in
+        let due = lastActivity + idleTimeout
+        queue.asyncAfter(deadline: .now() + max(0.01, due - now())) { [weak self] in
             guard let self, !closed, !drainingReplies else { return }
-            if now().timeIntervalSince(lastActivity) >= idleTimeout {
-                close(nil)
+            if now() - lastActivity >= idleTimeout {
+                close(nil, cause: "idle")
             } else {
                 scheduleIdleCheck()
             }
@@ -377,9 +403,13 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     }
 
     /// - Parameter tellCore: send the core a close message first (it does not notice a closed descriptor until it writes).
-    private func close(_ kind: FlowCloseKind?, tellCore: Bool = true) {
+    private func close(_ kind: FlowCloseKind?, tellCore: Bool = true, cause: String? = nil) {
         guard !closed else { return }
         closed = true
+        counters.lifetime = now() - started
+        counters.lastActivityUptime = lastActivity
+        counters.end = cause ?? kind.map { String(describing: $0) } ?? (inputEnded ? "eof" : "normal")
+        report?(counters)
         if tellCore && !drainingReplies {
             UDPWire.abortMessage.withUnsafeBytes { _ = Darwin.send(fd, $0.baseAddress, $0.count, 0) }
         }

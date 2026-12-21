@@ -33,7 +33,8 @@ enum PolicyChange {
             // A UDP flow lives as long as its app keeps sending, and what it was opened with cannot change: the direct
             // flag of a 直连 app's flow to a fake IP would send every later destination, rebuilt association and
             // post-network-change datagram direct after the app became 代理. So any change of the policy ends it.
-            if old.policy(for: identity)?.action != new.policy(for: identity)?.action { return .aborted }
+            let from = old.policy(for: identity), to = new.policy(for: identity)
+            if from?.action != to?.action || from?.usesNativeUDP != to?.usesNativeUDP { return .aborted }
         }
         if case let .proxy(oldTarget)? = old.policy(for: identity)?.action,
            case let .proxy(newTarget)? = new.policy(for: identity)?.action, oldTarget != newTarget {

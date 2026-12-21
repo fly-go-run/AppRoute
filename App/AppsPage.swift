@@ -575,6 +575,25 @@ struct AppDetailColumn: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 46)
 
+                if !entry.isStrict && !entry.isProtectedClient {
+                    CalmDivider(inset: 12)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("仅代理 TCP").font(.system(size: 13))
+                            Text("新建 UDP 套接字的所有目标由系统直连，可能暴露本机 IP。DNS 流、增强模式地址段仍有效或启用 Tailscale 时保留原分流。关闭后请重建已有直连连接。")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle("仅代理 TCP", isOn: Binding(get: { entry.policy?.usesNativeUDP == true }, set: {
+                            controller.setPolicies(PolicyEdit.policies(controller.configuration.policies, nativeUDP: $0, for: entry))
+                        }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    }
+                    .padding(12)
+                }
+
                 if !entry.targetMissing {
                     CalmDivider(inset: 12)
                     HStack(alignment: .center, spacing: 12) {

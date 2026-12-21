@@ -542,7 +542,10 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         switch outcome {
         case let .core(opened, decidedUnder):
             let (fd, token, flowID) = opened
-            let pump = UDPFlowPump(flow: NEUDPFlowTransport(flow: flow), fd: fd, onFinish: { [coreFlows, liveFlows] in
+            let pump = UDPFlowPump(flow: NEUDPFlowTransport(flow: flow), fd: fd, report: { [logger] counters in
+                // Debug only, no addresses, packet contents or app identifiers.
+                logger.debug("UDP \(flowID, privacy: .public) \(String(describing: counters), privacy: .public)")
+            }, onFinish: { [coreFlows, liveFlows] in
                 coreFlows.portFinished(token: token)
                 liveFlows.remove(token: token)
             })
@@ -574,6 +577,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             // (link-local/multicast/broadcast, non-port-53, so AWDL/Continuity/Bonjour keep native macOS sockets).
             fakeIP: isFakeIP(remoteEndpoint), tailnet: Self.isTailnet(remoteEndpoint),
             linkScopedLocal: LocalNetwork.isLinkScoped(remoteEndpoint), systemResolver: systemResolver,
+            allowNativeUDP: !Self.isDNSPort(remoteEndpoint) && enhancedRange.withLock { $0 == nil },
             failClosedOnOpenError: Self.isDNSPort(remoteEndpoint),
             open: { verdict, coreView, decidedUnder in
                 try coreFlows.begin(onBuffered: { [writer] updates in

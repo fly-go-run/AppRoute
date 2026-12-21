@@ -57,7 +57,9 @@ struct AppEntry: Identifiable {
     /// nodes of the same name carry their source in both places.
     func listWord(_ targets: ProxyTargets = .empty) -> String? {
         guard canSetPolicy, policy != nil, !targetMissing else { return nil }
-        if let target = proxyTarget { return targets.closedLabel(for: target) }
+        if let target = proxyTarget {
+            return (policy?.usesNativeUDP == true ? "仅 TCP · " : "") + targets.closedLabel(for: target)
+        }
         return choice.label
     }
 
@@ -439,6 +441,16 @@ enum PolicyEdit {
               policies[index].strict != strict else { return policies }
         var result = policies
         result[index].strict = strict
+        if strict { result[index].nativeUDP = false }
+        return result
+    }
+
+    static func policies(_ policies: [AppPolicy], nativeUDP: Bool, for entry: AppEntry) -> [AppPolicy] {
+        guard let match = entry.match, !entry.isProtectedClient,
+              let index = policies.firstIndex(where: { $0.id == AppList.id(for: match) }),
+              case .proxy = policies[index].action, !policies[index].strict else { return policies }
+        var result = policies
+        result[index].nativeUDP = nativeUDP
         return result
     }
 
@@ -468,6 +480,7 @@ enum PolicyEdit {
         if let index = result.firstIndex(where: { $0.id == id }) {
             guard result[index].action != action else { return policies }
             result[index].action = action
+            if !result[index].usesNativeUDP { result[index].nativeUDP = false }
         } else {
             result.append(AppPolicy(match: match, displayName: name, action: action))
         }

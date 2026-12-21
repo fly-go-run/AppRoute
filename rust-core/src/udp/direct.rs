@@ -42,6 +42,7 @@ type Key = (Option<SocketAddr>, bool);
 pub(crate) struct Pool {
     sockets: Arc<Mutex<HashMap<Key, Weak<Shared>>>>,
     budget: Option<Arc<dyn SocketBudget>>,
+    meters: Option<Arc<crate::metrics::Metrics>>,
 }
 
 struct Shared {
@@ -77,6 +78,13 @@ impl Peer {
 }
 
 impl Pool {
+    pub(super) fn measured(meters: Arc<crate::metrics::Metrics>) -> Self {
+        Self {
+            meters: Some(meters),
+            ..Self::default()
+        }
+    }
+
     /// A pool whose sockets a gateway accounts for (`SocketBudget`).
     pub(crate) fn with_budget(budget: Arc<dyn SocketBudget>) -> Self {
         Self {
@@ -111,7 +119,13 @@ impl Pool {
                 .as_ref()
                 .map(|b| b.clone().register(socket.local_addr()?.port()))
                 .transpose()?;
-            let task = tokio::spawn(read(socket.clone(), peers.clone(), port)).abort_handle();
+            let task = tokio::spawn(read(
+                socket.clone(),
+                peers.clone(),
+                port,
+                self.meters.clone(),
+            ))
+            .abort_handle();
             let s = Arc::new(Shared {
                 socket,
                 peers,
@@ -158,6 +172,7 @@ async fn read(
     peers: Peers,
     // The lease outlives all users of the socket, including this reader.
     port: Option<Box<dyn PortLease>>,
+    meters: Option<Arc<crate::metrics::Metrics>>,
 ) {
     let mut burst = 0;
     while socket.readable().await.is_ok() {
@@ -181,12 +196,27 @@ async fn read(
                         },
                         None => None,
                     };
+                    use std::sync::atomic::Ordering::Relaxed;
+                    if let Some(m) = &meters {
+                        m.native_direct_received.fetch_add(1, Relaxed);
+                    }
                     match tx.try_reserve() {
-                        Ok(permit) => permit.send(Packet {
-                            data: buf.0[..n].to_vec(),
-                            budget,
-                        }),
+                        Ok(permit) => {
+                            if let Some(m) = &meters {
+                                m.native_direct_peak
+                                    .fetch_max((tx.max_capacity() - tx.capacity()) as u64, Relaxed);
+                            }
+                            permit.send(Packet {
+                                data: buf.0[..n].to_vec(),
+                                budget,
+                            })
+                        }
                         Err(err) => {
+                            if matches!(err, mpsc::error::TrySendError::Full(_)) {
+                                if let Some(m) = &meters {
+                                    m.native_direct_full.fetch_add(1, Relaxed);
+                                }
+                            }
                             if let Some(lease) = &port {
                                 lease.dropped(err);
                             }
@@ -209,6 +239,36 @@ async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stalled_native_queue_counts_drops_and_bounds_memory() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let meters = Arc::new(crate::metrics::Metrics::default());
+        let pool = Pool::measured(meters.clone());
+        let echo = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let peer = pool
+            .register(
+                crate::platform::SocketPrep::unbound(),
+                None,
+                echo.local_addr().unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        peer.send(b"ping").await.unwrap();
+        let (_, from) = echo.recv_from(&mut [0; 8]).await.unwrap();
+        for i in 1..=24 {
+            echo.send_to(b"reply", from).await.unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                while meters.native_direct_received.load(Relaxed) < i {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        assert_eq!(meters.native_direct_full.load(Relaxed), 8);
+        assert_eq!(meters.native_direct_peak.load(Relaxed), 16);
+    }
 
     #[tokio::test]
     async fn a_socket_whose_reader_stopped_is_not_reused() {
