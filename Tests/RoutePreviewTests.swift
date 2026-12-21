@@ -80,6 +80,22 @@ final class RoutePreviewTests: XCTestCase {
         return (result, spy)
     }
 
+    func testNativeUDPPreviewPreservesSpecialRoutes() throws {
+        var app = policy(.proxy(target: "AI"))
+        app.nativeUDP = true
+        let packet = request("192.0.2.1", port: 4444, network: "udp", identity: chrome)
+        let (result, spy) = try decide(packet, policies: [app])
+        XCTAssertEqual(result, RoutePreviewResult(handling: .direct, reason: FlowReason.nativeUDP))
+        XCTAssertTrue(spy.calls.isEmpty)
+        XCTAssertEqual(try decide(request(identity: chrome), policies: [app]).0.handling, .core)
+        XCTAssertEqual(try decide(request("192.0.2.1", port: 53, network: "udp", identity: chrome), policies: [app]).0.handling, .core)
+        XCTAssertEqual(try decide(packet, policies: [app], tailscale: true).0.handling, .core)
+        let range = try XCTUnwrap(FakeIPRange(cidr: "198.18.0.1/16"))
+        XCTAssertEqual(try decide(packet, policies: [app], fakeIP: range).0.handling, .core)
+        let fake = request("198.18.0.5", port: 4444, network: "udp", identity: chrome)
+        XCTAssertEqual(try decide(fake, policies: [app], fakeIP: range).0.handling, .core)
+    }
+
     func testAppWithoutAPolicyAsksTheCoreWithAnIdentityNoPolicyMatches() throws {
         // Even when a restrictive policy exists, 其他应用 is not "unidentified".
         let (result, spy) = try decide(request(), policies: [policy(.block)])

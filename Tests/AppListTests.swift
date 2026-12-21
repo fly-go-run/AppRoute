@@ -256,6 +256,25 @@ final class AppListTests: XCTestCase {
         XCTAssertTrue(policies.isEmpty)
     }
 
+    func testNativeUDPRequiresFreshConsentAfterStrictOrBlock() {
+        let normal = [policy("com.a", "Alpha", .proxy(target: "AI"))]
+        let split = PolicyEdit.policies(normal, nativeUDP: true, for: entry(normal))
+        XCTAssertTrue(split[0].usesNativeUDP)
+        XCTAssertTrue(entry(split).listWord()?.contains("仅 TCP") == true)
+        XCTAssertEqual(RoutingRules.rule(for: split[0]), RoutingRules.rule(for: normal[0]))
+        let strict = PolicyEdit.policies(split, strict: true, for: entry(split))
+        XCTAssertFalse(strict[0].nativeUDP)
+        XCTAssertEqual(PolicyEdit.policies(strict, nativeUDP: true, for: entry(split)), strict)
+        XCTAssertEqual(PolicyEdit.policies(strict, strict: false, for: entry(strict)), normal)
+        let blocked = PolicyEdit.policies(split, choosing: .block, for: entry(split), defaultTarget: "AI")
+        XCTAssertFalse(blocked[0].nativeUDP)
+        XCTAssertEqual(PolicyEdit.policies(blocked, nativeUDP: true, for: entry(split)), blocked)
+        XCTAssertEqual(PolicyEdit.policies(blocked, choosing: .proxy, for: entry(blocked), defaultTarget: "AI"), normal)
+        let stored = AppPolicyCoding.encode(split + [policy("com.b", "Beta", .block)])
+        let malformed = stored.replacingOccurrences(of: #""nativeUDP":true"#, with: #""nativeUDP":"invalid""#)
+        XCTAssertEqual(AppPolicyCoding.decode(malformed), normal + [policy("com.b", "Beta", .block)])
+    }
+
     func testEditingKeepsOtherPoliciesAndTheStrictFlag() {
         var other = policy("com.other", "Other", .block)
         other.strict = true
