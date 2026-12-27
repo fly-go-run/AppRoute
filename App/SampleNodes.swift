@@ -77,6 +77,7 @@ actor SampleController: ControllerAPI {
         if LaunchOptions.largeSource, !LaunchOptions.singleSource { addLargeSourceNodes(to: &sample) }
         if LaunchOptions.oneSubscription, !LaunchOptions.singleSource { keepOnlyFirstSubscription(in: &sample) }
         reshapeServiceGroups(of: &sample)
+        if LaunchOptions.showcase { keepWorkingNodes(in: &sample) }
         if LaunchOptions.legacyProfile { addLegacyRegionGroups(to: &sample) }
         if ProcessInfo.processInfo.arguments.contains("--unsupported-node") {
             sample.proxies["香港 Reality"]?.unsupported = ["network", "tfo"]
@@ -142,6 +143,22 @@ actor SampleController: ControllerAPI {
             }
             response.proxies[name] = entry
         }
+    }
+
+    /// `--showcase`: leaves out the nodes that show a problem and gives the slow ones an ordinary delay.
+    private static func keepWorkingNodes(in response: inout ProxiesResponse) {
+        for name in response.proxies.keys where name.hasSuffix("e5f6g7h8") || name.hasPrefix("备用 家宽") || name.hasPrefix("美国 家宽") {
+            response.proxies[name] = nil
+        }
+        for (name, entry) in response.proxies {
+            guard let members = entry.all else { continue }
+            let kept = members.filter { response.proxies[$0] != nil }
+            response.proxies[name]?.all = kept
+        }
+        for (name, delay) in ["新加坡 Reality": 118, "美国 Reality": 196, "美国 Hysteria2": 174] {
+            response.proxies[name]?.history = [ProxyEntry.Sample(time: "2026-10-07T10:00:00Z", delay: delay)]
+        }
+        response.proxies["Claude"]?.now = "美国 Hysteria2"
     }
 
     /// `--single-source`: the same nodes without a subscription behind them, named as the user would name their own, so one source
@@ -269,7 +286,7 @@ actor SampleController: ControllerAPI {
         let unknown = NodeLine(line: NodeLine.unknown, isp: nil, rtt: 238, stations: [home, server("us2.example.com", 238, "198.51.100.9")], measuredAt: launch)
         return [
             "香港 Reality": cn2("hk.example.com"), "香港 Hysteria2": cn2("hk2.example.com"), "日本 Reality": telecom163, "新加坡 Reality": relay,
-            "美国 Reality": taken, "美国 Hysteria2": unknown,
+            "美国 Reality": LaunchOptions.showcase ? unknown : taken, "美国 Hysteria2": unknown,
             // A chained node's path is its entry's (香港 Reality): the same server, so the same stations.
             "家宽 VLESS": cn2("hk.example.com"),
         ]

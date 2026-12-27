@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
-        // adb shell am start -n org.approute.android/.MainActivity --es demo on|off|auto|nosub|tailnet|tailnet-login|tailnet-lock
+        // adb shell am start -n org.approute.android/.MainActivity --es demo on|off|showcase|auto|nosub|tailnet|tailnet-login|tailnet-lock
         if (BuildConfig.DEBUG) intent.getStringExtra("demo")?.let { model.demo(it) }
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkPalette else lightPalette, typography = typography) {

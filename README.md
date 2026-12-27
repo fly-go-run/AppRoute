@@ -1,66 +1,81 @@
-# AppRoute
+<p align="center">
+  <img src="docs/images/icon.svg" width="88" alt="">
+</p>
 
-简体中文 | [English](README.en.md) · [官网](https://approute.recodex.top/) · [使用文档](https://approute.recodex.top/docs/) · [性能实测](https://approute.recodex.top/docs/benchmarks/) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
+<h1 align="center">AppRoute</h1>
 
-**按应用、域名或设备选择网络出口。** 让浏览器走代理、网银直连，也可以拦截指定应用。在 Mac 上选中一条连接，就能看到发起它的应用、命中的规则和最终节点。
-
-[平台分流对照](https://approute.recodex.top/docs/choose/) · [Rust 内核架构](https://approute.recodex.top/docs/architecture/) · [连接诊断](https://approute.recodex.top/docs/inspect/)
-
-## 选择平台
-
-| 平台 | 适合的用法 | 获取方式 |
-| --- | --- | --- |
-| macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg) 或 Homebrew |
-| iOS 18+ | 在 iPhone 上用域名和 IP 规则分流，支持按需连接 | [自行签名与安装](docs/ios-sideload.md) |
-| Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk) · [安装说明](Android/README.md) |
-| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64) |
-
-[v0.1.3 发布说明与 SHA-256 校验文件](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.3) · [路由器部署指南](deploy/linux/README.md)
-
-**Android 升级提醒**　旧调试包与正式包签名不同。请先导出加密配置并保存到应用外，再卸载调试包、安装正式 APK 并导入配置。
+<p align="center">每个应用，各走各的线路。开源的代理客户端，支持 Mac、Android、iPhone 和 OpenWrt。</p>
 
 <p align="center">
-  <img src="docs/images/overview-light.png" alt="AppRoute 概览页" width="100%" />
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg"><b>下载 Mac 版</b></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk"><b>下载 Android 版</b></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://approute.recodex.top/">官网</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://approute.recodex.top/docs/">文档</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="README.en.md">English</a>
 </p>
 
-<details>
-<summary>更多界面截图（按应用分流 / 实时连接与决策链 / 节点管理）</summary>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" alt="AppRoute 概览，按出口节点列出各应用的流量" width="100%">
+</picture>
 
-<br />
+## 功能
 
-**按应用分流与严格模式**
-<img src="docs/images/apps-light.png" alt="AppRoute 按应用分流与严格模式" width="100%" />
+### 按应用分流
 
-**实时连接与可解释决策链**
-<img src="docs/images/connections-light.png" alt="AppRoute 实时连接与可解释决策链" width="100%" />
+浏览器走香港，终端里的 git 走日本，微信直连。每个应用可以走代理、直连或拦截，命令行工具也能单独设置。
 
-**节点磁贴与订阅管理**
-<img src="docs/images/nodes-light.png" alt="AppRoute 节点磁贴与订阅管理" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/apps-dark.png">
+  <img src="docs/images/apps-light.png" alt="应用列表和 Google Chrome 的联网方式" width="100%">
+</picture>
 
-</details>
+### 每条连接的去向
 
-### Android · 概览、节点与应用策略
+选中一条连接，依次看到发起它的应用、命中的规则、策略组和节点。还没发生的访问，输入域名就能试算。
 
-<p>
-  <img src="docs/images/android-light.png" width="30%" alt="Android · 概览" />
-  <img src="docs/images/android-nodes-light.png" width="30%" alt="Android · 节点" />
-  <img src="docs/images/android-apps-light.png" width="30%" alt="Android · 应用" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/connections-dark.png">
+  <img src="docs/images/connections-light.png" alt="连接列表，右侧是一条连接经过的规则、策略组和节点" width="100%">
+</picture>
 
-## 在 Mac 上安装
+### 严格模式
+
+给应用指定的节点断开后，默认改走直连。打开严格模式，这个应用就会断网，直到节点恢复。局域网地址除外，见[安全说明](SECURITY.md)。
+
+### 其他
+
+- 导入 Clash 订阅和分享链接，事先列出不支持的协议和选项
+- 用加密的 `.approute` 文件在设备之间迁移节点和规则
+- 内置 [Tailscale](rust-tailnet/README.md)
+- [自定义模块](docs/route-modules.md)，支持分流规则、HTTP 改写、定时任务和面板
+
+## 安装
+
+| 平台 | 要求 | 获取方式 |
+| --- | --- | --- |
+| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg)，已通过 Apple 公证 |
+| Android | Android 10 或更高版本，ARM64 | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk)，[安装说明](Android/README.md) |
+| Linux、OpenWrt | ARM64 或 AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64)、[AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64)，[部署指南](deploy/linux/README.md) |
+| iPhone | iOS 18 或更高版本 | [自行构建和签名](docs/ios-sideload.md) |
+
+Mac 版也可以用 Homebrew 安装：
 
 ```sh
 brew install --cask fly-go-run/tap/approute
 ```
 
-也可以从 [Releases](https://github.com/fly-go-run/AppRoute/releases/latest) 下载 DMG，把 AppRoute 拖入「应用程序」。首次启动时点击「激活」，在「系统设置 → 通用 → 登录项与扩展 → 网络扩展」中允许 AppRoute。导入订阅或分享链接后，选择节点并连接。卸载前先在应用的「设置 → 高级」移除系统扩展，详见[清理说明](SECURITY.md)。
+第一次打开时点「激活…」，再到「系统设置 → 通用 → 登录项与扩展 → 网络扩展」里允许 AppRoute。AppRoute 不提供节点，需要添加自己的节点或订阅。完整步骤见[快速上手](https://approute.recodex.top/docs/start/)，其他疑问见[常见问题](https://approute.recodex.top/docs/faq/)。
 
-## 分流与连接诊断
-
-- **按应用和服务选择出口**　macOS 使用系统透明代理扩展识别应用。可以给浏览器设默认节点，再单独指定 AI 服务、流媒体或即时通信的出口。严格模式下，受保护的连接在代理不可用时会被阻断。局域网例外见[安全说明](SECURITY.md)。
-- **检查一次连接**　在 Mac 的连接列表中查看应用、规则、策略组和节点。还可以在发起请求前输入域名或 IP 试算，排查为什么走了某条线路。
-- **跨设备使用配置**　客户端可导入和导出 `.approute` 配置。普通 iOS 设备按目的地分流，无法沿用 Mac 的应用身份规则。内置 [Tailscale](rust-tailnet/README.md) 使用独立设备身份，从旧版 tsnet 迁移后需重新登录。
-- **自定义模块**　macOS、iOS 和 Android 支持分流规则、作用域内的 HTTP 改写、定时任务与面板。查看[使用说明](docs/route-modules.md)和[示例](docs/examples/)后再启用可信模块。
+<p>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/android-dark.png"><img src="docs/images/android-light.png" width="30%" alt="Android 概览"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/android-nodes-dark.png"><img src="docs/images/android-nodes-light.png" width="30%" alt="Android 节点"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/android-apps-dark.png"><img src="docs/images/android-apps-light.png" width="30%" alt="Android 应用"></picture>
+</p>
 
 ## 协议和配置
 

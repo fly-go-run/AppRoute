@@ -1,66 +1,83 @@
-# AppRoute
+<p align="center">
+  <img src="docs/images/icon.svg" width="88" alt="">
+</p>
 
-[简体中文](README.md) | English · [Website](https://approute.recodex.top/en/) · [Documentation](https://approute.recodex.top/en/docs/) · [Benchmarks](https://approute.recodex.top/en/docs/benchmarks/) · [Releases](https://github.com/fly-go-run/AppRoute/releases/latest)
+<h1 align="center">AppRoute</h1>
 
-**Route traffic by app, destination or device.** Send your browser through a proxy, keep banking direct and block another app. On Mac, select a connection to see which app opened it, which rule matched and where the traffic went.
-
-[Compare routing methods](https://approute.recodex.top/en/docs/choose/) · [Rust architecture](https://approute.recodex.top/en/docs/architecture/) · [Inspect a connection](https://approute.recodex.top/en/docs/inspect/)
-
-## Choose your platform
-
-| Platform | What you can do | Get AppRoute |
-| --- | --- | --- |
-| macOS 15+ · Apple Silicon | Route by app identity or executable path and inspect decisions | [Notarized DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg) or Homebrew |
-| iOS 18+ | Route by domain or IP and connect on demand | [Build, sign and install](docs/ios-sideload.md) |
-| Android 10+ · ARM64 | Route by app with VpnService, no root required | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk) · [Install guide](Android/README.md) |
-| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64) |
-
-[Release notes and SHA-256 files](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.3) · [Router setup](deploy/linux/README.md)
-
-**Android upgrades** — Export your encrypted configuration before uninstalling a debug build. Its signing key differs from the official APK. Install the new APK and import your backup.
+<p align="center">Give every app its own route. An open-source proxy client for Mac, Android, iPhone and OpenWrt.</p>
 
 <p align="center">
-  <img src="docs/images/overview-light.png" alt="AppRoute Overview" width="100%" />
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg"><b>Download for Mac</b></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk"><b>Download for Android</b></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://approute.recodex.top/en/">Website</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://approute.recodex.top/en/docs/">Docs</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="README.md">简体中文</a>
 </p>
 
-<details>
-<summary>More screenshots (Per-App Policies / Live Connections & Decision Chain / Nodes)</summary>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" alt="AppRoute overview with app traffic grouped by exit node" width="100%">
+</picture>
 
-<br />
+The interface is currently in Simplified Chinese.
 
-**Per-App Policies & Fail-Closed Strict Mode**
-<img src="docs/images/apps-light.png" alt="AppRoute Per-App Policies & Strict Mode" width="100%" />
+## Features
 
-**Live Connections & Explainable Decision Chain**
-<img src="docs/images/connections-light.png" alt="AppRoute Live Connections & Explainable Decision Chain" width="100%" />
+### Routing by app
 
-**Nodes & Subscriptions**
-<img src="docs/images/nodes-light.png" alt="AppRoute Nodes & Subscriptions" width="100%" />
+Send your browser through Hong Kong and git through Japan, and keep chat direct. Each app can use a proxy, connect directly or be blocked. Command-line tools can have their own setting too.
 
-</details>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/apps-dark.png">
+  <img src="docs/images/apps-light.png" alt="App list and the network policy for Google Chrome" width="100%">
+</picture>
 
-### Android · Overview, nodes and app policies
+### Where each connection went
 
-<p>
-  <img src="docs/images/android-light.png" width="30%" alt="Android · Overview" />
-  <img src="docs/images/android-nodes-light.png" width="30%" alt="Android · Nodes" />
-  <img src="docs/images/android-apps-light.png" width="30%" alt="Android · Apps" />
-</p>
+Select a connection to see the app that opened it, the rule it matched, the policy group and the node. Type a domain to preview a route before you visit it.
 
-## Install on Mac
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/connections-dark.png">
+  <img src="docs/images/connections-light.png" alt="Connection list with the rule, group and node for one connection" width="100%">
+</picture>
+
+### Strict mode
+
+When the node you picked for an app goes down, the app falls back to a direct connection by default. In strict mode it goes offline until the node is back. Local network addresses are an exception, see [Security](SECURITY.md).
+
+### Also included
+
+- Clash subscriptions and share links, with unsupported protocols and options listed before import
+- Encrypted `.approute` files to move nodes and rules between devices
+- Built-in [Tailscale](rust-tailnet/README.md)
+- [Custom modules](docs/route-modules.md) for routing rules, HTTP rewrites, schedules and panels
+
+## Install
+
+| Platform | Requirements | Get it |
+| --- | --- | --- |
+| Mac | macOS 15 or later, Apple silicon | [DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg), notarized by Apple |
+| Android | Android 10 or later, ARM64 | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk), [install guide](Android/README.md) |
+| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64), [setup guide](deploy/linux/README.md) |
+| iPhone | iOS 18 or later | [Build and sign it yourself](docs/ios-sideload.md) |
+
+You can also install the Mac app with Homebrew:
 
 ```sh
 brew install --cask fly-go-run/tap/approute
 ```
 
-You can also download the DMG from [Releases](https://github.com/fly-go-run/AppRoute/releases/latest) and drag AppRoute into Applications. Click **Activate** and allow AppRoute under System Settings → General → Login Items & Extensions → Network Extensions. Import a subscription or share link, select a node and connect. Before uninstalling, remove the system extension in Settings → Advanced. See [cleanup instructions](SECURITY.md).
+On first launch, click 激活… (Activate), then allow AppRoute in System Settings → General → Login Items & Extensions → Network Extensions. AppRoute does not come with nodes, so add your own node or subscription. See the [quick start](https://approute.recodex.top/en/docs/start/) for every step and the [FAQ](https://approute.recodex.top/en/docs/faq/) for other questions.
 
-## Routing and diagnostics
-
-- **App and service policies.** The macOS transparent proxy extension identifies the originating app. Set a default route for your browser and pick separate exits for AI services, streaming or messaging. Strict mode blocks protected connections when the proxy is unavailable. See [local network exceptions](SECURITY.md).
-- **Connection details.** On Mac, inspect the app, rule, policy group and exit node for a connection. Preview a domain or IP to check your rules before sending a request.
-- **Configuration across devices.** Import and export `.approute` files. Standard iOS devices route by destination and cannot apply Mac app identity rules. Built-in [Tailscale](rust-tailnet/README.md) uses its own device identity. Sign in again when migrating from tsnet.
-- **Custom modules.** macOS, iOS and Android support routing rules, scoped HTTP rewrites, schedules and panels. Review the [guide](docs/route-modules.md) and [examples](docs/examples/) before enabling trusted modules.
+<p>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/android-dark.png"><img src="docs/images/android-light.png" width="30%" alt="Android overview"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/android-nodes-dark.png"><img src="docs/images/android-nodes-light.png" width="30%" alt="Android nodes"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/android-apps-dark.png"><img src="docs/images/android-apps-light.png" width="30%" alt="Android apps"></picture>
+</p>
 
 ## Protocols and configuration
 

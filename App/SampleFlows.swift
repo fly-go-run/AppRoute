@@ -104,7 +104,9 @@ enum SampleFlows {
         var dnsFailed: Int64 = 0
     }
 
-    private static let scenarios: [Scenario] = [
+    private static let scenarios = LaunchOptions.showcase ? showcaseScenarios : reviewScenarios
+
+    private static let reviewScenarios: [Scenario] = [
         Scenario(age: 134, source: cursor, host: "api.anthropic.com", endpoint: "160.79.104.10:443", handling: .core,
                  route: cursorRoute, livePort: 40123),
         Scenario(age: 21, source: telegram, host: "web.telegram.org", endpoint: "149.154.167.99:443", handling: .core,
@@ -197,8 +199,72 @@ enum SampleFlows {
                  endpoint: "93.184.216.34:443", handling: .rejected, reason: FlowReason.unidentified),
     ]
 
+    // MARK: Showcase (`--showcase`)
+
+    private static let systemSafari = Source(
+        signing: "com.apple.Safari", exec: "/System/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari",
+        bundle: "/System/Cryptexes/App/System/Applications/Safari.app", bundleID: "com.apple.Safari")
+    private static let notion = Source(
+        signing: "notion.id", exec: "/Applications/Notion.app/Contents/MacOS/Notion", bundle: "/Applications/Notion.app", bundleID: "notion.id",
+        team: "SAMPLE0000")
+    private static let music = Source(
+        signing: "com.tencent.QQMusicMac", exec: "/Applications/QQMusic.app/Contents/MacOS/QQMusic", bundle: "/Applications/QQMusic.app",
+        bundleID: "com.tencent.QQMusicMac", team: "SAMPLE0000")
+    private static let git = Source(signing: "com.apple.git", exec: "/usr/bin/git")
+
+    /// The routes behind `SampleConfiguration.showcasePolicies`, and the built-in rules for the apps that follow the default.
+    private static let showcaseScenarios: [Scenario] = {
+        func policy(_ source: Source, _ chain: [String]) -> Route { Route(rule: "InUser", payload: source.bundleID ?? source.signing, chain: chain) }
+        let direct = Route(rule: "GeoSite", payload: "cn", chain: ["DIRECT"])
+        let video = Route(rule: "RuleSet", payload: "geosite-youtube", chain: ["流媒体", "日本 Hysteria2"])
+        let chromeNode = policy(chrome, ["香港 Reality · 可回退", "香港 Reality"])
+        let slackNode = policy(slack, ["香港 Reality"])
+        let telegramNode = policy(telegram, ["Telegram · 可回退", "Telegram", "新加坡 Reality"])
+        let gitNode = Route(rule: "ProcessPath", payload: git.exec, chain: ["日本 Reality · 可回退", "日本 Reality"])
+        let claudeNode = Route(rule: "InUser", payload: claudeNew.signing, chain: ["Claude", "美国 Hysteria2"])
+        func open(_ age: TimeInterval, _ source: Source, _ host: String, _ endpoint: String, _ route: Route, live port: UInt16? = nil,
+                  lasted: TimeInterval = 4) -> Scenario {
+            Scenario(age: age, source: source, host: host, endpoint: endpoint, handling: .core, route: route, livePort: port, lasted: lasted)
+        }
+        return [
+            open(2, chrome, "docs.github.com", "185.199.108.154:443", chromeNode, lasted: 1),
+            open(4, git, "github.com", "20.205.243.166:443", gitNode, live: 40126),
+            open(6, wechat, "szshort.weixin.qq.com", "183.3.224.139:443", direct, lasted: 2),
+            open(9, systemSafari, "www.youtube.com", "142.250.66.14:443", video, live: 40130),
+            open(11, claudeNew, "api.anthropic.com", "160.79.104.10:443", claudeNode, live: 40129),
+            open(14, notion, "www.notion.so", "104.18.39.102:443", matchRoute, live: 40125),
+            open(17, chrome, "www.google.com", "142.250.66.4:443", chromeNode, live: 40123),
+            open(19, music, "u.y.qq.com", "101.227.134.27:443", direct, live: 40127),
+            open(22, slack, "wss-primary.slack.com", "3.0.120.8:443", slackNode, live: 40128),
+            open(25, telegram, "web.telegram.org", "149.154.167.99:443", telegramNode, live: 40124),
+            open(28, systemSafari, "i.ytimg.com", "142.250.66.22:443", video, lasted: 3),
+            open(31, chrome, "developer.apple.com", "17.253.144.10:443", chromeNode, lasted: 6),
+            open(35, wechat, "mmbiz.qpic.cn", "183.3.226.92:443", direct, lasted: 5),
+            open(38, git, "objects.githubusercontent.com", "185.199.111.133:443", gitNode, lasted: 12),
+            open(41, systemSafari, "www.bilibili.com", "119.3.70.188:443", direct, lasted: 9),
+            open(46, slack, "files.slack.com", "54.230.10.12:443", slackNode, lasted: 8),
+            open(50, claudeNew, "statsig.anthropic.com", "160.79.104.12:443", claudeNode, lasted: 3),
+            open(55, notion, "api.notion.com", "104.18.42.99:443", matchRoute, lasted: 7),
+            open(61, chrome, "fonts.gstatic.com", "142.250.66.3:443", chromeNode, lasted: 2),
+            open(66, music, "dl.stream.qqmusic.qq.com", "113.105.155.10:443", direct, lasted: 44),
+            open(72, systemSafari, "www.apple.com", "17.253.144.11:443", direct, lasted: 4),
+            open(79, telegram, "cdn4.telegram-cdn.org", "149.154.167.51:443", telegramNode, lasted: 6),
+            open(85, chrome, "en.wikipedia.org", "103.102.166.224:443", chromeNode, lasted: 5),
+            open(93, git, "gitlab.com", "172.65.251.78:443", gitNode, lasted: 10),
+            open(101, wechat, "res.wx.qq.com", "183.3.226.21:443", direct, lasted: 3),
+            open(112, notion, "file.notion.so", "104.18.39.103:443", matchRoute, lasted: 14),
+            open(124, systemSafari, "news.ycombinator.com", "209.216.230.207:443", matchRoute, lasted: 4),
+            open(137, slack, "app.slack.com", "54.230.10.13:443", slackNode, lasted: 5),
+            open(144, slack, "a.slack-edge.com", "18.165.83.21:443", slackNode, lasted: 2),
+            open(151, chrome, "stackoverflow.com", "104.18.32.7:443", chromeNode, lasted: 6),
+            open(166, claudeNew, "api.anthropic.com", "160.79.104.10:443", claudeNode, lasted: 31),
+            open(172, slack, "slack.com", "3.0.120.9:443", slackNode, lasted: 3),
+            open(184, systemSafari, "www.zhihu.com", "103.41.167.234:443", direct, lasted: 7),
+        ]
+    }()
+
     static func batch(now: Date = launch) -> FlowLogBatch {
-        let sources: [(Source, [(String?, String, String, FlowHandling)])] = [
+        let sources: [(Source, [(String?, String, String, FlowHandling)])] = LaunchOptions.showcase ? [] : [
             (chrome,
              [("www.google.com", "142.250.66.4:443", "tcp", .core), ("github.com", "20.205.243.166:443", "tcp", .core)]),
             (slack,
@@ -297,12 +363,14 @@ enum SampleFlows {
 
     /// Bytes per second a running sample connection moves, unless `--overview bursty`.
     private static func steadyRate(port: UInt16) -> (up: Double, down: Double) {
-        (Double(1_200 + Int(port) % 5 * 900), Double(12_000 + Int(port) % 7 * 21_000))
+        let busy = LaunchOptions.showcase ? 6.0 : 1
+        return (Double(1_200 + Int(port) % 5 * 900) * busy, Double(12_000 + Int(port) % 7 * 21_000) * busy)
     }
 
     /// The six days before `date` for the sample's 最近 7 天, one of them without traffic.
     static func trafficDays(before date: Date) -> [TrafficToday] {
-        let proxied: [Int64] = [860_000_000, 2_100_000_000, 0, 1_450_000_000, 3_050_000_000, 640_000_000]
+        let proxied: [Int64] = LaunchOptions.showcase ? [1_620_000_000, 2_340_000_000, 1_180_000_000, 1_950_000_000, 3_050_000_000, 2_480_000_000]
+            : [860_000_000, 2_100_000_000, 0, 1_450_000_000, 3_050_000_000, 640_000_000]
         return proxied.enumerated().compactMap { index, bytes in
             guard bytes > 0, let day = Calendar.current.date(byAdding: .day, value: index - proxied.count, to: date) else { return nil }
             return TrafficToday(day: TrafficToday.dayName(of: day), proxy: bytes, direct: bytes * 2)
@@ -331,12 +399,12 @@ enum SampleFlows {
             let (up, down) = moved(port)
             guard up + down > 0 else { continue }
             // Telegram's chained node would be a fifth exit; the review minute has four (OV6: 香港, 日本, 美国, 直连).
-            let chain = scenario.source.exec == telegram.exec ? matchRoute.chain : route.chain
+            let chain = scenario.source.exec == telegram.exec && !LaunchOptions.showcase ? matchRoute.chain : route.chain
             rows.append(minuteRow(scenario.source, chain: chain, up: up, down: down))
         }
         // Apps that only the review minute has: a sixth and seventh app through 香港 (its 其他 row), and Chrome again through
         // 直连 (one app in two groups).
-        if !idle {
+        if !idle, !LaunchOptions.showcase {
             rows.append(minuteRow(wechat, chain: matchRoute.chain, up: 40_000, down: 300_000))
             rows.append(minuteRow(thunder, chain: matchRoute.chain, up: 10_000, down: 150_000))
             rows.append(minuteRow(chrome, chain: ["流媒体 · 可回退", "DIRECT"], up: 5_000, down: 90_000))

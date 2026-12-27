@@ -589,6 +589,8 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds only: sample nodes and traffic for screenshots, without the core or the VPN. */
     fun demo(kind: String) {
         val running = kind != "off"
+        // Everyday data where everything works, for the website and the README.
+        val showcase = kind == "showcase"
         demo = true
         demoTailnet = when (kind) {
             "tailnet" -> """{"state":"running","tailnet":"example.ts.net","suffix":"tail1234.ts.net","ips":["100.64.0.8","fd7a:115c:a1e0::8"],
@@ -612,14 +614,14 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         watcher?.cancel()
         // The first six are 手动添加; with "nosub" there is no subscription, otherwise the rest are the first subscription's.
         val subscribed = kind != "nosub"
-        val own = listOf("66cloud AnyTLS", "Google AnyTLS", "66cloud VLESS Reality",
-            "Google VLESS Reality", "66cloud Hysteria 2", "Google Hysteria 2")
+        val own = listOf("香港 AnyTLS", "日本 AnyTLS", "香港 Reality", "新加坡 Reality", "日本 Hysteria 2", "美国 Hysteria 2")
         val fromSub = listOf("香港 01", "香港 02", "日本 01", "日本 02", "美国 01", "新加坡 01")
         val names = own + if (subscribed) fromSub.map { "$it · a1" } else emptyList()
         val labels = if (subscribed) fromSub.associateBy { "$it · a1" } else emptyMap()
         sources = Sources(own.mapIndexed { i, n -> ManualNode(n, listOf("anytls", "vless", "hysteria2")[i / 2], true) },
             listOf(SELECT, AUTO, "Claude", "流媒体", "香港节点", "日本节点", "美国节点"), emptyList(),
-            if (subscribed) mapOf("a1" to SubscriptionSettings("android", 43200, "sub.example.com"), "a2" to SubscriptionSettings("backup", 86400, "backup.example.net"))
+            if (showcase) mapOf("a1" to SubscriptionSettings("我的订阅", 43200, "sub.example.com"))
+            else if (subscribed) mapOf("a1" to SubscriptionSettings("android", 43200, "sub.example.com"), "a2" to SubscriptionSettings("backup", 86400, "backup.example.net"))
             else emptyMap())
         val members = listOf(AUTO) + names + DIRECT
         val regions = listOf("香港节点", "日本节点", "美国节点")
@@ -629,9 +631,9 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 Choice("流媒体", "select", SELECT, listOf(SELECT) + regions + DIRECT)) +
                 regions.mapIndexed { i, r -> Choice(r, "url-test", names[i], names) },
             labels, if (!subscribed) emptyList() else listOf(
-                Subscription("a1", "android", 6, System.currentTimeMillis() - 10_800_000, null,
+                Subscription("a1", if (showcase) "我的订阅" else "android", 6, System.currentTimeMillis() - 10_800_000, null,
                     92_556_000_000, 214_748_364_800, System.currentTimeMillis() / 1000 + 75 * 86_400),
-                Subscription("a2", "backup", 0, System.currentTimeMillis() - 90_000_000, "download", 0, 0, 0)),
+                Subscription("a2", "backup", 0, System.currentTimeMillis() - 90_000_000, "download", 0, 0, 0)).take(if (showcase) 1 else 2),
             )
         counted = java.time.LocalDate.now() to Today(1_395_864_371, 3_650_722_201)
         val now = System.currentTimeMillis()
@@ -647,9 +649,9 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
             conn(120_000, 3_000, "very-long-subdomain-for-testing.analytics.example-cdn-provider.com", "198.18.0.40:443",
                 "Match", "", listOf(SELECT, names[0]), 4_000, 319_000),
             conn(150_000, 1_000, "ads.example.com", "198.18.0.41:443", "DomainSuffix", "example.com", listOf("REJECT"), 0, 0, "rejected"),
-            conn(200_000, 10_000, "", "203.0.113.9:8443", "Match", "", listOf(SELECT, names[0]), 0, 0, "timeout"))
+            conn(200_000, 10_000, "", "203.0.113.9:8443", "Match", "", listOf(SELECT, names[0]), 0, 0, "timeout")).take(if (showcase) 4 else 7)
         delays.clear()
-        delays.putAll(names.zip(listOf(449, 463, 683, 1793, -1, 0, 86, 132, 214, 640, 1180, 377)).toMap())
+        delays.putAll(names.zip(if (showcase) listOf(72, 104, 86, 118, 97, 174, 64, 71, 98, 102, 152, 163) else listOf(449, 463, 683, 1793, -1, 0, 86, 132, 214, 640, 1180, 377)).toMap())
         TunnelService.state.value = if (!running) VpnState() else VpnState(Phase.ON,
             since = android.os.SystemClock.elapsedRealtime() - 1_938_000,
             traffic = Traffic(12_800, 2_150_000, 1_395_864_371, 3_650_722_201, names[0], mode))

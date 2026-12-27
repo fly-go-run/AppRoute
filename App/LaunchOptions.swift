@@ -36,6 +36,10 @@ enum LaunchOptions {
     /// by region instead of by source (design review of UX13).
     static let singleSource = ProcessInfo.processInfo.arguments.contains("--single-source")
 
+    /// `--showcase` (with `--fixture sample`): everyday data where everything works, for the screenshots on the website and in the README.
+    /// The default sample shows every failure state for design review instead. Takes no value, so it goes last, before `--background`.
+    static let showcase = ProcessInfo.processInfo.arguments.contains("--showcase")
+
     /// `--large-source` (with `--fixture sample`): the first subscription lists 16 nodes in four regions, so its section on 节点 has region
     /// sub-headers (design review of UX15).
     static let largeSource = ProcessInfo.processInfo.arguments.contains("--large-source")

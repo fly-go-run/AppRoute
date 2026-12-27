@@ -4,7 +4,9 @@ import Foundation
 enum SampleConfiguration {
     /// One app per kind of choice: a group (Cursor, with strict mode on; Chrome, without), a direct app, a blocked app that has no flows this session,
     /// and an app whose target is gone.
-    static let policies: [AppPolicy] = [
+    static let policies = LaunchOptions.showcase ? showcasePolicies : reviewPolicies
+
+    private static let reviewPolicies: [AppPolicy] = [
         AppPolicy(match: .bundle(identifier: "com.todesktop.230313mzl4w4u92", path: "/Applications/Cursor.app"),
                   displayName: "Cursor", action: .proxy(target: "Claude"), strict: true),
         AppPolicy(match: .bundle(identifier: "com.tencent.xinWeChat", path: "/Applications/WeChat.app"),
@@ -29,14 +31,31 @@ enum SampleConfiguration {
         AppPolicy(match: .pathPattern(pattern: "/private/tmp/.devTools/*"), displayName: ".devTools", action: .direct),
     ]
 
+    /// `--showcase`: one app per everyday choice, all of them working. Safari and Notion follow the default.
+    private static let showcasePolicies: [AppPolicy] = [
+        AppPolicy(match: .bundle(identifier: "com.google.Chrome", path: "/Applications/Google Chrome.app"),
+                  displayName: "Google Chrome", action: .proxy(target: "香港 Reality")),
+        AppPolicy(match: .bundle(identifier: "com.tinyspeck.slackmacgap", path: "/Applications/Slack.app"),
+                  displayName: "Slack", action: .proxy(target: "香港 Reality"), strict: true),
+        AppPolicy(match: .bundle(identifier: "org.telegram.desktop", path: "/Applications/Telegram.app"),
+                  displayName: "Telegram", action: .proxy(target: "Telegram")),
+        AppPolicy(match: .executable(path: "/usr/bin/git"), displayName: "git", action: .proxy(target: "日本 Reality")),
+        AppPolicy(match: .signed(identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW", path: "/Users/alice/.local/share/claude/versions/2.1.3"),
+                  displayName: "claude", action: .proxy(target: "Claude"), strict: true),
+        AppPolicy(match: .bundle(identifier: "com.tencent.xinWeChat", path: "/Applications/WeChat.app"),
+                  displayName: "WeChat", action: .direct),
+        AppPolicy(match: .bundle(identifier: "com.tencent.QQMusicMac", path: "/Applications/QQMusic.app"),
+                  displayName: "QQ音乐", action: .direct),
+    ]
+
     /// What the extension would report for `policies`: the group Slack points at does not exist.
-    static let missingTargets = ["香港 专线"]
+    static let missingTargets = LaunchOptions.showcase ? [] : ["香港 专线"]
 
     /// Profile groups the sample core left without nodes (the 规则 page's quiet line): region groups, which only an older profile has.
     static var groupIssues: [String] { LaunchOptions.legacyProfile ? ["香港节点", "韩国节点"] : [] }
 
     /// One set whose last download failed (the last data is used) and one that did not parse, to show both icons and the footer.
-    static let ruleSetErrors = ["geosite-netflix": "download", "geosite-hbo": "parse"]
+    static let ruleSetErrors = LaunchOptions.showcase ? [:] : ["geosite-netflix": "download", "geosite-hbo": "parse"]
 
     /// The owner's own lines above the built-in default: a suffix rule with a note, an IP range, a process, and a line
     /// the page cannot show as a match (a raw row).
@@ -72,14 +91,14 @@ enum SampleConfiguration {
     }
 
     /// Chained landing nodes (链式代理): through a node, through 自动选择, and one whose entry no longer exists.
-    static let chains = [
+    static let chains = LaunchOptions.showcase ? [RoutingProfile.Chain(node: "家宽 VLESS", via: "香港 Reality")] : [
         RoutingProfile.Chain(node: "家宽 VLESS", via: "香港 Reality"),
         RoutingProfile.Chain(node: "美国 家宽", via: CoreDefaults.autoGroup),
         RoutingProfile.Chain(node: "备用 家宽", via: "旧入口"),
     ]
 
     /// One subscription that is fine (usage, expiry) and one whose last update failed.
-    static let subscriptions = [
+    static let subscriptions = LaunchOptions.showcase ? [RoutingProfile.Subscription(id: "a1b2c3d4", name: "我的订阅")] : [
         RoutingProfile.Subscription(id: "a1b2c3d4", name: "极光云"),
         RoutingProfile.Subscription(id: "e5f6g7h8", name: "备用订阅", interval: RoutingProfile.Subscription.manualInterval),
         RoutingProfile.Subscription(id: "i9j0k1l2", name: "试用订阅"),
@@ -127,7 +146,7 @@ enum SampleConfiguration {
             error: "download", reason: "the server answered 403",
             nodeList: [node("台北 01", "vmess"), node("首尔 01", "tuic"), node("香港 01", "vless")])
         let empty = SubscriptionState(id: "i9j0k1l2", nodes: 0, error: "parse", reason: "the subscription has no usable proxies")
-        return LaunchOptions.oneSubscription ? [good.id: good] : [good.id: good, failed.id: failed, empty.id: empty]
+        return LaunchOptions.oneSubscription || LaunchOptions.showcase ? [good.id: good] : [good.id: good, failed.id: failed, empty.id: empty]
     }
 
     // MARK: Clash import (`--show import-preview`, `--show imported`)
@@ -223,7 +242,7 @@ enum SampleConfiguration {
         "vless://00000000-0000-0000-0000-000000000000@home2.example.com:443?security=tls&sni=home2.example.com&type=ws#美国 家宽",
         "vless://00000000-0000-0000-0000-000000000000@home3.example.com:443?security=tls&sni=home3.example.com&type=ws#备用 家宽",
         "(从 Shadowrocket 复制的其他内容)",
-    ].joined(separator: "\n")
+    ].filter { link in !LaunchOptions.showcase || !["美国 家宽", "备用 家宽", "复制的其他内容)"].contains(where: link.hasSuffix) }.joined(separator: "\n")
 
     /// `--show add-nodes`: what the owner pastes into the add sheet: new nodes, one that is already there, an unsupported scheme,
     /// a name that is taken, and a line that is no link. Fake links only.
@@ -300,7 +319,7 @@ enum SampleConfiguration {
         case "starting": return TailscaleStatus(state: .starting)
         default:
             return TailscaleStatus(state: .running, tailnet: own.tailnet, suffix: own.tailnet, hostname: own.hostname, ips: own.ips, peers: [
-                .init(name: "g-vps", ips: ["100.123.117.95"], online: true, os: "linux"),
+                .init(name: "vps", ips: ["100.101.1.7"], online: true, os: "linux"),
                 .init(name: "iphone", ips: ["100.101.1.11"], online: true, os: "iOS"),
                 .init(name: "macbook-air", ips: ["100.101.1.9"], online: false, os: "macOS"),
                 .init(name: "nas", ips: ["100.101.1.5", "fd7a:115c:a1e0::5"], online: true, os: "linux"),
