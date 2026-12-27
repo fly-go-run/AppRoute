@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private val TileName = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, lineBreak = LineBreak.Heading)
-private val TileDelay = TextStyle(fontSize = 13.sp, lineHeight = 16.sp)
+private val TileName = TextStyle(fontFamily = SystemFont, fontSize = 15.sp, lineHeight = 20.sp, lineBreak = LineBreak.Heading)
+private val TileDelay = TextStyle(fontFamily = SystemFont, fontSize = 13.sp, lineHeight = 16.sp)
 private val TileShape = RoundedCornerShape(18.dp)
 
 /** One lazy item of the node cards: a card's head, or one row of two tiles. */

@@ -242,20 +242,6 @@ final class IntranetTests: XCTestCase {
         XCTAssertTrue(tracker.observe(signature: "a"), "and went")
     }
 
-    func testSplitZonesAreSentOnlyWhenTheyChangeAndReplayedBeforeAStart() {
-        let relay = SplitDNSZonesRelay()
-        var sent: [[String]] = []
-        XCTAssertFalse(relay.set([]) { sent.append($0) }, "nothing yet and nothing now")
-        XCTAssertTrue(relay.set(["vpn.test", "corp.test"]) { sent.append($0) })
-        XCTAssertFalse(relay.set(["corp.test", "vpn.test"]) { sent.append($0) }, "the same set in another order")
-        XCTAssertEqual(sent, [["corp.test", "vpn.test"]])
-        var replayed: [[String]] = []
-        relay.replay { replayed.append($0) }
-        XCTAssertEqual(replayed, [["corp.test", "vpn.test"]])
-        XCTAssertTrue(relay.set([]) { sent.append($0) })
-        XCTAssertEqual(relay.current, [])
-    }
-
     // MARK: 连接
 
     private func record(handling: FlowHandling, proto: String = "tcp", host: String? = "wiki.corp.example.com",

@@ -55,6 +55,9 @@ public final class TunnelSmoke {
                 String status = new String((byte[]) call("status", core), StandardCharsets.UTF_8);
                 check(status.contains("\"dnsQueries\":1"));
                 check(status.contains("\"selected\":\"REJECT\""));
+                byte[] sample = "{\"op\":\"trafficSample\",\"group\":\"出口\"}".getBytes(StandardCharsets.UTF_8);
+                String compact = new String((byte[]) call("control", core, sample), StandardCharsets.UTF_8);
+                check(compact.contains("\"selected\":\"REJECT\"") && !compact.contains("members"));
             } finally {
                 call("detach", session);
             }

@@ -88,7 +88,7 @@ struct ExitCardContent: Equatable {
     var delay: DelayState?
     /// The group's name under the hero; nil in 直连 mode.
     var groupLabel: String?
-    /// AppRoute is off: the node is the one 节点选择 will use next, shown grey with 已停止.
+    /// AppRoute is off: the card says what the next start will use, with 已停止 below.
     var isStopped: Bool
 
     /// nil when there is no 节点选择 (the card is absent).
@@ -100,10 +100,10 @@ struct ExitCardContent: Equatable {
     static func make(isRunning: Bool, isServing: Bool = true, mode: OutboundMode, live: [GroupSnapshot],
                      remembered: [GroupSnapshot]) -> ExitCardContent? {
         let name = CoreDefaults.selectGroup
-        if isRunning, mode == .direct {
-            // 直连 replaces the rules' MATCH: the group is not where the traffic leaves, so it is not named.
+        if mode == .direct {
+            // Also while off, where the mode can be chosen for the next start. 直连 replaces the rules' MATCH: the group is not where the traffic leaves, so it is not named.
             guard live.contains(where: { $0.name == name }) || remembered.contains(where: { $0.name == name }) else { return nil }
-            return ExitCardContent(name: "直连", flag: nil, delay: nil, groupLabel: nil, isStopped: false)
+            return ExitCardContent(name: "直连", flag: nil, delay: nil, groupLabel: nil, isStopped: !isRunning)
         }
         let liveGroup = isRunning && isServing ? live.first { $0.name == name } : nil
         guard let group = liveGroup ?? remembered.first(where: { $0.name == name }) else { return nil }

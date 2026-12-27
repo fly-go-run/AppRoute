@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// 概览: the switch and the mode in one card, then the exit node and, only while connected, two equal tiles (rate, today's
-/// proxy traffic). While off the exit tile shows what 节点选择 will use at the next start, from the groups the core listed last
-/// time (IUI2), dimmed and without latency; a page that never ran shows the status card alone. Diagnostics live in 设置 › 诊断.
+/// 概览: the switch and the mode in one card, then the exit node and, while connected, two equal tiles (rate, today's proxy
+/// traffic). While off the exit tile shows what 节点选择 will use at the next start, from the groups the core listed last time
+/// (IUI2), dimmed and without latency, and today's tile stays, full width, when something was counted today; a page that never
+/// ran shows the status card alone. Diagnostics live in 设置 › 诊断.
 struct OverviewTabView: View {
     @Bindable var manager: IOSProxyManager
     let showNodes: () -> Void
     let add: (IOSAddAction) -> Void
 
     private var switchIsOn: Bool {
-        manager.isRunning || manager.vpnStatus == .connecting || manager.vpnStatus == .reasserting
+        manager.startingVPN || manager.isRunning || manager.vpnStatus == .connecting || manager.vpnStatus == .reasserting
     }
 
     private var noNodes: Bool { !manager.hasNodes && !manager.tailscaleOnly }
@@ -28,9 +29,13 @@ struct OverviewTabView: View {
                             exitTile(group)
                         } else if let exit = manager.rememberedExit {
                             exitTile(label: IOSDisplay.outbound(exit.group), target: IOSDisplay.outbound(exit.target),
-                                     delay: .unknown, isLive: false)
+                                     delay: .unknown)
                         }
-                        if manager.isRunning { trafficTiles }
+                        if manager.isRunning {
+                            trafficTiles
+                        } else if let today = manager.todayShown {
+                            todayTile(today)
+                        }
                     }
                     if manager.isRunning, manager.tailscaleEnabled {
                         tailscaleRow
@@ -61,7 +66,7 @@ struct OverviewTabView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(manager.statusLabel)
                         .font(.title2.weight(.semibold))
-                    if let err = manager.lastError, !manager.isTransitioning {
+                    if let err = manager.transitionIssue ?? (manager.isTransitioning ? nil : manager.lastError) {
                         Text(err)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -73,21 +78,25 @@ struct OverviewTabView: View {
                     }
                 }
                 Spacer(minLength: 12)
-                Toggle("AppRoute", isOn: Binding(
-                    get: { switchIsOn },
-                    set: { wantOn in
-                        Task {
-                            if wantOn {
-                                await manager.startVPN()
-                            } else {
-                                await manager.stopVPN()
+                if manager.canRetryStop {
+                    Button("重试停止") { Task { await manager.stopVPN() } }
+                        .disabled(manager.isBusy)
+                } else {
+                    Toggle("AppRoute", isOn: Binding(
+                        get: { switchIsOn },
+                        set: { wantOn in
+                            Task {
+                                if wantOn {
+                                    await manager.startVPN()
+                                } else {
+                                    await manager.stopVPN()
+                                }
                             }
                         }
-                    }
-                ))
-                .labelsHidden()
-                .tint(.accentColor)
-                .disabled(manager.isBusy || manager.vpnStatus == .disconnecting)
+                    ))
+                    .labelsHidden()
+                    .disabled(manager.isBusy || manager.vpnStatus == .disconnecting)
+                }
             }
 
             if !manager.tailscaleOnly {
@@ -114,11 +123,11 @@ struct OverviewTabView: View {
         let viaGroup = group.current.flatMap { current in group.rows.first { $0.name == current && $0.isGroup } }
         let label = viaGroup.map(\.displayName) ?? IOSDisplay.outbound(group.name)
         return exitTile(label: label, target: IOSDisplay.outbound(group.currentNode ?? group.current ?? ""),
-                        delay: group.currentDelay, isLive: true)
+                        delay: group.currentDelay)
     }
 
-    /// `isLive` false: the remembered exit while off, its name in the secondary colour as the Mac greys its exit when stopped.
-    private func exitTile(label: String, target: String, delay: DelayState, isLive: Bool) -> some View {
+    /// Looks the same for the remembered exit while off: it can still be changed, so its name is not grey.
+    private func exitTile(label: String, target: String, delay: DelayState) -> some View {
         Button(action: showNodes) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -133,7 +142,7 @@ struct OverviewTabView: View {
                 }
                 Text(target)
                     .font(.title.weight(.semibold))
-                    .foregroundStyle(isLive ? Color(.label) : Color(.secondaryLabel))
+                    .foregroundStyle(Color(.label))
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .multilineTextAlignment(.leading)
@@ -162,10 +171,12 @@ struct OverviewTabView: View {
     @ViewBuilder private var trafficStats: some View {
         stat(label: "速率", value: IOSByteFormat.rate(manager.downloadRateBytesPerSec), prefix: "↓",
              footer: "↑ \(IOSByteFormat.rate(manager.uploadRateBytesPerSec))")
-        if let today = manager.todayTraffic {
-            stat(label: "今日代理", value: IOSByteFormat.traffic(today.proxy), prefix: nil,
-                 footer: today.direct > 0 ? "直连 \(IOSByteFormat.traffic(today.direct))" : nil)
-        }
+        if let today = manager.todayShown { todayTile(today) }
+    }
+
+    private func todayTile(_ today: TrafficToday) -> some View {
+        stat(label: "今日代理", value: IOSByteFormat.traffic(today.proxy), prefix: nil,
+             footer: today.direct > 0 ? "直连 \(IOSByteFormat.traffic(today.direct))" : nil)
     }
 
     /// One big value: the number large, its unit one size down; the same sizes in both tiles.
@@ -202,7 +213,7 @@ struct OverviewTabView: View {
                 Text("Tailscale")
                     .foregroundStyle(Color(.label))
                 Spacer(minLength: 8)
-                Text(manager.tailscaleStatus.map { IOSDisplay.tailscale($0.state) } ?? "")
+                Text(manager.tailscaleStatus?.line ?? "")
                     .foregroundStyle(.secondary)
                 Image(systemName: "chevron.right")
                     .font(.subheadline.weight(.semibold))

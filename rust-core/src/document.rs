@@ -19,19 +19,17 @@ const CARRY: [&str; 3] = ["appPolicies", "enhancedMode", "menuBarGroups"];
 const LIMIT: usize = 32 << 20;
 const ROUNDS: u32 = 600_000;
 
-const LEGACY_RULES: &str = crate::builtin::ANDROID_DEFAULT_RULES;
+#[cfg(test)]
+const LEGACY_RULES: &str = crate::builtin::ANDROID_OLD_RULES;
 // The local-network block is the core's (`builtin.rs`), ahead of these rules.
 // Older documents keep their stored text; the core drops the legacy block
 // when it composes Android's rules.
 fn default_rules() -> String {
-    LEGACY_RULES.to_owned()
+    crate::builtin::ANDROID_DEFAULT_RULES.to_owned()
 }
 
 fn empty() -> V {
-    let base = "https://github.com/fly-go-run/approute-rules/raw/release/";
-    json!({"version":1,"profile":{"version":1,"groups":[],"ruleSets":[
-      {"name":"geosite-cn","url":format!("{base}geosite/cn.txt"),"behavior":"domain","format":"text","interval":86400},
-      {"name":"geoip-cn","url":format!("{base}geoip/cn.txt"),"behavior":"ipcidr","format":"text","interval":86400}],
+    json!({"version":1,"profile":{"version":1,"groups":[],"ruleSets":crate::defaults::COMPACT.sets(),
       "subscriptions":[],"localSources":[],"systemDNSDomains":[]},"secrets":{},
       "rules":default_rules()})
 }
@@ -73,7 +71,11 @@ fn normalize(p: &mut V) -> Result<()> {
                 item["members"] = json!([])
             }
             if (key == "ruleSets" || key == "subscriptions") && item["interval"].is_null() {
-                item["interval"] = json!(if key == "ruleSets" { 86400 } else { 43200 });
+                item["interval"] = json!(if key == "ruleSets" {
+                    crate::defaults::RULE_INTERVAL
+                } else {
+                    crate::defaults::SUBSCRIPTION_INTERVAL
+                });
             }
         }
     }
@@ -243,7 +245,7 @@ fn restore(mut file: V, d: V, pass: &str) -> Result<V> {
     let mut out = empty();
     if !file["profile"].is_null() {
         out["profile"] = file["profile"].take();
-        out["rules"] = json!("MATCH,节点选择");
+        out["rules"] = json!(crate::defaults::MATCH_GLOBAL);
     }
     normalize(&mut out["profile"])?;
     let mut skip = "";
@@ -257,8 +259,8 @@ fn restore(mut file: V, d: V, pass: &str) -> Result<V> {
             continue;
         }
         match t {
-            "# 应用策略（由 AppRoute 生成）" => skip = "# 应用策略结束",
-            "# 出站模式（由 AppRoute 生成）" => skip = "# 出站模式结束",
+            crate::builtin::POLICY_HEADER => skip = crate::builtin::POLICY_FOOTER,
+            crate::builtin::MODE_HEADER => skip = crate::builtin::MODE_FOOTER,
             _ => lines.push(line),
         }
     }
@@ -525,7 +527,7 @@ fn operate(op: &str, doc: &str, raw: &str, pass: &str, extra: &str, version: &st
         }
         "legacy" => {
             if pass == "auto" || pass.is_empty() && extra == "-1" {
-                return Ok(json!("自动选择"));
+                return Ok(json!(crate::defaults::AUTO));
             }
             if pass.is_empty() && extra.starts_with('-') {
                 return Ok(json!(""));
@@ -655,7 +657,7 @@ mod tests {
     #[test]
     fn stored_text_round_trips_and_the_core_drops_the_old_block_once() {
         use crate::builtin::{compose, Platform};
-        assert_eq!(empty()["rules"], LEGACY_RULES);
+        assert_eq!(empty()["rules"], crate::builtin::ANDROID_DEFAULT_RULES);
         // An owner's own copy of the old lines, then the old built-in block.
         let owner = format!("DOMAIN,ads.test,REJECT\n{OLD_LAN}");
         let stored = format!("{owner}\n{OLD_LAN}\n{LEGACY_RULES}");

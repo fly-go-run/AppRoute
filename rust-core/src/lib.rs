@@ -50,8 +50,6 @@ mod subscription;
 #[cfg(feature = "proxy")]
 pub use group::Probe;
 #[cfg(feature = "proxy")]
-pub use subscription::fetch_subscription;
-#[cfg(feature = "proxy")]
 mod anytls;
 #[cfg(feature = "proxy")]
 mod grpc;
@@ -72,6 +70,8 @@ mod xudp;
 
 #[cfg(feature = "proxy")]
 mod builtin;
+#[cfg(feature = "proxy")]
+mod defaults;
 // Public for tests/conformance.rs, which checks every target's defaults.
 #[cfg(feature = "proxy")]
 mod chain;

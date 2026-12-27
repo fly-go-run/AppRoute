@@ -398,39 +398,56 @@ struct NodeTileView: View, Equatable {
     }
 
     /// The tile's height is fixed, so a test starting or ending never changes it. A node's line is one fact on the leading side
-    /// (`NodeTile.leadingFact`, MW1) and the delay trailing, which never gives way.
+    /// (`NodeTile.leadingFact`, MW1) and the figures trailing: the measured speed, only where it fits (详情 has it too), and the
+    /// delay, which never gives way.
     private var bottomLine: some View {
-        HStack(spacing: 8) {
+        Group {
             if tile.kind == .node {
-                Group {
-                    switch tile.leadingFact {
-                    case let .warning(text):
-                        // Actionable (`网关接管`, LR2); never shortened.
-                        Text(text).fixedSize().help("TCP 连接被本地网关应答，路由器可能在代理此节点")
-                    case let .speed(text):
-                        // Download speed measured in this session (LR2).
-                        Text(text).monospacedDigit().fixedSize().help("经节点下载速度")
-                    case let .source(text), let .label(text):
-                        // The source where two tiles of the section share a title, or the protocol (UX13): shortened before the delay.
-                        Text(text).lineLimit(1).truncationMode(.middle)
-                    case nil:
-                        EmptyView()
+                if let speed = tile.downloadSpeed {
+                    ViewThatFits(in: .horizontal) {
+                        nodeLine(speed: speed)
+                        nodeLine(speed: nil)
                     }
-                }
-                .foregroundStyle(secondaryText)
-                Spacer(minLength: 0)
-                if tile.delay != .unknown || tile.chainNote?.isProblem == true {
-                    NodeDelayCell(state: tile.delay, note: tile.chainNote).fixedSize().layoutPriority(1)
+                } else {
+                    nodeLine(speed: nil)
                 }
             } else {
-                if let resolved = tile.resolved {
-                    Text(resolved).foregroundStyle(secondaryText).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 8) {
+                    if let resolved = tile.resolved {
+                        Text(resolved).foregroundStyle(secondaryText).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
             }
         }
         .font(.system(size: 12))
         .frame(height: 16)
+    }
+
+    private func nodeLine(speed: String?) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                switch tile.leadingFact {
+                case let .warning(text):
+                    // Actionable (`网关接管`, LR2); never shortened.
+                    Text(text).fixedSize().help("TCP 连接被本地网关应答，路由器可能在代理此节点")
+                case let .source(text), let .label(text):
+                    // The source where two tiles of the section share a title, or the protocol (UX13): shortened before the delay.
+                    Text(text).lineLimit(1).truncationMode(.middle)
+                case nil:
+                    EmptyView()
+                }
+            }
+            .foregroundStyle(secondaryText)
+            Spacer(minLength: 0)
+            if let speed {
+                // Download speed measured in this session (LR2).
+                Text(speed).monospacedDigit().foregroundStyle(secondaryText).fixedSize().help("经节点下载速度")
+            }
+            if tile.delay != .unknown || tile.chainNote?.isProblem == true {
+                NodeDelayCell(state: tile.delay, note: tile.chainNote).fixedSize().layoutPriority(1)
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 # Invalidate the archive when Rust sources, SDK patches or bundled rules change.
 set -euo pipefail
 cd "${0:A:h}/.."
+python3 scripts/sync-defaults.py --check
 out=${APPROUTE_STAMP_DIR:-.build/core}
 mkdir -p "$out"
 new=$({ echo "${APPROUTE_TAILNET_TOOLCHAIN:-default}"; {

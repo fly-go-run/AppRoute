@@ -78,6 +78,26 @@ struct NativeUDPTest {
                 fatalError("invalid UDP reply")
             }
         }
+        // Optional wall-clock regression in addition to the paused Tokio clock test.
+        // The last upload is above. The same peer must remain usable beyond both
+        // the old 90-second deadline and a full 300-second idle window.
+        if ProcessInfo.processInfo.environment["APPROUTE_UDP_SOAK"] == "1" {
+            alarm(360)
+            let start = ProcessInfo.processInfo.systemUptime
+            for index in 1...11 {
+                sleep(30)
+                let payload = Data([UInt8(index)])
+                let n = payload.withUnsafeBytes { sendto(server, $0.baseAddress, $0.count, 0, &peer, size) }
+                precondition(n == 1)
+                var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                precondition(poll(&poller, 1, 3000) == 1)
+                let expected = UDPDatagram(endpoint: endpoint, payload: payload)
+                precondition(read(fd) == .datagram(expected))
+                print("Downlink-only", index, "elapsed", ProcessInfo.processInfo.systemUptime - start)
+                fflush(stdout)
+            }
+            alarm(8)
+        }
         precondition(ar_core_apply(core, #"{"version":1,"rules":"MATCH,REJECT"}"#, nil) == 0)
         write(fd, probe)
         noTraffic(server)

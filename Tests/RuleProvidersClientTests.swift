@@ -55,13 +55,6 @@ final class RuleProvidersClientTests: XCTestCase {
 
     // MARK: The status the extension adds
 
-    func testCoreStatusCarriesOnlyTheKnownErrorKinds() throws {
-        let json = #"{"running":true,"ruleSets":[{"name":"a","entries":1,"error":"download"},{"name":"b","entries":2},{"name":"c","error":"parse"},{"name":"d","error":"http://x/y?token=1"}]}"#
-        let report = try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8))
-        XCTAssertEqual(report.ruleSetErrors, ["a": "download", "c": "parse"])
-        XCTAssertEqual(try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true}"#.utf8)).ruleSetErrors, [:])
-    }
-
     func testStatusReplyHasTheErrorsOnlyWhileTheCoreRuns() {
         let state = RoutingState(coreRunning: true)
         let errors = ["geosite-cn": "download"]

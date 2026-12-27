@@ -63,19 +63,6 @@ final class MissingTargetTests: XCTestCase {
         }
     }
 
-    /// The same information as data for the problem report (ST1): which apps lost their target and whether they are blocked.
-    func testTargetGoneListsThePoliciesAndWhetherTheyAreBlocked() {
-        let loose = policy(.proxy(target: "HK"), id: "com.loose")
-        let strict = policy(.proxy(target: "HK"), id: "com.strict", strict: true)
-        let fine = policy(.proxy(target: "US"), id: "com.fine")
-        let direct = policy(.direct, id: "com.direct")
-        let state = RoutingState(policies: [loose, strict, fine, direct], coreRunning: true, missingTargets: ["HK"])
-        XCTAssertEqual(state.snapshot.targetGone, [TargetGone(policy: loose, target: "HK"), TargetGone(policy: strict, target: "HK")])
-        XCTAssertEqual(state.snapshot.targetGone.map(\.blocksTraffic), [false, true])
-        state.setMissingTargets([])
-        XCTAssertEqual(state.snapshot.targetGone, [])
-    }
-
     func testMissingSetIsReplacedNotAccumulated() {
         let state = RoutingState(policies: [policy(.proxy(target: "HK"), strict: true)], coreRunning: true, missingTargets: ["HK"])
         XCTAssertEqual(state.decide(identity: alphaID, transport: .tcp, ownProcess: false), missing)
@@ -120,13 +107,6 @@ final class MissingTargetTests: XCTestCase {
 }
 
 // MARK: 2. policy change reaches live flows
-
-private final class FakeFlow: LiveFlowHandle, @unchecked Sendable {
-    private let lock = NSLock()
-    private var kinds: [FlowCloseKind] = []
-    func terminate(_ kind: FlowCloseKind) { lock.lock(); kinds.append(kind); lock.unlock() }
-    var terminated: [FlowCloseKind] { lock.lock(); defer { lock.unlock() }; return kinds }
-}
 
 final class PolicyChangeTests: XCTestCase {
     private func state(_ policies: [AppPolicy], paused: Bool = false, missing: [String] = []) -> RoutingState {
@@ -207,7 +187,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testRegistryEndsOnlyTheChangedAppsFlowsAndRecordsThem() {
         let registry = LiveFlowRegistry()
-        let a1 = FakeFlow(), a2 = FakeFlow(), b = FakeFlow()
+        let a1 = RecordingHandle(), a2 = RecordingHandle(), b = RecordingHandle()
         let ids = [UUID(), UUID(), UUID()]
         registry.register(token: 1, flowID: ids[0], identity: alphaID, handle: a1)
         registry.register(token: 2, flowID: ids[1], identity: alphaID, handle: a2)
@@ -231,7 +211,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testRegistryEndsOneFlowByTokenAndForgetsFinishedOnes() {
         let registry = LiveFlowRegistry()
-        let a = FakeFlow(), b = FakeFlow()
+        let a = RecordingHandle(), b = RecordingHandle()
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: a)
         registry.register(token: 2, flowID: UUID(), identity: alphaID, handle: b)
         registry.terminate(token: 1, kind: .hostUnreachable)
@@ -245,7 +225,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testRegistryOnlyOneIdentityAndRemoveOnFinish() {
         let registry = LiveFlowRegistry()
-        let a = FakeFlow(), b = FakeFlow()
+        let a = RecordingHandle(), b = RecordingHandle()
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: a)
         registry.register(token: 2, flowID: UUID(), identity: betaID, handle: b)
         let s = RoutingState(policies: [], coreRunning: true)
@@ -263,7 +243,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testRegistryPauseDoesNotEndFlows() {
         let registry = LiveFlowRegistry()
-        let flow = FakeFlow()
+        let flow = RecordingHandle()
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: flow)
         let s = state([policy(.proxy(target: "HK"), strict: true)])
         let old = s.snapshot
@@ -277,7 +257,7 @@ final class PolicyChangeTests: XCTestCase {
     /// the old and new decisions both "close", but the restriction differs, so the live flow must end.
     func testStrictLiveFlowIsEndedByARestrictionAddedWhilePaused() {
         let registry = LiveFlowRegistry()
-        let flow = FakeFlow()
+        let flow = RecordingHandle()
         let s = state([policy(.proxy(target: "HK"), strict: true)])
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: flow)
 
@@ -292,7 +272,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testStrictLiveFlowIsEndedWhenItsTargetGoesMissingWhilePaused() {
         let registry = LiveFlowRegistry()
-        let flow = FakeFlow()
+        let flow = RecordingHandle()
         let s = state([policy(.proxy(target: "HK"), strict: true)], paused: true)
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: flow)
         let old = s.snapshot
@@ -312,7 +292,7 @@ final class PolicyChangeTests: XCTestCase {
     /// the caller starts the pump.
     func testFlowRegisteredAfterAPolicyChangeIsEndedBeforeItStarts() {
         let registry = LiveFlowRegistry()
-        let flow = FakeFlow()
+        let flow = RecordingHandle()
         let s = state([policy(.proxy(target: "HK"))])
         let decidedUnder = s.snapshot
         s.setPolicies([policy(.block)])   // lands between the decision and the registration
@@ -325,7 +305,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testFlowRegisteredUnderTheCurrentPolicyIsKept() {
         let registry = LiveFlowRegistry()
-        let flow = FakeFlow()
+        let flow = RecordingHandle()
         let s = state([policy(.proxy(target: "HK"))])
         XCTAssertEqual(registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: flow,
                                          decidedUnder: s.snapshot, current: { s.snapshot }), [])
@@ -340,7 +320,7 @@ final class PolicyChangeTests: XCTestCase {
 
     func testChangeAfterTheRegistrationCheckFindsTheFlowInTheRegistry() {
         let registry = LiveFlowRegistry()
-        let flow = FakeFlow()
+        let flow = RecordingHandle()
         let s = state([policy(.proxy(target: "HK"))])
         let decidedUnder = s.snapshot
         // The state is read inside `register`, after the entry exists: a change landing after that read is
@@ -478,12 +458,12 @@ final class NodeMessageTests: XCTestCase {
     func testApplyNodesReportsTheChangeSoLiveFlowsCanBeClosed() {
         let state = RoutingState(policies: [policy(.proxy(target: "HK"), strict: true)], coreRunning: true)
         let registry = LiveFlowRegistry()
-        let flow = FakeFlowForNodes()
+        let flow = RecordingHandle()
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: flow)
         _ = process(.applyNodes(shareLinks: "x"), state, updateNodes: { _ in ["HK"] }, changed: { old, new in
             registry.terminateChanged(from: old, to: new)
         })
-        XCTAssertEqual(flow.kinds, [.refused], "the node the strict app's policy named is gone")
+        XCTAssertEqual(flow.terminated, [.refused], "the node the strict app's policy named is gone")
         XCTAssertEqual(registry.count, 0)
     }
 
@@ -491,12 +471,12 @@ final class NodeMessageTests: XCTestCase {
     func testApplyNodesLeavesANonStrictAppsLiveFlowsWhenItsNodeGoes() {
         let state = RoutingState(policies: [policy(.proxy(target: "HK"))], coreRunning: true)
         let registry = LiveFlowRegistry()
-        let flow = FakeFlowForNodes()
+        let flow = RecordingHandle()
         registry.register(token: 1, flowID: UUID(), identity: alphaID, handle: flow)
         _ = process(.applyNodes(shareLinks: "x"), state, updateNodes: { _ in ["HK"] }, changed: { old, new in
             registry.terminateChanged(from: old, to: new)
         })
-        XCTAssertEqual(flow.kinds, [])
+        XCTAssertEqual(flow.terminated, [])
         XCTAssertEqual(registry.count, 1)
     }
 
@@ -729,21 +709,6 @@ final class NodeMessageTests: XCTestCase {
         XCTAssertEqual(log.all, ["nodes", "reload"])
         XCTAssertEqual(statusReply?.status?.missingTargets, ["B"])
     }
-
-    func testCoreStatusReportDecoding() throws {
-        func decode(_ json: String) throws -> CoreStatusReport { try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8)) }
-        XCTAssertEqual(try decode(#"{"running":true}"#), CoreStatusReport(running: true))
-        XCTAssertEqual(try decode(#"{"running":false,"error":"boom"}"#), CoreStatusReport(running: false, error: "boom"))
-        XCTAssertEqual(try decode(#"{"running":false,"lastError":"boom"}"#), CoreStatusReport(running: false, error: "boom"))
-        XCTAssertEqual(try decode(#"{"running":false,"error":""}"#), CoreStatusReport(running: false))
-    }
-}
-
-private final class FakeFlowForNodes: LiveFlowHandle, @unchecked Sendable {
-    private let lock = NSLock()
-    private var recorded: [FlowCloseKind] = []
-    func terminate(_ kind: FlowCloseKind) { lock.lock(); recorded.append(kind); lock.unlock() }
-    var kinds: [FlowCloseKind] { lock.lock(); defer { lock.unlock() }; return recorded }
 }
 
 // MARK: 5. close codes

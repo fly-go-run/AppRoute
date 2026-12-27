@@ -3,9 +3,7 @@ import Foundation
 /// Edits of the stored configuration that a subscription operation implies, as plain functions on a `NodeDocument` (the Mac's
 /// configuration, the iPhone's saved state) so both apps edit one way and the cascade can be tested without a controller. The URL goes to `secretURLs` and nowhere else.
 enum SubscriptionEdit {
-    static let intervals: [(seconds: Int, label: String)] = [(21600, "6 小时"), (43200, "12 小时"), (86400, "24 小时"),
-        (RoutingProfile.Subscription.manualInterval, "不自动更新"),
-    ]
+    static let intervals = ProxyDefaults.subscriptionChoices
 
     /// The Picker's selection for a stored interval: itself when it is one of `intervals` (including 不自动更新), else the
     /// default (a profile written by hand or by a later version).

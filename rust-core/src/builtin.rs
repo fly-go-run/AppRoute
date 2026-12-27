@@ -6,55 +6,18 @@
 use serde_json::{Map, Value};
 use std::net::IpAddr;
 
+pub(crate) const MODE_HEADER: &str = "# 出站模式（由 AppRoute 生成）";
+pub(crate) const MODE_FOOTER: &str = "# 出站模式结束";
 pub(crate) const POLICY_HEADER: &str = "# 应用策略（由 AppRoute 生成）";
 pub(crate) const POLICY_FOOTER: &str = "# 应用策略结束";
 
 // LAN1. DNS on port 53 is left to the rules, and the tailnet's ULA range is
 // routed to the tailnet before any rule (`Policy::trace_at`).
-const LAN: [&str; 9] = [
-    "10.0.0.0/8",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-    "169.254.0.0/16",
-    "224.0.0.0/4",
-    "255.255.255.255/32",
-    "fe80::/10",
-    "fc00::/7",
-    "ff00::/8",
-];
-const ULA: &str = "fc00::/7";
-const TAILNET_ULA: &str = "fd7a:115c:a1e0::/48";
+use crate::defaults::{CAPTIVE, INTRANET, LAN, LAN_RULES, SYSTEM_RULES, TAILNET_ULA};
 const DNS_PORT: u16 = 53;
-
-// IN1: habitual internal suffixes public DNS does not answer
-// (`IntranetDomains.builtin` in Shared/IntranetDomains.swift).
-const INTRANET: [&str; 6] = ["corp", "home", "internal", "intranet", "lan", "localdomain"];
-
-// Apple only: the captive-portal assistant's probes and the OS services that
-// must not depend on a node (`BuiltinDirect` in App/Logic/BuiltinDirect.swift).
-const CAPTIVE: [&str; 6] = [
-    "captive.apple.com",
-    "www.apple.com",
-    "connectivitycheck.gstatic.com",
-    "www.msftconnecttest.com",
-    "detectportal.firefox.com",
-    "nmcheck.gnome.org",
-];
-const SYSTEM_SUFFIXES: [&str; 9] = [
-    "push.apple.com",
-    "time.apple.com",
-    "time-ios.apple.com",
-    "time-macos.apple.com",
-    "swscan.apple.com",
-    "swdist.apple.com",
-    "swcdn.apple.com",
-    "updates.cdn-apple.com",
-    "gs-loc.apple.com",
-];
-const SYSTEM_PROCESSES: [&str; 2] = ["/usr/libexec/apsd", "/usr/libexec/locationd"];
-
-/// Android's default rules (document.rs `default_rules`).
-pub(crate) const ANDROID_DEFAULT_RULES: &str = "DOMAIN-SUFFIX,local,DIRECT\nDOMAIN-SUFFIX,lan,DIRECT\nDOMAIN-SUFFIX,cn,DIRECT\nRULE-SET,geosite-cn,DIRECT\nRULE-SET,geoip-cn,DIRECT,no-resolve\nMATCH,节点选择";
+pub(crate) const ANDROID_DEFAULT_RULES: &str = crate::defaults::COMPACT.rules;
+// Frozen migration signature. Never derive this from today's preset.
+pub(crate) const ANDROID_OLD_RULES: &str = "DOMAIN-SUFFIX,local,DIRECT\nDOMAIN-SUFFIX,lan,DIRECT\nDOMAIN-SUFFIX,cn,DIRECT\nRULE-SET,geosite-cn,DIRECT\nRULE-SET,geoip-cn,DIRECT,no-resolve\nMATCH,节点选择";
 
 // Before P2, Android's `default_rules` and `upgrade_android_rules` stored this
 // block in the owner's text, and only right before the default rules at the
@@ -71,23 +34,9 @@ pub(crate) enum Platform {
     Router,
 }
 
-fn rule_for(cidr: &str) -> String {
-    let kind = if cidr.contains(':') {
-        "IP-CIDR6"
-    } else {
-        "IP-CIDR"
-    };
-    let tailnet = if cidr == ULA {
-        format!(",(NOT,((IP-CIDR6,{TAILNET_ULA},no-resolve)))")
-    } else {
-        String::new()
-    };
-    format!("AND,(({kind},{cidr},no-resolve){tailnet},(NOT,((DST-PORT,{DNS_PORT})))),DIRECT")
-}
-
 /// The local-network block, in matching order.
 pub(crate) fn lan_rules() -> impl Iterator<Item = String> {
-    LAN.iter().map(|cidr| rule_for(cidr))
+    LAN_RULES.into_iter().map(String::from)
 }
 
 fn contains(cidr: &str, ip: IpAddr) -> bool {
@@ -112,7 +61,7 @@ pub(crate) fn lan_range(ip: IpAddr) -> Option<&'static str> {
     let ip = ip.to_canonical();
     LAN.iter()
         .copied()
-        .find(|cidr| contains(cidr, ip) && !(*cidr == ULA && contains(TAILNET_ULA, ip)))
+        .find(|cidr| contains(cidr, ip) && !contains(TAILNET_ULA, ip))
 }
 
 /// Lines of the block at the top of composed rules.
@@ -127,7 +76,11 @@ pub(crate) fn lan_index(ip: IpAddr, port: u16) -> Option<usize> {
 /// The block's rule a flow to this address and port matches, for paths that
 /// do not run the rules (an app the host forces to a proxy).
 pub(crate) fn lan_rule(ip: IpAddr, port: u16) -> Option<String> {
-    lan_index(ip, port).map(|i| rule_for(LAN[i]))
+    lan_index(ip, port).map(|i| LAN_RULES[i].to_owned())
+}
+
+pub(crate) fn intranet_rule(suffix: &str) -> String {
+    format!("AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,approute)),DIRECT")
 }
 
 fn intranet_rules(user: &[String]) -> impl Iterator<Item = String> + '_ {
@@ -135,23 +88,14 @@ fn intranet_rules(user: &[String]) -> impl Iterator<Item = String> + '_ {
         .iter()
         .copied()
         .chain(user.iter().map(String::as_str))
-        .map(|suffix| format!("AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,approute)),DIRECT"))
+        .map(intranet_rule)
 }
 
 fn apple_direct() -> impl Iterator<Item = String> {
     CAPTIVE
         .iter()
         .map(|host| format!("DOMAIN,{host},DIRECT"))
-        .chain(
-            SYSTEM_SUFFIXES
-                .iter()
-                .map(|s| format!("DOMAIN-SUFFIX,{s},DIRECT")),
-        )
-        .chain(
-            SYSTEM_PROCESSES
-                .iter()
-                .map(|p| format!("PROCESS-PATH,{p},DIRECT")),
-        )
+        .chain(SYSTEM_RULES.into_iter().map(String::from))
 }
 
 /// Android's text without the legacy LAN block, when the block is where the
@@ -160,16 +104,13 @@ fn apple_direct() -> impl Iterator<Item = String> {
 pub(crate) fn strip_legacy_lan(rules: &str) -> Option<String> {
     let body = rules.trim_end();
     let head = body
-        .strip_suffix(ANDROID_DEFAULT_RULES)?
+        .strip_suffix(ANDROID_OLD_RULES)?
         .strip_suffix('\n')?
         .strip_suffix(LEGACY_ANDROID_LAN)?;
     if !(head.is_empty() || head.ends_with('\n')) {
         return None;
     }
-    Some(format!(
-        "{head}{ANDROID_DEFAULT_RULES}{}",
-        &rules[body.len()..]
-    ))
+    Some(format!("{head}{ANDROID_OLD_RULES}{}", &rules[body.len()..]))
 }
 
 /// The rules the core runs: the local-network block, then per platform the
@@ -181,6 +122,13 @@ pub(crate) fn compose(rules: &str, platform: Platform, intranet: &[String]) -> S
         .then(|| strip_legacy_lan(rules))
         .flatten();
     let rules = stripped.as_deref().unwrap_or(rules);
+    // Upgrade only the complete previous stock profile. Never rewrite
+    // individual no-resolve rules, imported policies, or the stored document.
+    let rules = if platform == Platform::Android && rules.trim_end() == ANDROID_OLD_RULES {
+        ANDROID_DEFAULT_RULES
+    } else {
+        rules
+    };
     let mut out: Vec<String> = lan_rules().collect();
     let mut lines: Vec<String> = rules.split('\n').map(str::to_owned).collect();
     if platform == Platform::Apple {
@@ -263,7 +211,7 @@ mod tests {
     use crate::policy::{Exit, Flow, Policy};
     use serde_json::json;
 
-    const LEGACY_SUFFIX: &str = ANDROID_DEFAULT_RULES;
+    const LEGACY_SUFFIX: &str = ANDROID_OLD_RULES;
 
     fn policy(platform: &str, rules: &str) -> Policy {
         let base = "https://github.com/fly-go-run/approute-rules/raw/release/";
@@ -651,29 +599,22 @@ mod tests {
             let len = file[from..].find(']').unwrap();
             &file[from..from + len]
         }
-        let swift = include_str!("../../App/Logic/BuiltinDirect.swift");
+        let swift = include_str!("../../Shared/ProxyDefaults.swift");
         let lan: Vec<String> = lan_rules().collect();
-        assert_eq!(
-            quoted(section(swift, "static let localNetworkRules = [")),
-            lan
-        );
-        assert_eq!(
-            quoted(section(swift, "static let captiveHosts = [")),
-            CAPTIVE
-        );
+        assert_eq!(quoted(section(swift, "static let lanRules = [")), lan);
+        assert_eq!(quoted(section(swift, "static let captive = [")), CAPTIVE);
         let system: Vec<String> = apple_direct().skip(CAPTIVE.len()).collect();
         assert_eq!(quoted(section(swift, "static let systemRules = [")), system);
-        assert!(swift.contains(&format!("localNetworkExcluded = \"{TAILNET_ULA}\"")));
+        assert!(swift.contains(&format!("tailnet = \"{TAILNET_ULA}\"")));
 
         let intranet = include_str!("../../Shared/IntranetDomains.swift");
-        assert_eq!(
-            quoted(section(intranet, "static let builtin = [")),
-            INTRANET
-        );
+        assert_eq!(quoted(section(swift, "static let intranet = [")), INTRANET);
         assert!(intranet.contains("\"AND,((DOMAIN-SUFFIX,\\($0)),(IN-NAME,approute)),DIRECT\""));
 
         let policy = include_str!("../../Shared/AppPolicy.swift");
         assert!(policy.contains(&format!("static let policyHeader = \"{POLICY_HEADER}\"")));
+        assert!(policy.contains(&format!("static let blockHeader = \"{MODE_HEADER}\"")));
+        assert!(policy.contains(&format!("static let blockFooter = \"{MODE_FOOTER}\"")));
         assert!(policy.contains(&format!("static let policyFooter = \"{POLICY_FOOTER}\"")));
     }
 }

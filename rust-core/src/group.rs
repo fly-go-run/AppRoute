@@ -452,6 +452,9 @@ impl Group {
             })
             .map_or(own, |(_, (_, exit))| exit)
     }
+    pub(crate) fn selected_name(&self) -> &str {
+        &self.entries[self.selected.load(Ordering::Acquire)].0
+    }
     pub fn exit(&self) -> &Exit {
         &self.entries[self.selected.load(Ordering::Acquire)].1
     }
@@ -483,7 +486,7 @@ impl Group {
             .enumerate()
             .map(|(i, (name, _))| json!({"name":name,"delayMs":samples.as_ref().and_then(|v|v[i])}))
             .collect();
-        json!({"name":self.name,"type":self.kind,"selected":self.entries[self.selected.load(Ordering::Acquire)].0,"members":entries})
+        json!({"name":self.name,"type":self.kind,"selected":self.selected_name(),"members":entries})
     }
 
     pub fn measured_at(&self) -> i64 {
@@ -512,6 +515,18 @@ impl Group {
             || !std::ptr::eq(previous_udp, self.udp_member().selected())
     }
 
+    // Only reuse a known-good selected member on the same path. Preserve
+    // the original deadline: frequent wakes must not postpone normal checks.
+    fn reusable_age(&self, now: u64, window: Duration, same_path: bool) -> Option<Duration> {
+        let measured = self.measured_at() as u64;
+        let age = Duration::from_millis(now.checked_sub(measured)?);
+        if !same_path || measured == 0 || age >= window.min(self.interval) {
+            return None;
+        }
+        let selected = self.selected.load(Ordering::Acquire);
+        self.samples.lock().ok()?[selected].map(|_| age)
+    }
+
     async fn run(
         self: Arc<Self>,
         state: Weak<State>,
@@ -523,15 +538,32 @@ impl Group {
         let Some(target) = self.target.clone() else {
             return;
         };
-        let desktop_auto = desktop && self.name == "自动选择";
+        let desktop_auto = desktop && self.name == crate::defaults::AUTO;
         let interval = self.interval;
         let mut elapsed =
             Duration::from_millis(crate::control::now().saturating_sub(self.measured_at() as u64));
         let mut run = self.measured_at() == 0;
         let mut fresh = false;
+        // A policy reload may inherit old measurements without their path.
+        // In that case require one completed round before reusing on wake.
+        let mut checked_path = None;
+        let mut check_wake = false;
         loop {
             if network.wait_for(|online| *online).await.is_err() {
                 return;
+            }
+            if check_wake {
+                check_wake = false;
+                let Some(s) = state.upgrade() else { return };
+                if let Some(age) = self.reusable_age(
+                    crate::control::now(),
+                    s.platform.wake_probe_reuse(),
+                    checked_path == Some(s.probe_path.load(Ordering::Acquire)),
+                ) {
+                    elapsed = age;
+                    run = false;
+                    fresh = false;
+                }
             }
             // During a Mac path recovery, give direct connectivity a chance
             // to settle before a full round can mark every member down.
@@ -559,6 +591,8 @@ impl Group {
                     _ = tokio::time::sleep(interval.saturating_sub(elapsed)) => recently_used(),
                     changed = network.changed() => {
                         if changed.is_err() { return; }
+                        // Decide after wait_for has consumed the return online.
+                        check_wake = true;
                         fresh = true;
                         recently_used()
                     }
@@ -566,6 +600,9 @@ impl Group {
                 elapsed = Duration::ZERO;
                 continue;
             }
+            let path = state
+                .upgrade()
+                .map(|s| s.probe_path.load(Ordering::Acquire));
             let round = async {
                 let mut jobs = JoinSet::new();
                 let mut times = vec![None; self.entries.len()];
@@ -607,6 +644,7 @@ impl Group {
                 changed=network.changed()=>{if changed.is_err(){return} fresh = true; continue},
                 result=round=>{let Some(times)=result else{return}; times}
             };
+            checked_path = path;
             let mut transition = false;
             if desktop_auto {
                 if times.iter().all(Option::is_none) {
@@ -794,6 +832,41 @@ mod tests {
         assert_eq!(next.groups["auto"].interval.as_secs(), 60);
         let probe = Probe::from_link("socks5://127.0.0.1:9#x").unwrap();
         assert_eq!(probe.2, Platform::current().budget.probe_timeout);
+    }
+
+    #[test]
+    fn mobile_wake_reuses_only_recent_healthy_measurements_on_the_same_path() {
+        use crate::platform::{Platform, Target};
+        for target in Target::ALL {
+            let platform = Platform::for_target(target);
+            let policy = Policy::compile_for(&config().to_string(), platform).unwrap();
+            let g = &policy.groups["auto"];
+            let window = platform.wake_probe_reuse();
+            let age = |ms, same| g.reusable_age(g.measured_at() as u64 + ms, window, same);
+            assert_eq!(age(10, true), None);
+            g.update(vec![Some(10); 3]);
+            let mobile = matches!(target, Target::Ios | Target::Android);
+            assert_eq!(age(1000, true), mobile.then_some(Duration::from_secs(1)));
+            assert_eq!(age(1000, false), None);
+            assert_eq!(age(60_000, true), None);
+            g.update(vec![None; 3]);
+            assert_eq!(age(1000, true), None);
+        }
+        let mut cfg = config();
+        cfg["groups"][0]["interval"] = json!(5);
+        let platform = Platform::for_target(Target::Ios);
+        let policy = Policy::compile_for(&cfg.to_string(), platform).unwrap();
+        let g = &policy.groups["auto"];
+        g.update(vec![Some(10); 3]);
+        let now = g.measured_at() as u64;
+        assert_eq!(
+            g.reusable_age(now + 5000, platform.wake_probe_reuse(), true),
+            None
+        );
+        assert_eq!(
+            g.reusable_age(now - 1, platform.wake_probe_reuse(), true),
+            None
+        );
     }
 
     #[tokio::test]

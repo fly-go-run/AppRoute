@@ -41,7 +41,7 @@ impl Subscription {
     pub fn refresh_interval(&self) -> Option<u64> {
         match self.interval {
             i if i < 0 => None,
-            0 => Some(86400),
+            0 => Some(crate::defaults::LEGACY_SUBSCRIPTION_INTERVAL),
             i => Some(i as u64),
         }
     }

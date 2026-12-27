@@ -1,6 +1,6 @@
 cask "approute" do
-  version "0.1.2"
-  sha256 "19215578020ed294b2bc42bffaaeba049d7d85d27ccdc9ca433ffa6e87e4d277"
+  version "0.1.3"
+  sha256 "74ac9a1763c0f35277215abf6474902bc0945bae80c159dbeccb6f5954867fb6"
 
   url "https://github.com/fly-go-run/AppRoute/releases/download/v#{version}/AppRoute-#{version}-arm64.dmg"
   name "AppRoute"

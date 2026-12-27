@@ -18,6 +18,7 @@ python3 -B tests/tun_fd.py "$JAVA_HOME/bin/java" -Xcheck:jni "-Djava.library.pat
 # PL2 M4: the network levels, plain Kotlin with no Android or JNI call.
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -cp "$classes:${stdlib[0]}" -d "$out" tests/AndroidNetwork.java
 "$JAVA_HOME/bin/java" -cp "$out:$classes:${stdlib[0]}" AndroidNetwork
+"$JAVA_HOME/bin/java" -cp "$classes:${stdlib[0]}" ../Android/tests/TrafficPollingSmoke.java
 # android.jar only has org.json stubs. RustTunnel.config needs the real classes on the host.
 json=$(find "$HOME/.m2/repository/org/json" "$HOME/.gradle/caches/modules-2/files-2.1/org.json" -name 'json-*.jar' ! -name '*sources*' 2>/dev/null | sort | tail -1 || true)
 test -n "$json" || { echo "AndroidSources needs an org.json jar in ~/.m2 or the Gradle cache" >&2; exit 1; }

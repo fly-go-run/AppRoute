@@ -300,3 +300,281 @@ final class ConfigurationCommitTests: XCTestCase {
         XCTAssertFalse(list[0].needsAttention, "no notification and no badge: traffic is not affected")
     }
 }
+
+// MARK: Config edits apply live (PolicySync) and the restart fallback
+
+@MainActor
+private final class Sink {
+    var log: [String] = []
+    var restarts: [[AppPolicy]] = []
+    var reports: [String] = []
+    var statuses: [ExtensionRuntimeStatus] = []
+    var delivery = PolicySync.Delivery.now
+    var nodesReply: Data? = Sink.ok
+    var routingReply: Data? = Sink.ok
+    var configurationReply: Data? = Sink.ok
+    /// What the last `applyConfiguration` carried: links, rules, profile.
+    var configuration: (links: String, rules: String, profile: RoutingProfile?)?
+    var profile: RoutingProfile?
+
+    static let ok = try? JSONEncoder().encode(ProviderReply(ok: true, error: nil))
+    static func coreDown() -> Data? {
+        try? JSONEncoder().encode(ProviderReply(ok: false, error: "内核未运行，节点将在下次启动时生效",
+                                                status: ExtensionRuntimeStatus(coreRunning: false, paused: false, coreError: "内核未能启动")))
+    }
+    static func ruleError() -> Data? {
+        try? JSONEncoder().encode(ProviderReply(ok: false, error: "第 3 行规则无效",
+                                                status: ExtensionRuntimeStatus(coreRunning: true, paused: false)))
+    }
+
+    func sync(policies: [AppPolicy] = []) -> PolicySync {
+        PolicySync(persisted: policies, hooks: .init(
+            save: { _, _ in "MATCH,DIRECT" },
+            delivery: { [self] in delivery },
+            currentRules: { "MATCH,DIRECT" },
+            send: { [self] _, _ in log.append("rules"); return routingReply },
+            rollback: { _ in },
+            applied: { _ in },
+            report: { [self] in reports.append($0) },
+            sendNodes: { [self] _ in log.append("nodes"); return nodesReply },
+            currentShareLinks: { "vless://x@example.com:443#a" },
+            sendConfiguration: { [self] _, links, rules, profile in
+                log.append("configuration"); configuration = (links, rules, profile); return configurationReply
+            },
+            currentProfile: { [self] in profile },
+            statusReported: { [self] in statuses.append($0) },
+            requestRestart: { [self] in restarts.append($0) }))
+    }
+}
+
+@MainActor
+final class ConfigurationApplyTests: XCTestCase {
+    private func strict() -> AppPolicy {
+        AppPolicy(match: .bundle(identifier: "a", path: "/A.app"), displayName: "A", action: .proxy(target: "AI"), strict: true)
+    }
+
+    func testChangingBothNodesAndRulesInOneSaveIsOneApplyConfiguration() async {
+        let sink = Sink()
+        sink.profile = DefaultProfile.make().profile
+        let sync = sink.sync(policies: [strict()])
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"], "one message, no restart")
+        XCTAssertEqual(sink.configuration?.links, "vless://x@example.com:443#a")
+        XCTAssertEqual(sink.configuration?.rules, "MATCH,DIRECT")
+        XCTAssertEqual(sink.configuration?.profile, sink.profile)
+        XCTAssertTrue(sink.restarts.isEmpty)
+        XCTAssertTrue(sink.reports.isEmpty)
+    }
+
+    func testAProfileChangeAloneGoesAsApplyConfiguration() async {
+        let sink = Sink()
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: false, nodesChanged: false, profileChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"])
+    }
+
+    /// A node renamed together with the apps that use it: the new names and the new policy targets reach the core in one message.
+    func testAPolicyChangeInTheSameSaveGoesAsApplyConfiguration() async {
+        let sink = Sink()
+        let sync = sink.sync(policies: [strict()])
+        sync.submitConfiguration(rulesChanged: false, nodesChanged: true, policiesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"], "not a nodes message followed by (or without) the policies")
+    }
+
+    /// The migration finishes while an on-demand start is still connecting (it read the old configuration): with no app
+    /// policies nothing else would be sent, and `connected()` would otherwise send at most the rules.
+    func testAMigrationSubmittedWhileConnectingIsSentOnceAsOneApplyConfigurationWhenConnected() async {
+        let sink = Sink()
+        sink.delivery = .later
+        sink.profile = DefaultProfile.make().profile
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: false, profileChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sink.log.isEmpty)
+        XCTAssertTrue(sync.unsentConfiguration)
+        sink.delivery = .now
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"], "exactly one message, and no applyRouting that would fail on the old core")
+        XCTAssertEqual(sink.configuration?.profile, sink.profile)
+        XCTAssertFalse(sync.unsentConfiguration)
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"], "not sent again")
+    }
+
+    func testMigrationWaitsThroughConnectedOldProcessAndActivationUntilMatchingBuildReplies() async {
+        let sink = Sink()
+        var state = ExtensionState.checking
+        var runningBuild: String? = nil
+        func updateDelivery() {
+            sink.delivery = state.canSendMessages(embeddedBuild: "new", runningBuild: runningBuild) ? .now : .later
+        }
+        updateDelivery()
+        sink.profile = DefaultProfile.make().profile
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: false, profileChanged: true)
+        await sync.waitUntilIdle()
+        for nextState in [ExtensionState.checking, .replacing, .activated] {
+            state = nextState
+            runningBuild = "old"
+            updateDelivery()
+            sync.connected() // A connected notification does not identify which process is answering.
+            await sync.waitUntilIdle()
+            XCTAssertTrue(sink.log.isEmpty)
+            XCTAssertTrue(sync.unsentConfiguration)
+        }
+        runningBuild = "new"
+        updateDelivery()
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"])
+        XCTAssertEqual(sink.configuration?.profile, sink.profile)
+        XCTAssertFalse(sync.unsentConfiguration)
+        XCTAssertTrue(sink.reports.isEmpty)
+    }
+
+    func testRejectedConfigurationKeepsTheWholeUpdateUntilRetrySucceeds() async {
+        let sink = Sink()
+        sink.configurationReply = try? JSONEncoder().encode(ProviderReply(ok: false, error: "无法识别的消息"))
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: true, profileChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sync.unsentConfiguration)
+        XCTAssertEqual(sink.reports.count, 1)
+        sink.configurationReply = Sink.ok
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration", "configuration"])
+        XCTAssertFalse(sync.unsentConfiguration)
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log.count, 2)
+    }
+
+    func testUnansweredConfigurationAndRejectedNodesRemainPending() async {
+        let sink = Sink()
+        sink.configurationReply = nil
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sync.unsentConfiguration)
+        sink.configurationReply = Sink.ok
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertFalse(sync.unsentConfiguration)
+        sink.nodesReply = Sink.ruleError()
+        sync.submitConfiguration(rulesChanged: false, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sync.unsentNodes)
+        sink.nodesReply = Sink.ok
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertFalse(sync.unsentNodes)
+        XCTAssertEqual(sink.log, ["configuration", "configuration", "nodes", "nodes"])
+    }
+
+    func testApplyConfigurationWithTheCoreDownAsksForARestart() async {
+        let sink = Sink()
+        sink.configurationReply = Sink.coreDown()
+        let policies = [strict()]
+        let sync = sink.sync(policies: policies)
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.restarts, [policies], "one core retry request: the extension starts the core again, capture and enforcement stay")
+        XCTAssertTrue(sink.reports.isEmpty)
+    }
+
+    func testARefusedApplyConfigurationIsReportedAndKeptSaved() async {
+        let sink = Sink()
+        sink.configurationReply = Sink.ruleError()
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sink.restarts.isEmpty)
+        XCTAssertEqual(sink.reports.count, 1)
+    }
+
+    func testOnlyWhatChangedIsSent() async {
+        let sink = Sink()
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: false)
+        sync.submitConfiguration(rulesChanged: false, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["rules", "nodes"])
+    }
+
+    func testCoreNotRunningAsksForARestartOnceInsteadOfReporting() async {
+        let sink = Sink()
+        sink.nodesReply = Sink.coreDown()
+        let policies = [strict()]
+        let sync = sink.sync(policies: policies)
+        sync.submitConfiguration(rulesChanged: false, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["nodes"])
+        XCTAssertEqual(sink.restarts, [policies])
+        XCTAssertTrue(sink.reports.isEmpty)
+        XCTAssertEqual(sink.statuses.first?.coreRunning, false)
+    }
+
+    func testRulesRefusedWithCoreDownAlsoAsksForARestart() async {
+        let sink = Sink()
+        sink.routingReply = Sink.coreDown()
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: false)
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.restarts.count, 1)
+    }
+
+    func testABadRuleLineWithTheCoreRunningIsReportedNotRestarted() async {
+        let sink = Sink()
+        sink.routingReply = Sink.ruleError()
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: false)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sink.restarts.isEmpty)
+        XCTAssertEqual(sink.reports.count, 1)
+        XCTAssertTrue(sink.reports[0].contains("第 3 行规则无效"))
+    }
+
+    func testWhileStartingTheEditWaitsForConnectedAndNotRunningSendsNothing() async {
+        let sink = Sink()
+        sink.delivery = .later
+        let sync = sink.sync()
+        sync.submitConfiguration(rulesChanged: true, nodesChanged: true)
+        await sync.waitUntilIdle()
+        XCTAssertTrue(sink.log.isEmpty)
+        XCTAssertTrue(sync.unsentConfiguration)
+        sink.delivery = .now
+        sync.connected()
+        await sync.waitUntilIdle()
+        XCTAssertEqual(sink.log, ["configuration"], "what was saved together goes out together")
+        XCTAssertFalse(sync.unsent || sync.unsentNodes || sync.unsentConfiguration)
+        XCTAssertTrue(sink.restarts.isEmpty)
+
+        let stopped = Sink()
+        stopped.delivery = .never
+        let other = stopped.sync()
+        other.submitConfiguration(rulesChanged: true, nodesChanged: true)
+        await other.waitUntilIdle()
+        XCTAssertTrue(stopped.log.isEmpty && stopped.restarts.isEmpty)
+    }
+
+
+    func testMessagesAndStatusInReplies() throws {
+        guard case let .applyNodes(links) = try JSONDecoder().decode(ProviderMessage.self, from: ProviderExchange.nodesRequest(shareLinks: "a")) else {
+            return XCTFail("wrong message")
+        }
+        XCTAssertEqual(links, "a")
+        guard case .queryStatus = try JSONDecoder().decode(ProviderMessage.self, from: ProviderExchange.statusRequest()) else {
+            return XCTFail("wrong message")
+        }
+        let status = ExtensionRuntimeStatus(coreRunning: false, paused: false, coreError: "内核未能启动", missingTargets: ["g"])
+        let data = try JSONEncoder().encode(ProviderReply(ok: true, error: nil, status: status))
+        XCTAssertEqual(ProviderExchange.interpret(data).status, status)
+        XCTAssertFalse(ProviderExchange.interpret(data).cannotApply)
+    }
+}

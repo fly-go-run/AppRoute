@@ -100,7 +100,10 @@ final class ProxyController: NSObject, ObservableObject {
     private(set) var runtimeStatus: ExtensionRuntimeStatus? {
         get { run.runtimeStatus }
         set {
-            if newValue == nil { run.setTraffic(nil) }
+            if newValue == nil {
+                run.setTraffic(nil)
+                trafficDaysReadOn = nil
+            }
             guard run.runtimeStatus != newValue else { return }
             run.runtimeStatus = newValue
             runStateChanged()
@@ -116,6 +119,15 @@ final class ProxyController: NSObject, ObservableObject {
         return TodayMemory.shown(live: run.traffic?.valid(on: now), remembered: rememberedToday, on: now)
     }
     private var rememberedToday: TrafficToday? = LaunchOptions.isFixture ? nil : TodayMemory.load()
+    /// 最近 7 天 on the overview, also while AppRoute is off; nil while no day before today is known to have carried traffic.
+    var trafficWeek: TrafficWeek? {
+        // The last value seen of an earlier day stands until the core's own row for it is read.
+        let held = rememberedToday.map { TrafficHistory.merging(trafficDays, into: [$0]) } ?? trafficDays
+        return TrafficWeek.make(history: held, today: todayTrafficShown, on: sessionEvents.now)
+    }
+    @Published private var trafficDays: [TrafficToday] = LaunchOptions.isFixture ? [] : TrafficHistory.load()
+    /// The local day the ledger was last read on in this run of the core; nil reads it at the next status.
+    private var trafficDaysReadOn: String?
     /// The built-in Tailscale node as last reported: the periodic status (state, tailnet, this device) and, once the Tailscale
     /// tab asked, the peers. Never holds the login link. nil while off, not running, or not yet answered.
     @Published private(set) var tailscale: TailscaleStatus?
@@ -254,6 +266,7 @@ final class ProxyController: NSObject, ObservableObject {
                 // The counter the core reports while it runs (OV1b), as the mockup shows it.
                 let sampleToday = TrafficToday(day: TrafficToday.dayName(of: Date()), proxy: 1_200_000_000, direct: 3_400_000_000)
                 if LaunchOptions.stopped { rememberedToday = sampleToday } else { run.setTraffic(sampleToday) }
+                trafficDays = SampleFlows.trafficDays(before: Date())
                 if LaunchOptions.coreDown {
                     runtimeStatus = ExtensionRuntimeStatus(coreRunning: false, paused: false, coreError: "内核未能启动", coreStarting: false)
                 } else if LaunchOptions.corePreparing {
@@ -358,6 +371,9 @@ final class ProxyController: NSObject, ObservableObject {
     var statusLines: RoutingStatus.Lines {
         RoutingStatus.lines(phase: runPhase, intent: switchIntent, runtime: runtimeStatus)
     }
+
+    /// 规则 / 全局 / 直连 can be chosen: while off it is stored for the next start; while on only a serving core takes it.
+    var canSwitchMode: Bool { canEditPolicies && isExtensionReady && (!isRoutingOn || isCoreServing) }
 
     /// A running proxy stands in only until the lookup answers; a confirmed version mismatch keeps 激活… reachable.
     var isExtensionReady: Bool { extensionState.isUsable(proxyRunning: isRunning) }
@@ -969,12 +985,7 @@ final class ProxyController: NSObject, ObservableObject {
             guard let manager else { throw PolicyMessageError.noSession }
             return try await Self.send(try ProviderExchange.request(policies: policies, rules: rules, mode: configuration.outboundMode), over: manager)
         },
-        sendPaused: { [unowned self] paused in
-            guard let manager else { throw PolicyMessageError.noSession }
-            return try await Self.send(try ProviderExchange.pauseRequest(paused), over: manager)
-        },
         rollback: { [unowned self] persisted in configuration.policies = persisted },
-        rollbackPaused: { [unowned self] persisted in configuration.routingPaused = persisted },
         applied: { [unowned self] in missingTargets = $0 },
         report: { [unowned self] in policyError = SubscriptionFailure.localized($0, names: subscriptionNames) },
         sendNodes: { [unowned self] links in
@@ -1449,7 +1460,6 @@ final class ProxyController: NSObject, ObservableObject {
     /// Everything 导出诊断信息 may use (see `DiagnosticsBundle` for what it leaves out).
     func diagnosticsInput() async -> DiagnosticsBundle.Input {
         let info = Bundle.main.infoDictionary
-        let crashLog = isFixture ? nil : try? String(contentsOf: SharedPaths.coreCrashLog, encoding: .utf8)
         return DiagnosticsBundle.Input(
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "?",
             appBuild: info?["CFBundleVersion"] as? String ?? "?",
@@ -1459,7 +1469,6 @@ final class ProxyController: NSObject, ObservableObject {
             proxyStatus: statusLines.title,
             routingPaused: configuration.routingPaused,
             runtime: runtimeStatus,
-            coreCrashLog: crashLog,
             extensionEvents: isFixture ? nil : EventFileReader.exportData(SharedPaths.eventLog),
             appEvents: isFixture ? nil : EventFileReader.exportData(SessionEvents.appEventsURL()),
             networkDiagnostics: isFixture ? nil : NetworkDiagnosticCodec.exportFile(SharedPaths.networkDiagnosticLog),
@@ -1612,15 +1621,33 @@ final class ProxyController: NSObject, ObservableObject {
         return outcome.configuration
     }
 
+    /// Once per core start and local day: past days do not change, and today's comes with every status.
+    private func readTrafficDays(on day: String) {
+        trafficDaysReadOn = day
+        Task {
+            guard let rows = try? await controllerAPI.trafficDays() else {
+                if trafficDaysReadOn == day { trafficDaysReadOn = nil }
+                return
+            }
+            let merged = TrafficHistory.merging(rows.filter { $0.day < day }, into: trafficDays)
+            guard merged != trafficDays else { return }
+            trafficDays = merged
+            TrafficHistory.save(merged)
+        }
+    }
+
     private func apply(status: ExtensionRuntimeStatus) {
         guard proxyStatus == .connected else { return }
         if runtimeStatus?.network != status.network { networkChangedAt = Date() }
         // Today's traffic changes with almost every poll: it goes to its own property, never into the compared status.
         runtimeStatus = status.withoutTraffic
         run.setTraffic(status.coreRunning && status.coreStarting != true ? status.traffic : nil)
-        if let today = todayTraffic, today != rememberedToday {
-            rememberedToday = today
-            if !isFixture { TodayMemory.save(today) }
+        if let today = todayTraffic {
+            if today != rememberedToday {
+                rememberedToday = today
+                if !isFixture { TodayMemory.save(today) }
+            }
+            if !isFixture, trafficDaysReadOn != today.day { readTrafficDays(on: today.day) }
         }
         if !status.coreRunning, status.coreStarting != true, configuration.lastGood != nil, !fallbackTried {
             Task { await fallBackToLastGood(coreError: status.coreError) }

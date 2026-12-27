@@ -106,7 +106,7 @@ internal fun ConnectionsPage(vm: HomeViewModel, state: VpnState, bottom: Dp) {
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("今日代理", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         Text(amount(bytes(traffic.today), arrowStyle = SpanStyle(), unitStyle = SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)),
-                            Modifier.padding(start = 16.dp), style = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold).merge(Numbers),
+                            Modifier.padding(start = 16.dp), style = TextStyle(fontFamily = SystemFont, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold).merge(Numbers),
                             maxLines = 1)
                     }
                 }
@@ -168,7 +168,7 @@ private fun ConnectionSheet(c: Conn, snapshot: Snapshot?, dismiss: () -> Unit) {
         containerColor = cardFill) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Text(c.host.ifEmpty { c.target.ifEmpty { "—" } }, Modifier.padding(bottom = 12.dp),
-                style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+                style = TextStyle(fontFamily = SystemFont, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
             for ((name, value) in facts) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)

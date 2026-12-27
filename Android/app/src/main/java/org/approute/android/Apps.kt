@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,6 +54,16 @@ internal fun installedApps(context: Context): List<App> {
 
 private val icons = LruCache<String, ImageBitmap>(256)
 
+/** An old-style icon that fills its square, where the phone gives every adaptive icon its own shape. */
+private fun Bitmap.hasSquareCorners() = listOf(0 to 0, width - 1 to 0, 0 to height - 1, width - 1 to height - 1)
+    .all { (x, y) -> getPixel(x, y) ushr 24 == 255 }
+
+private fun Bitmap.cutToIconShape() {
+    val shape = AdaptiveIconDrawable(null, null).apply { setBounds(0, 0, width, height) }.iconMask
+    val outside = Path().apply { addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW); op(shape, Path.Op.DIFFERENCE) }
+    Canvas(this).drawPath(outside, Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
+}
+
 @Composable
 private fun AppIcon(name: String) {
     val context = LocalContext.current
@@ -61,6 +76,7 @@ private fun AppIcon(name: String) {
                 val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 drawable.setBounds(0, 0, size, size)
                 drawable.draw(Canvas(bitmap))
+                if (drawable !is AdaptiveIconDrawable && bitmap.hasSquareCorners()) bitmap.cutToIconShape()
                 bitmap.asImageBitmap().also { icons.put(name, it) }
             } catch (_: Exception) { null }
         }

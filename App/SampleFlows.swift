@@ -300,6 +300,15 @@ enum SampleFlows {
         (Double(1_200 + Int(port) % 5 * 900), Double(12_000 + Int(port) % 7 * 21_000))
     }
 
+    /// The six days before `date` for the sample's 最近 7 天, one of them without traffic.
+    static func trafficDays(before date: Date) -> [TrafficToday] {
+        let proxied: [Int64] = [860_000_000, 2_100_000_000, 0, 1_450_000_000, 3_050_000_000, 640_000_000]
+        return proxied.enumerated().compactMap { index, bytes in
+            guard bytes > 0, let day = Calendar.current.date(byAdding: .day, value: index - proxied.count, to: date) else { return nil }
+            return TrafficToday(day: TrafficToday.dayName(of: day), proxy: bytes, direct: bytes * 2)
+        }
+    }
+
     /// `GET /traffic/minute` for the sample: what each running connection moved in the minute before `end`, under the identity its
     /// flow was opened with and the chain its rule gave. Steady rates make the minute the same whenever the fixture starts (the
     /// connections' ages would leave most of them without bytes in a minute that ended before them); `--overview bursty` takes the

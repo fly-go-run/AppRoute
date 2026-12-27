@@ -83,17 +83,17 @@ impl Monitor {
         &self,
         state: &Arc<State>,
         handle: &Handle,
-        online: bool,
         changed: bool,
-        change: u64,
+        change: crate::control::NetworkChange,
     ) {
         let mut session = self.0.lock().unwrap();
         if !session.enabled {
             return;
         }
-        if !online {
+        use crate::control::NetworkChange;
+        if change == NetworkChange::Offline {
             session.cancel();
-        } else if changed || change == 0 || change == 3 {
+        } else if changed || matches!(change, NetworkChange::Same | NetworkChange::Other) {
             session.start(state, handle, "network-change");
         }
     }

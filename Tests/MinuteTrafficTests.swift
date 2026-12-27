@@ -71,6 +71,19 @@ final class MinuteTrafficTests: XCTestCase {
         } catch { XCTAssertEqual(error as? ControllerError, .malformedResponse) }
     }
 
+    func testTheClientReadsTheDaysTheCoreKeeps() async throws {
+        let seen = LockedBox<URLRequest?>(nil)
+        // The shape of rust-core/src/traffic.rs `Ledger::view`; a row that does not check out is dropped.
+        let body = #"{"today":{"date":"2026-12-27","direct":0,"proxy":0},"days":[{"date":"2026-12-25","direct":7,"proxy":5},{"date":"x","direct":1,"proxy":1}]}"#
+        let client = ControllerClient(port: 19190, secret: "s3cret") { request in
+            seen.set(request)
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let days = try await client.trafficDays()
+        XCTAssertEqual(days, [TrafficToday(day: "2026-12-25", proxy: 5, direct: 7)].compactMap { $0 })
+        XCTAssertEqual(seen.value?.url?.absoluteString, "http://127.0.0.1:19190/traffic/days")
+    }
+
     // MARK: identity
 
     func testHelpersAndTheMainProcessAreOneApp() {
@@ -382,18 +395,16 @@ final class MinuteTrafficTests: XCTestCase {
     }
 
     /// A controller whose minute is far in the future, so a look is never due again once it has been made.
-    private final class StubController: ControllerAPI, @unchecked Sendable {
+    private final class StubController: TestController, @unchecked Sendable {
         let lock = NSLock()
         private var looks = 0
         let minute: TrafficMinute
         init(minute: TrafficMinute) { self.minute = minute }
         var looksCount: Int { lock.lock(); defer { lock.unlock() }; return looks }
         func proxies() async throws -> ProxiesResponse { throw URLError(.cancelled) }
-        func select(group: String, node: String) async throws {}
         func delay(of node: String) async throws -> DelayResult { .failed }
         func connections() async throws -> ConnectionsResponse { ConnectionsResponse(connections: [], uploadTotal: 0, downloadTotal: 0) }
         func ruleProviders() async throws -> RuleProvidersResponse { throw URLError(.cancelled) }
-        func updateRuleProvider(name: String) async throws {}
         func trafficMinute() async throws -> TrafficMinute? { countLook(); return minute }
         private func countLook() { lock.lock(); looks += 1; lock.unlock() }
     }

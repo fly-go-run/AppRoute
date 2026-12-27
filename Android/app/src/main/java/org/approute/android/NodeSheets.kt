@@ -31,7 +31,7 @@ import org.approute.android.NodeLinkForm.Kind
 import org.approute.android.NodeLinkForm.Security
 import org.approute.android.NodeLinkForm.Transport
 
-private val Confirming @Composable get() = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+internal val Confirming @Composable get() = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
 
 /** 重命名…: a manual node's name; the core moves the groups and rules that name it. */
 @Composable
@@ -76,7 +76,7 @@ internal fun SubscriptionDialog(vm: HomeViewModel, editing: String?, close: () -
     val stored = editing?.let { vm.sources.subscriptions[it] }
     var name by rememberSaveable(editing, stored != null) { mutableStateOf(stored?.name ?: "") }
     var address by rememberSaveable(editing) { mutableStateOf("") }
-    var interval by rememberSaveable(editing, stored != null) { mutableIntStateOf(stored?.interval ?: 43200) }
+    var interval by rememberSaveable(editing, stored != null) { mutableIntStateOf(stored?.interval ?: ProxyDefaults.SUBSCRIPTION_INTERVAL) }
     val intervals = if (subscriptionIntervals.any { it.first == interval }) subscriptionIntervals
         else subscriptionIntervals + (interval to "$interval 秒")
     var failure by remember { mutableStateOf<String?>(null) }
@@ -462,7 +462,7 @@ private fun Secret(label: String, value: String, message: String?, id: FieldId, 
 private fun SwitchRow(label: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(on, change)
+        Toggle(on, change)
     }
 }
 

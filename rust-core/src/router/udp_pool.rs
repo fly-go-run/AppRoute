@@ -145,6 +145,7 @@ struct Counts {
     direct_drops: AtomicU64,
     closed_drops: AtomicU64,
     reply_sent: AtomicU64,
+    reply_stale: AtomicU64,
     reply_41641_sent: AtomicU64,
     reply_errors: AtomicU64,
     reply_busy: AtomicU64,
@@ -307,7 +308,7 @@ impl Stats {
                 "globalBytes":l.queue_bytes,"minCharge":MIN_CHARGE},
             "queueDrops":{"byteBudget":budget,"deviceFull":device,"routeFull":route,
                 "replyFull":reply,"closed":closed,"directFull":direct},
-            "replySent":get(&c.reply_sent),"replyPort41641Sent":get(&c.reply_41641_sent),
+            "replyStale":get(&c.reply_stale),"replySent":get(&c.reply_sent),"replyPort41641Sent":get(&c.reply_41641_sent),
             "replyMode":"pktinfo","replyBusy":get(&c.reply_busy),
             "lastReplyError":s.last_reply_error.map(|(stage,errno)|json!({"stage":stage,"errno":errno})),
             "queuedBytes":l.queue_bytes-self.budget.available_permits(),"replyErrors":get(&c.reply_errors),
@@ -321,9 +322,12 @@ impl Stats {
     }
 }
 
-pub(super) type Reply = (u64, Pair, Vec<u8>, OwnedSemaphorePermit);
+// A generation lives while its writer or any queued reply still owns it.
+// Joining the writer need not happen after dequeuing its last datagram.
+pub(super) type Reply = (u64, Pair, Vec<u8>, OwnedSemaphorePermit, Arc<()>);
 pub(crate) struct TproxyPath {
     pub pair: Pair,
+    generation: Arc<()>,
     serial: u64,
     reply: mpsc::Sender<Reply>,
     stats: Arc<Stats>,
@@ -336,7 +340,13 @@ impl TproxyPath {
     }
 
     pub fn forward(&self, data: Vec<u8>, budget: OwnedSemaphorePermit) {
-        if let Err(err) = self.reply.try_send((self.serial, self.pair, data, budget)) {
+        if let Err(err) = self.reply.try_send((
+            self.serial,
+            self.pair,
+            data,
+            budget,
+            self.generation.clone(),
+        )) {
             let c = &self.stats.counts;
             match err {
                 mpsc::error::TrySendError::Closed(_) => add(&c.closed_drops),
@@ -362,6 +372,7 @@ impl udp::ReturnPath for TproxyPath {
 }
 
 struct Route {
+    generation: Weak<()>,
     budget: Arc<Semaphore>,
     addr: Arc<[u8]>,
     serial: u64,
@@ -436,8 +447,9 @@ impl Sessions {
         self.last_reap = now;
         self.clients.retain(|_, c| {
             let before = c.paths.len();
-            c.paths
-                .retain(|_, r| now.duration_since(r.last) < IDLE && !r.worker.is_finished());
+            c.paths.retain(|_, r| {
+                now.duration_since(r.last) < IDLE && r.generation.strong_count() != 0
+            });
             self.routes -= before - c.paths.len();
             if c.paths.is_empty() && c.local {
                 self.local -= 1;
@@ -469,7 +481,19 @@ impl Sessions {
         }
         self.refused.insert(pair, (now + REFUSED_FOR, quic));
     }
-    pub fn finished(&mut self, (src, dst): Pair, serial: u64) {
+    pub fn finished(&mut self, pair: Pair, serial: u64) {
+        // The bounded reply queue retains the route only until it drains.
+        // Reset, expiry and replacement still revoke it immediately.
+        if self
+            .clients
+            .get(&pair.0)
+            .and_then(|c| c.paths.get(&pair.1))
+            .is_some_and(|r| r.serial == serial && r.generation.strong_count() == 0)
+        {
+            self.remove(pair, serial);
+        }
+    }
+    fn remove(&mut self, (src, dst): Pair, serial: u64) {
         let Some(client) = self.clients.get_mut(&src) else {
             return;
         };
@@ -484,6 +508,19 @@ impl Sessions {
         }
         self.publish();
     }
+    pub fn take_reply(
+        &mut self,
+        reply: Reply,
+        current: bool,
+    ) -> Option<(Pair, Vec<u8>, OwnedSemaphorePermit)> {
+        let (serial, pair, data, budget, generation) = reply;
+        drop(generation);
+        if !current || !self.touch(pair, serial) {
+            add(&self.stats.counts.reply_stale);
+            return None;
+        }
+        Some((pair, data, budget))
+    }
     // Delayed responses from a retired generation must not reach a reused pair.
     pub fn touch(&mut self, (src, dst): Pair, serial: u64) -> bool {
         let Some(r) = self
@@ -497,6 +534,9 @@ impl Sessions {
             return false;
         }
         r.last = Instant::now();
+        if r.generation.strong_count() == 0 {
+            self.remove((src, dst), serial);
+        }
         true
     }
     fn full(&self, (src, _): Pair, local: bool) -> Option<bool> {
@@ -529,7 +569,7 @@ impl Sessions {
         let new = existing.is_none_or(|r| r.tx.is_closed() || now.duration_since(r.last) >= IDLE);
         if new {
             if let Some(route) = existing {
-                self.finished(pair, route.serial);
+                self.remove(pair, route.serial);
             }
             if let Some(&(until, quic)) = self.refused.get(&pair) {
                 if now < until {
@@ -610,7 +650,10 @@ impl Sessions {
             let (tx, rx) = mpsc::channel(ROUTE_PACKETS);
             let state = self.state.clone();
             let pool = c.pool.clone();
+            let token = Arc::new(());
+            let generation = Arc::downgrade(&token);
             let endpoint = udp::Endpoint::Route(Box::new(TproxyPath {
+                generation: token,
                 pair,
                 serial,
                 reply: self.reply.clone(),
@@ -629,6 +672,7 @@ impl Sessions {
             c.paths.insert(
                 dst,
                 Route {
+                    generation,
                     budget: Arc::new(Semaphore::new(ROUTE_BYTES)),
                     addr: encoded,
                     serial,
@@ -709,6 +753,7 @@ mod tests {
         let (reply, rx) = mpsc::channel(1);
         let addr = "192.0.2.2:443".parse().unwrap();
         let path = TproxyPath {
+            generation: Arc::new(()),
             pair: (addr, addr),
             serial: 1,
             reply,
@@ -797,6 +842,59 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(stats.budget.available_permits(), stats.limits.queue_bytes);
         assert_eq!(get(&stats.counts.dequeued), 0);
+    }
+
+    #[tokio::test]
+    async fn joined_route_drains_queued_replies_unless_revoked() {
+        let core = crate::Core::start(r#"{"version":1,"rules":"MATCH,DIRECT"}"#).unwrap();
+        let stats = Arc::new(Stats::new(Limits::default()));
+        let (tx, mut rx) = mpsc::channel(2);
+        let mut sessions = Sessions::new(
+            core.state.clone(),
+            stats.clone(),
+            vec![Handle::current()],
+            tx,
+        );
+        let pair = (
+            "192.0.2.2:3456".parse().unwrap(),
+            "198.51.100.2:5555".parse().unwrap(),
+        );
+        for revoke in [false, true] {
+            sessions.dispatch(pair, false, 7893, b"request");
+            let route = &sessions.clients[&pair.0].paths[&pair.1];
+            let serial = route.serial;
+            let path = TproxyPath {
+                pair,
+                serial,
+                generation: route.generation.upgrade().unwrap(),
+                reply: sessions.reply.clone(),
+                stats: stats.clone(),
+            };
+            path.send(b"first");
+            path.send(b"last");
+            drop(path);
+            // Deterministically retire the worker before the owner polls rx.
+            route.worker.abort();
+            let _ = sessions.tasks.join_next().await;
+            sessions.finished(pair, serial);
+            sessions.reap(Instant::now());
+            assert_eq!(sessions.routes, 1);
+            let first = sessions.take_reply(rx.try_recv().unwrap(), true).unwrap();
+            assert_eq!(first.1, b"first");
+            drop(first);
+            if revoke {
+                sessions.reset();
+            }
+            let last = sessions.take_reply(rx.try_recv().unwrap(), true);
+            if revoke {
+                assert!(last.is_none());
+            } else {
+                assert_eq!(last.unwrap().1, b"last");
+            }
+            assert_eq!(sessions.routes, 0);
+            assert_eq!(stats.budget.available_permits(), stats.limits.queue_bytes);
+        }
+        assert_eq!(get(&stats.counts.reply_stale), 1);
     }
 
     #[tokio::test]

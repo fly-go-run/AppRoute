@@ -340,8 +340,8 @@ impl Listeners {
                 let (packet, buf) = tokio::select! {
                     result=receive(Some(&v4),&mut a)=>(result,&a),
                     result=receive(v6.as_ref(),&mut b)=>(result,&b),
-                    Some((serial,pair,data,_budget))=rx.recv()=>{
-                        if !changes.has_changed().unwrap_or(true) && sessions.touch(pair,serial)
+                    Some(reply)=rx.recv()=>{
+                        if let Some((pair,data,_budget))=sessions.take_reply(reply, !changes.has_changed().unwrap_or(true))
                         {
                             match replies.send(pair.1,pair.0,&data) {
                                 Ok(()) => stats.reply_sent(pair.1.port()),

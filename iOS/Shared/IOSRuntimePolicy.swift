@@ -1,5 +1,152 @@
 import CryptoKit
 import Foundation
+import Network
+import NetworkExtension
+
+enum IOSSystemDNS {
+    /// A previous tunnel's virtual resolver can linger in libresolv during
+    /// handover. Filter before limiting the list so the LAN DNS still fits.
+    static func upstreams(_ list: String) -> [String] {
+        var result: [String] = []
+        for item in list.split(separator: ",") {
+            let text = String(item)
+            let endpoint: String
+            if let v6 = IPv6Address(text), !v6.isIPv4Mapped {
+                guard !v6.isLinkLocal, !v6.isMulticast, !v6.isLoopback,
+                      v6 != IPv6Address("::"), v6 != IPv6Address("fd00:198:18::2") else { continue }
+                endpoint = "[\(text)]:53"
+            } else {
+                guard let v4 = IPv4Address(text) ?? IPv6Address(text)?.asIPv4,
+                      !v4.isMulticast, !v4.isLoopback, v4 != IPv4Address("0.0.0.0") else { continue }
+                let bytes = v4.rawValue
+                if bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19) { continue }
+                endpoint = "\(v4.debugDescription):53"
+            }
+            if !result.contains(endpoint) { result.append(endpoint) }
+            if result.count == 4 { break }
+        }
+        return result
+    }
+}
+
+struct IOSVPNTimeout: LocalizedError {
+    var errorDescription: String? { "系统 VPN 响应超时，请重试" }
+}
+
+/// A task group would still wait for a stuck NetworkExtension callback on scope exit.
+/// Only the winning result resumes the caller. Never run a tunnel command in the raced task.
+@MainActor
+final class IOSVPNDeadline<Value> {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var result: Result<Value, Error>?
+    private var timer: Task<Void, Never>?
+
+    static func run(for duration: Duration, late: @escaping @MainActor () -> Void = {},
+                    operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let gate = IOSVPNDeadline()
+        await withCheckedContinuation { continuation in
+            gate.continuation = continuation
+            let work = Task { @MainActor in
+                let result: Result<Value, Error>
+                do { result = .success(try await operation()) }
+                catch { result = .failure(error) }
+                guard gate.finish(result) else { late(); return }
+            }
+            gate.timer = Task { @MainActor in
+                do { try await Task.sleep(for: duration) } catch { return }
+                if gate.finish(.failure(IOSVPNTimeout())) { work.cancel() }
+            }
+        }
+        // The manager array is MainActor-isolated, only signal readiness through the continuation.
+        guard let result = gate.result else { throw IOSVPNTimeout() }
+        return try result.get()
+    }
+
+    private func finish(_ result: Result<Value, Error>) -> Bool {
+        guard let pending = continuation else { return false }
+        continuation = nil
+        timer?.cancel()
+        timer = nil
+        self.result = result
+        pending.resume()
+        return true
+    }
+}
+
+/// The user can always cancel a connection attempt. A stalled stop must never turn
+/// into a start because a toggle happened to look off during .disconnecting.
+struct IOSVPNTransition {
+    enum Goal: String { case start, stop }
+    enum Outcome { case waiting, reached, failed, timedOut }
+    let goal: Goal
+    let deadline: ContinuousClock.Instant
+    private var leftInitialState = false
+
+    init(_ goal: Goal, now: ContinuousClock.Instant = .now) {
+        self.goal = goal
+        deadline = now + (goal == .start ? .seconds(20) : .seconds(8))
+    }
+
+    mutating func observe(_ status: NEVPNStatus, now: ContinuousClock.Instant = .now) -> Outcome {
+        switch status {
+        case .connected:
+            if goal == .start { return .reached }
+        case .disconnected, .invalid:
+            if goal == .stop { return .reached }
+            if leftInitialState { return .failed }
+        case .connecting, .reasserting, .disconnecting:
+            leftInitialState = true
+        @unknown default: break
+        }
+        return now >= deadline ? .timedOut : .waiting
+    }
+}
+
+/// Saving automation can supersede another preferences edit, never an explicit tunnel command.
+/// A new command supersedes both kinds of older work.
+struct IOSVPNIntent {
+    private(set) var command: UInt64 = 0
+    private(set) var preferences: UInt64 = 0
+    private(set) var preparing: IOSVPNTransition.Goal?
+
+    mutating func begin(_ goal: IOSVPNTransition.Goal) -> UInt64 {
+        command &+= 1
+        preferences &+= 1
+        preparing = goal
+        return command
+    }
+
+    mutating func finish(_ id: UInt64) {
+        if command == id { preparing = nil }
+    }
+
+    mutating func editAutomation(toggle: Bool) -> UInt64 {
+        if toggle { preferences &+= 1 }
+        return preferences
+    }
+}
+
+/// A start is already in flight before NetworkExtension publishes .connecting.
+/// Keep the most recent edit until the running tunnel acknowledges it.
+struct IOSLiveConfigApply {
+    private var revision: UInt64 = 0
+    private(set) var pending: UInt64?
+
+    mutating func edit(status: NEVPNStatus, starting: Bool) {
+        guard starting || status == .connecting || status == .reasserting || status == .connected else { return }
+        revision &+= 1
+        pending = revision
+    }
+
+    mutating func acknowledge(_ sent: UInt64) {
+        if pending == sent { pending = nil }
+    }
+
+    mutating func disconnected(starting: Bool) {
+        if !starting { pending = nil }
+    }
+}
 
 /// MainActor methods can interleave at every preferences await. Keep each read / modify / save /
 /// verify transaction together, including external configuration reloads.
@@ -79,6 +226,21 @@ struct IOSMemoryPressureGate {
     }
 }
 
+/// The reader waits indefinitely. A failed read before cancellation is terminal.
+/// The input side also returns -1 for malformed packets, so only trust the reader.
+struct IOSTunnelLifetime {
+    private(set) var closing = false
+    private(set) var readFailed = false
+
+    mutating func failRead() -> Bool {
+        guard !closing && !readFailed else { return false }
+        readFailed = true
+        return true
+    }
+
+    mutating func stop() { closing = true }
+}
+
 struct IOSTunnelIngress {
     // One batch at a time, bounded by 64 frames. Rust copies it before send returns.
     private var batch = Data()
@@ -87,7 +249,8 @@ struct IOSTunnelIngress {
 
     // Rust accepts a whole batch or none of it. Keep only the unaccepted
     // suffix of this read and never issue a second read while retrying it.
-    mutating func inject(_ packets: ArraySlice<Data>, attempt: Int, mtu: Int, send: (Data) -> Int32) -> ArraySlice<Data> {
+    mutating func inject(_ packets: ArraySlice<Data>, attempt: Int, mtu: Int,
+                         readerFailed: () -> Bool = { false }, send: (Data) -> Int32) -> ArraySlice<Data> {
         var pending = packets
         var single = false
         while !pending.isEmpty {
@@ -104,6 +267,10 @@ struct IOSTunnelIngress {
             let n = count > 0 ? send(batch) : -1
             if n == 0 {
                 if attempt < 5 { return pending }
+                dropped += UInt64(pending.count)
+                return []
+            }
+            if n < 0 && readerFailed() {
                 dropped += UInt64(pending.count)
                 return []
             }
@@ -307,6 +474,21 @@ enum IOSPathTransition {
         if changed(from: lastOnline, to: next) { return 3 }
         let reference = previous?.isEmpty == false ? previous : lastOnline
         return reference == next ? 0 : 2
+    }
+}
+
+/// Rebind on the first wake and every real path change. Coalesce repeated
+/// same-path wake callbacks, without suppressing recovery after a longer sleep.
+struct IOSTailnetRebind {
+    private var last: ContinuousClock.Instant?
+    private var lastNode: UInt64 = 0
+
+    mutating func admit(node: UInt64, change: Int?, now: ContinuousClock.Instant = .now) -> Bool {
+        guard node != 0, let change else { return false }
+        if change == 0, node == lastNode, let last, last.duration(to: now) < .seconds(60) { return false }
+        last = now
+        lastNode = node
+        return true
     }
 }
 

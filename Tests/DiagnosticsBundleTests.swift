@@ -43,7 +43,7 @@ final class DiagnosticsBundleTests: XCTestCase {
         return DiagnosticsBundle.Input(
             appVersion: "0.1.0", appBuild: "7", coreVersion: "AppRoute core 2", macOSVersion: "Version 26.0",
             extensionState: .activated, proxyStatus: "运行中", routingPaused: false, runtime: runtime,
-            coreCrashLog: "goroutine 1 [running]:\nmain.main()", rules: Self.rules,
+            rules: Self.rules,
             profile: profile, shareLinks: Self.shareLinks,
             date: Date(timeIntervalSince1970: 1_790_000_000))
     }
@@ -65,10 +65,10 @@ final class DiagnosticsBundleTests: XCTestCase {
         }
     }
 
-    func testContentsListVersionsStateRulesProfileCrashLogAndNodeNames() throws {
+    func testContentsListVersionsStateRulesProfileAndNodeNames() throws {
         let files = Dictionary(uniqueKeysWithValues: DiagnosticsBundle.entries(for: makeInput()).map {
             ($0.name, String(decoding: $0.data, as: UTF8.self)) })
-        XCTAssertEqual(Set(files.keys), Set(["summary.txt", "routing-status.json", "nodes.txt", "rules.txt", "profile.json", "core-crash.log"]
+        XCTAssertEqual(Set(files.keys), Set(["summary.txt", "routing-status.json", "nodes.txt", "rules.txt", "profile.json"]
             .map { "AppRoute-diagnostics/\($0)" }))
         let summary = try XCTUnwrap(files["AppRoute-diagnostics/summary.txt"])
         for part in ["AppRoute 0.1.0 (7)", "内核: AppRoute core 2", "Version 26.0", "系统扩展: 已启用", "节点: 5 个"] {
@@ -80,14 +80,12 @@ final class DiagnosticsBundleTests: XCTestCase {
         }
         XCTAssertTrue(try XCTUnwrap(files["AppRoute-diagnostics/rules.txt"]).contains("MATCH,节点选择"))
         XCTAssertTrue(try XCTUnwrap(files["AppRoute-diagnostics/routing-status.json"]).contains("\"coreRunning\" : true"))
-        XCTAssertTrue(try XCTUnwrap(files["AppRoute-diagnostics/core-crash.log"]).contains("goroutine 1"))
         let profile = try XCTUnwrap(files["AppRoute-diagnostics/profile.json"])
         XCTAssertTrue(profile.contains("https://rules.example.com/…\""), "the rule set address shrinks to its host")
     }
 
-    func testCrashLogAndProfileFilesAreOmittedWhenThereIsNone() {
+    func testProfileIsOmittedWhenAbsent() {
         var input = makeInput()
-        input.coreCrashLog = nil
         input.profile = nil
         input.coreVersion = nil
         let entries = DiagnosticsBundle.entries(for: input)
@@ -95,16 +93,7 @@ final class DiagnosticsBundleTests: XCTestCase {
         XCTAssertTrue(String(decoding: entries[0].data, as: UTF8.self).contains("内核: 未运行"))
     }
 
-    // The core's V2 summary line arrives in the periodic status and goes into the bundle as its own file.
-    private static let v2Line = "[V2] summary (start) nodes: socks5 v2=1 mihomo=0; vless v2=2 mihomo=1 [flow=1] | groups: select v2=2 mihomo=0 | dns=v2 fakeip=v2 matcher=v2 dispatch=mihomo"
-
-    func testCoreStatusDecodesTheV2SummaryAndTreatsAnEmptyOneAsNone() throws {
-        let json = #"{"running":true,"v2":"\#(Self.v2Line)"}"#
-        XCTAssertEqual(try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8)).v2Summary, Self.v2Line)
-        XCTAssertNil(try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true}"#.utf8)).v2Summary)
-        XCTAssertNil(try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true,"v2":""}"#.utf8)).v2Summary)
-        XCTAssertNil(try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true,"v2":7}"#.utf8)).v2Summary, "a wrong type is dropped")
-    }
+    private static let v2Line = "Rust · 已跳过 3 个无效或不支持的节点"
 
     func testRuntimeStatusCarriesTheV2SummaryOnlyWhileTheCoreRuns() {
         let state = RoutingState()
@@ -114,11 +103,7 @@ final class DiagnosticsBundleTests: XCTestCase {
         XCTAssertNil(ProviderMessageHandler.status(of: state, core: CoreStatusReport(running: false, v2Summary: Self.v2Line)).v2Summary)
     }
 
-    func testFakeIPSaveFailureReachesTheAppOnlyWhileTheCoreRuns() throws {
-        let json = #"{"running":true,"fakeIPPersistFailing":true,"fakeIPPersistErrors":3}"#
-        XCTAssertTrue(try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8)).fakeIPPersistFailing)
-        XCTAssertFalse(try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true}"#.utf8)).fakeIPPersistFailing)
-        XCTAssertFalse(try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true,"fakeIPPersistFailing":"yes"}"#.utf8)).fakeIPPersistFailing, "a wrong type is dropped")
+    func testFakeIPSaveFailureReachesTheAppOnlyWhileTheCoreRuns() {
         let state = RoutingState()
         state.setCoreRunning(true)
         XCTAssertEqual(ProviderMessageHandler.status(of: state, core: CoreStatusReport(running: true, fakeIPPersistFailing: true)).fakeIPPersistFailing, true)
@@ -132,7 +117,7 @@ final class DiagnosticsBundleTests: XCTestCase {
         let files = Dictionary(uniqueKeysWithValues: DiagnosticsBundle.entries(for: input).map {
             ($0.name, String(decoding: $0.data, as: UTF8.self)) })
         XCTAssertEqual(files["AppRoute-diagnostics/v2-summary.txt"], Self.v2Line + "\n")
-        XCTAssertFalse(try XCTUnwrap(files["AppRoute-diagnostics/routing-status.json"]).contains("v2="), "the line is written once")
+        XCTAssertFalse(try XCTUnwrap(files["AppRoute-diagnostics/routing-status.json"]).contains(Self.v2Line), "the line is written once")
         XCTAssertNil(DiagnosticsBundle.entries(for: makeInput()).first { $0.name.hasSuffix("v2-summary.txt") }, "no file without a line")
     }
 

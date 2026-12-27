@@ -1,13 +1,9 @@
+import CryptoKit
 import XCTest
 
 final class TrafficTodayTests: XCTestCase {
-    private func report(_ json: String) throws -> CoreStatusReport {
-        try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8))
-    }
-
     func testStatusCarriesTodaysTraffic() throws {
-        let core = try report(#"{"running":true,"traffic":{"day":"2026-10-08","proxy":123456789012,"direct":42}}"#)
-        XCTAssertEqual(core.traffic, TrafficToday(day: "2026-10-08", proxy: 123_456_789_012, direct: 42))
+        let core = CoreStatusReport(running: true, traffic: TrafficToday(day: "2026-10-08", proxy: 123_456_789_012, direct: 42))
         let state = RoutingState(policies: [], coreRunning: true)
         let status = ProviderMessageHandler.status(of: state, core: core)
         XCTAssertEqual(status.traffic?.proxy, 123_456_789_012)
@@ -17,17 +13,13 @@ final class TrafficTodayTests: XCTestCase {
         XCTAssertEqual(decoded.status?.traffic, status.traffic)
     }
 
-    func testAbsentOrMalformedTrafficIsUnknownNotZero() throws {
-        XCTAssertNil(try report(#"{"running":true}"#).traffic)
-        XCTAssertNil(try report(#"{"running":true,"traffic":null}"#).traffic)
-        XCTAssertNil(try report(#"{"running":true,"traffic":{"day":"2026-10-08","proxy":-1,"direct":0}}"#).traffic)
-        XCTAssertNil(try report(#"{"running":true,"traffic":{"day":"yesterday","proxy":1,"direct":0}}"#).traffic)
-        XCTAssertNil(try report(#"{"running":true,"traffic":{"proxy":1,"direct":0}}"#).traffic)
-        XCTAssertNil(try report(#"{"running":true,"traffic":"lots"}"#).traffic)
-        // The rest of the status still decodes.
-        XCTAssertTrue(try report(#"{"running":true,"traffic":[1]}"#).running)
-        // A quiet day is a real zero.
-        XCTAssertEqual(try report(#"{"running":true,"traffic":{"day":"2026-10-08","proxy":0,"direct":0}}"#).traffic?.total, 0)
+    func testMalformedTrafficIsUnknownNotZero() throws {
+        for json in ["null", #"{"day":"2026-10-08","proxy":-1,"direct":0}"#,
+                     #"{"day":"yesterday","proxy":1,"direct":0}"#, #"{"proxy":1,"direct":0}"#, #""lots""#, "[1]"] {
+            XCTAssertThrowsError(try JSONDecoder().decode(TrafficToday.self, from: Data(json.utf8)), json)
+        }
+        let quiet = #"{"day":"2026-10-08","proxy":0,"direct":0}"#
+        XCTAssertEqual(try JSONDecoder().decode(TrafficToday.self, from: Data(quiet.utf8)).total, 0)
     }
 
     func testReplyFromAnOlderExtensionDecodesWithoutTraffic() throws {
@@ -36,8 +28,8 @@ final class TrafficTodayTests: XCTestCase {
         XCTAssertNil(reply.status?.traffic)
     }
 
-    func testNotReportedWhileTheCoreIsNotRunning() throws {
-        let core = try report(#"{"running":false,"traffic":{"day":"2026-10-08","proxy":5,"direct":5}}"#)
+    func testNotReportedWhileTheCoreIsNotRunning() {
+        let core = CoreStatusReport(running: false, traffic: TrafficToday(day: "2026-10-08", proxy: 5, direct: 5))
         let status = ProviderMessageHandler.status(of: RoutingState(policies: [], coreRunning: false), core: core)
         XCTAssertNil(status.traffic)
     }
@@ -119,4 +111,30 @@ private final class Counter: @unchecked Sendable {
 private final class Counts: Sendable {
     let status = Counter()
     let traffic = Counter()
+
+    /// The iPhone reads the core's ledger itself while the tunnel is off.
+    func testTheStoredDayIsReadFromTheCoresLedger() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("traffic-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
+        func read(_ date: Date = noon) -> TrafficToday? { TrafficToday.stored(in: home, on: date, calendar: calendar) }
+        func write(_ body: String, hash: Data? = nil) throws {
+            let data = Data(body.utf8)
+            try ((hash ?? Data(SHA256.hash(data: data))) + data).write(to: home.appendingPathComponent("traffic.v1.json"))
+        }
+        XCTAssertNil(read(), "no file")
+        let body = #"{"version":1,"days":{"2026-12-26":{"direct":1,"proxy":2},"2026-12-27":{"direct":30,"proxy":40}}}"#
+        try write(body)
+        XCTAssertEqual(read(), TrafficToday(day: "2026-12-27", proxy: 40, direct: 30))
+        XCTAssertNil(read(noon.addingTimeInterval(86400)), "yesterday's figures are not today's")
+        try write(body, hash: Data(count: 32))
+        XCTAssertNil(read(), "a damaged file")
+        try write(#"{"version":2,"days":{"2026-12-27":{"direct":30,"proxy":40}}}"#)
+        XCTAssertNil(read(), "a later format")
+        try write(#"{"version":1,"days":{"2026-12-27":{"direct":0,"proxy":0}}}"#)
+        XCTAssertNil(read(), "nothing counted")
+    }
 }

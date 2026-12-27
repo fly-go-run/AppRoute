@@ -133,6 +133,41 @@ struct TailscaleStatus: Codable, Equatable, Sendable {
     }
 }
 
+/// What the Mac's and the iPhone's Tailscale pages say and offer; Android has the same words (Tailnet.kt).
+extension TailscaleStatus {
+    /// The state row's value.
+    var line: String {
+        if problem == "start-failed" { return "无法启动" }
+        if problem == "tailnet-lock" { return "Tailnet Lock 验证未通过" }
+        switch state {
+        case .running: return "已连接"
+        case .needsLogin: return "需要登录"
+        case .expired: return "登录已过期"
+        case .needsApproval: return "等待管理员批准"
+        case .starting: return "正在连接"
+        case .stopped: return "已停止"
+        }
+    }
+
+    var canLogin: Bool { state == .needsLogin || state == .expired }
+    /// Whenever the node is up, starting or stopped, so a stuck node has a way out.
+    var canReconnect: Bool { state == .running || state == .needsApproval || state == .starting || state == .stopped }
+    /// The device is on a tailnet (or waiting for approval on one).
+    var canLogout: Bool { state == .running || state == .needsApproval }
+}
+
+extension TailscaleStatus.Peer {
+    /// The copy items of a device's menu: the name, the address, and the IPv6 address when there is one.
+    var copyItems: [(title: String, value: String)] {
+        var items = [("拷贝名称", name)]
+        if let v4 = ips.first(where: { !$0.contains(":") }) { items.append(("拷贝地址", v4)) }
+        if let v6 = ips.first(where: { $0.contains(":") }) {
+            items.append((ips.contains { !$0.contains(":") } ? "拷贝 IPv6 地址" : "拷贝地址", v6))
+        }
+        return items
+    }
+}
+
 /// The Tailscale actions the app asks the extension for.
 enum TailscaleAction: Equatable, Sendable {
     case login, logout, reconnect

@@ -30,9 +30,8 @@ final class NodeTestTests: XCTestCase {
         XCTAssertEqual(results, [NodeTestResult(index: 0, ms: 86), NodeTestResult(index: 1, failure: "timeout")])
         // The wrong number of results is no answer (a row would otherwise show another link's delay).
         XCTAssertNil(ProviderExchange.interpretNodeTests(Data(json.utf8), count: 3))
-        // The core's own report: an odd entry is dropped, the rest stay.
-        let report = try JSONDecoder().decode(CoreNodeTestReport.self, from: Data(#"{"results":[{"index":0,"ms":"x"},{"nope":1},{"index":2,"failure":"auth"}]}"#.utf8))
-        XCTAssertEqual(report.results, [NodeTestResult(index: 0), NodeTestResult(index: 2, failure: "auth")])
+        let malformedDelay = try JSONDecoder().decode(NodeTestResult.self, from: Data(#"{"index":0,"ms":"x"}"#.utf8))
+        XCTAssertEqual(malformedDelay, NodeTestResult(index: 0))
     }
 
     // MARK: The extension's handler

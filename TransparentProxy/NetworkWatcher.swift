@@ -10,9 +10,11 @@ final class NetworkWatcher: @unchecked Sendable {
     private var monitor: NWPathMonitor?
     private var store: SCDynamicStore?
     private let coordinator: NetworkChangeCoordinator
-    /// Service DNS configuration (IN1): read again on start, on wake and, debounced, when a service's DNS entry changes.
+    /// Service DNS configuration (IN1): read on start, on wake and when a service's DNS entry changes.
     private var dnsTracker = DNSConfigTracker()
-    private var dnsDebounce: DispatchWorkItem?
+    private var poolWatch: DispatchSourceTimer?
+    private var interfacePools: FakeIPOccupancy = []
+    private var routePools: FakeIPOccupancy = []
     /// What the primary interface is, as of the latest path update (watcher queue only), told with every event for the event log.
     private let interfaceKind = InterfaceKindBox()
 
@@ -37,14 +39,24 @@ final class NetworkWatcher: @unchecked Sendable {
         }, apply: { apply($0, kind.value) })
     }
 
-    func start() {
-        queue.async { [self] in
+    func start(watchFakePools: Bool) {
+        // Publish the initial exclusions before the core can issue answers.
+        queue.sync { [self] in
             guard monitor == nil else { return }
+            if watchFakePools {
+                // A route-only VPN change need not change NWPath or DNS.
+                let timer = DispatchSource.makeTimerSource(queue: queue)
+                timer.schedule(deadline: .now() + 15, repeating: 15, leeway: .seconds(2))
+                timer.setEventHandler { [weak self] in self?.readDNSConfiguration() }
+                poolWatch = timer
+                timer.resume()
+            }
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { [weak self] path in
                 // Always on the watcher's queue (the monitor runs there).
                 self?.interfaceKind.value = Self.kind(of: path)
                 self?.coordinator.pathChanged(Self.fingerprint(of: path))
+                if self?.poolWatch != nil { self?.readDNSConfiguration() }
             }
             monitor.start(queue: queue)
             self.monitor = monitor
@@ -59,8 +71,8 @@ final class NetworkWatcher: @unchecked Sendable {
             monitor = nil
             if let store { SCDynamicStoreSetDispatchQueue(store, nil) }
             store = nil
-            dnsDebounce?.cancel()
-            dnsDebounce = nil
+            poolWatch?.cancel()
+            poolWatch = nil
             coordinator.cancel()
         }
     }
@@ -89,7 +101,9 @@ final class NetworkWatcher: @unchecked Sendable {
             watcher.systemStateChanged()
             // A VPN's resolver coming, going or moving shows only in the per-service DNS entries.
             let dnsKeys = (changedKeys as? [String] ?? []).filter { $0.hasPrefix("State:/Network/") && $0.hasSuffix("/DNS") }
-            if !dnsKeys.isEmpty { watcher.dnsConfigurationChanged() }
+            // A VPN's first query can arrive before route debounce expires.
+            // Revoke a departed virtual resolver just as promptly.
+            if !dnsKeys.isEmpty || watcher.poolWatch != nil { watcher.readDNSConfiguration() }
         }, &context) else { return }
         let keys = ["State:/Network/Global/DNS", "State:/Network/Global/IPv4", "State:/Network/Global/IPv6"] as CFArray
         let patterns = ["State:/Network/Service/[^/]+/IPv4", NetworkDNSDomains.serviceDNSPattern] as CFArray
@@ -105,22 +119,22 @@ final class NetworkWatcher: @unchecked Sendable {
         coordinator.pathChanged(Self.fingerprint(of: monitor.currentPath))
     }
 
-    /// Runs on the watcher's queue. The updates of one connect (servers, domains, order) arrive in a burst: only the last counts.
-    private func dnsConfigurationChanged() {
-        dnsDebounce?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.readDNSConfiguration() }
-        dnsDebounce = item
-        queue.asyncAfter(deadline: .now() + 1, execute: item)
-    }
-
     /// Re-reads the split-DNS zones and sends them to the core when they differ; any change of the DNS configuration also makes
     /// the core drop its DNS caches (nothing is closed). Runs on the watcher's queue.
     private func readDNSConfiguration() {
-        dnsDebounce = nil
         let snapshot = NetworkDNSDomains.current()
-        resolversRead(SystemResolverSet(servers: snapshot.servers))
-        EmbeddedCore.setSplitDNSZones(snapshot.zones)
-        if dnsTracker.observe(signature: snapshot.signature) { EmbeddedCore.refreshDNS() }
+        let resolvers = SystemResolverSet(servers: snapshot.servers)
+        resolversRead(resolvers)
+        var occupied: FakeIPOccupancy = []
+        if poolWatch != nil {
+            // A failed scan cannot release a previously observed range.
+            if let current = FakeIPOccupancy.interfaces() { interfacePools = current }
+            if let current = FakeIPOccupancy.routes() { routePools = current }
+            occupied = interfacePools.union(routePools)
+        }
+        let updated = EmbeddedCore.setSystemDNS(zones: snapshot.zones, resolvers: resolvers.descriptions,
+                                                occupied: occupied)
+        if dnsTracker.observe(signature: snapshot.signature), !updated { EmbeddedCore.refreshDNS() }
     }
 
     // MARK: fingerprint
@@ -150,7 +164,9 @@ final class NetworkWatcher: @unchecked Sendable {
                                   gateways: router.map { [$0] } ?? [],
                                   dnsServers: systemDNSServers(store),
                                   routeIPv4: routeV4, routeIPv6: routeV6,
-                                  physicalAddresses: addresses)
+                                  physicalAddresses: addresses,
+                                  serviceIPv4: globalV4?["PrimaryService"] as? String,
+                                  serviceIPv6: globalV6?["PrimaryService"] as? String)
     }
 
     private static func globalState(_ store: SCDynamicStore?, _ family: String) -> [String: Any]? {

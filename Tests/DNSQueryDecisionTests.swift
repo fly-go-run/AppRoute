@@ -15,6 +15,7 @@ final class DNSQueryDecisionTests: XCTestCase {
     func testOrdinaryNamesGetFakes() {
         for type in [DNSRecordType.a, DNSRecordType.aaaa, DNSRecordType.https, DNSRecordType.svcb] {
             XCTAssertEqual(decide(question("github.com", type)), .fake, "type \(type)")
+            XCTAssertEqual(decide(question("github.com", type), access: .strict), .fake, "type \(type)")
         }
         XCTAssertEqual(decide(question("use-application-dns.net")), .fake, "the core answers it with NXDOMAIN")
         XCTAssertEqual(decide(question("raw.githubusercontent.com")), .fake)
@@ -26,6 +27,19 @@ final class DNSQueryDecisionTests: XCTestCase {
         XCTAssertEqual(decide(question("github.com"), fakes: false), .forward)
         XCTAssertEqual(decide(question("github.com", DNSRecordType.aaaa), fakes: false), .forward)
         XCTAssertEqual(decide(nil, fakes: false), .forward)
+    }
+
+    func testStrictAppsRefuseQueriesThatWouldNeedForwarding() {
+        for name in ["printer.local", "nas", "router.home.arpa", "ipv4only.arpa", "captive.apple.com",
+                     "_dns.resolver.arpa", "git.corp.example.com"] {
+            XCTAssertEqual(decide(question(name), access: .strict, supplemental: ["corp.example.com"]), .refuse, name)
+        }
+        for type in [DNSRecordType.a, DNSRecordType.aaaa] {
+            XCTAssertEqual(decide(question("github.com", type), fakes: false, access: .strict), .refuse)
+        }
+        for fakes in [true, false] {
+            XCTAssertEqual(decide(nil, fakes: fakes, access: .strict), .refuse)
+        }
     }
 
     func testLocalNamesAreForwarded() {
@@ -63,8 +77,10 @@ final class DNSQueryDecisionTests: XCTestCase {
     func testOtherQueryTypesAndClassesAreForwarded() {
         for type: UInt16 in [2, 5, 6, 12, 15, 16, 33, 255] { // NS CNAME SOA PTR MX TXT SRV ANY
             XCTAssertEqual(decide(question("github.com", type)), .forward, "type \(type)")
+            XCTAssertEqual(decide(question("github.com", type), access: .strict), .refuse, "type \(type)")
         }
         XCTAssertEqual(decide(question("github.com", qclass: 3)), .forward, "CHAOS")
+        XCTAssertEqual(decide(question("github.com", qclass: 3), access: .strict), .refuse, "CHAOS")
     }
 
     func testBlockedAndUnverifiedAppsAreRefusedNeverForwarded() {
@@ -82,6 +98,7 @@ final class DNSQueryDecisionTests: XCTestCase {
     func testOwnQueriesAreForwardedUnchanged() {
         XCTAssertEqual(decide(question("github.com"), own: true), .forward, "the core's own lookups never get a fake")
         XCTAssertEqual(decide(question("github.com"), access: .blocked, own: true), .forward)
+        XCTAssertEqual(decide(question("github.com"), access: .strict, own: true), .forward)
     }
 
     func testDirectAppsAreForwardedNeverFaked() {
@@ -134,6 +151,28 @@ final class DNSQueryDecisionTests: XCTestCase {
         // 禁止联网 on the resolver is judged as before.
         let blocked = AppPolicy(match: .executable(path: "/usr/sbin/mDNSResponder"), displayName: "mDNSResponder", action: .block)
         XCTAssertEqual(RoutingState(policies: [blocked], coreRunning: true).snapshot.dnsAccess(identity: byPath), .blocked)
+    }
+
+    func testAStrictAppIsNeverGivenAForward() {
+        let names = ["github.com", "x.local", "nas", "captive.apple.com", "_dns.resolver.arpa", "corp.example.com", "a.b.c.d"]
+        for name in names {
+            for type: UInt16 in [1, 2, 5, 12, 15, 16, 28, 33, 64, 65, 255] {
+                for fakes in [true, false] {
+                    XCTAssertNotEqual(decide(question(name, type), fakes: fakes, access: .strict, supplemental: ["corp.example.com"]), .forward,
+                                      "\(name) type \(type) fakes \(fakes)")
+                }
+            }
+        }
+    }
+
+    /// The core may have stopped between the decision and the answer: a fake that cannot be had is forwarded for an
+    /// ordinary app and refused for a strict one.
+    func testAFakeThatCannotBeHadIsRefusedForAStrictApp() {
+        XCTAssertEqual(DNSQueryDecision.finalAction(.fake, access: .strict, fakeAnswerAvailable: false), .refuse)
+        XCTAssertEqual(DNSQueryDecision.finalAction(.fake, access: .allowed, fakeAnswerAvailable: false), .forward)
+        XCTAssertEqual(DNSQueryDecision.finalAction(.fake, access: .strict, fakeAnswerAvailable: true), .fake)
+        XCTAssertEqual(DNSQueryDecision.finalAction(.refuse, access: .strict, fakeAnswerAvailable: false), .refuse)
+        XCTAssertEqual(DNSQueryDecision.finalAction(.forward, access: .allowed, fakeAnswerAvailable: false), .forward)
     }
 
     func testGate() {
@@ -234,6 +273,39 @@ private extension Data {
 }
 
 final class FakeIPRangeTests: XCTestCase {
+    func testCompetingInterfacesAndDedicatedRoutes() throws {
+        XCTAssertEqual(FakeIPOccupancy.occupied(address: 0xc6120001, mask: 0xfffe0000), .both)
+        XCTAssertEqual(FakeIPOccupancy.occupied(address: 0xc6132345, mask: .max), .spare)
+        XCTAssertEqual(FakeIPOccupancy.occupied(address: 0xc0a86401, mask: 0xffffff00), [])
+        func route(_ second: UInt8, _ mask: UInt8, flags: Int32 = RTF_UP) -> [UInt8] {
+            var message = rt_msghdr()
+            message.rtm_flags = flags
+            message.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK
+            message.rtm_msglen = UInt16(MemoryLayout<rt_msghdr>.size + 24)
+            return withUnsafeBytes(of: message) { Array($0) }
+                + [8, 2, 0, 0, 198, second, 0, 0, 8, 2, 0, 0, 10, 0, 0, 1, 6, 0, 0, 0, 255, mask, 0, 0]
+        }
+        let first = route(18, 255)
+        let second = route(19, 255)
+        XCTAssertEqual(first.withUnsafeBytes(FakeIPOccupancy.parse), .primary)
+        XCTAssertEqual((first + second).withUnsafeBytes(FakeIPOccupancy.parse), .both)
+        XCTAssertEqual(route(18, 254).withUnsafeBytes(FakeIPOccupancy.parse), .both)
+        XCTAssertEqual(route(18, 0).withUnsafeBytes(FakeIPOccupancy.parse), [])
+        XCTAssertEqual(route(18, 255, flags: RTF_UP | RTF_WASCLONED).withUnsafeBytes(FakeIPOccupancy.parse), [])
+        XCTAssertNil(Array(first.dropLast()).withUnsafeBytes(FakeIPOccupancy.parse))
+    }
+
+    func testAlternatePoolUsesActualOwnershipAndReservesDNSPortOnly() throws {
+        let range = try XCTUnwrap(FakeIPRange(cidr: "198.18.0.1/16"))
+        let resolver = SystemResolverSet(servers: ["198.19.0.10"])
+        let literal = try XCTUnwrap(RoutePreviewDecision.IPLiteral("::ffff:198.19.0.10"))
+        XCTAssertTrue(literal.isFakeIP(in: range, claim: { $0 == 0xc613000a }))
+        XCTAssertFalse(literal.isFakeIP(in: range, claim: { _ in true }, dns: resolver))
+        XCTAssertFalse(range.contains(octets: [198,18,0,10], claim: { _ in false }))
+        XCTAssertTrue(range.contains(octets: [198,19,0,10], claim: { _ in nil }))
+        XCTAssertFalse(range.contains(octets: [192,168,100,1], claim: { _ in true }))
+    }
+
     func testPrefixCheck() throws {
         let range = try XCTUnwrap(FakeIPRange(cidr: "198.18.0.1/16"))
         XCTAssertFalse(range.contains("198.18.0.2"))
@@ -322,11 +394,12 @@ final class EnhancedModeSwitchOffTests: XCTestCase {
             CoreConfigurationKey.shareLinks: "trojan://pw@example.com:443#a", CoreConfigurationKey.controllerSecret: "s",
         ]
         XCTAssertEqual(try CoreStartSettings(providerConfiguration: base).fakeIP, FakeIPResolution())
-        XCTAssertEqual(try CoreStartSettings(providerConfiguration: base).fakeIP.coreMode, 0)
         var on = base
         on[CoreConfigurationKey.enhancedMode] = true
         on[CoreConfigurationKey.fakeIPRange] = "198.18.0.1/16"
-        XCTAssertEqual(try CoreStartSettings(providerConfiguration: on).fakeIP.coreMode, 1)
+        let fake = try CoreStartSettings(providerConfiguration: on).fakeIP
+        XCTAssertTrue(fake.issuing)
+        XCTAssertEqual(fake.rangeText, "198.18.0.1/16")
     }
 
     func testNoDNSProxyConfigurationIsCreatedWhileOff() {

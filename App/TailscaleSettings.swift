@@ -103,15 +103,15 @@ struct TailscaleSettings: View {
                 if status?.state == .starting {
                     ProgressView().controlSize(.small).accessibilityLabel("Tailscale 正在连接")
                 }
-                if TailscaleText.canLogin(status) {
+                if status?.canLogin == true {
                     Button("登录") { perform { await controller.tailscaleLogin() } }
                         .accessibilityLabel("登录 Tailscale")
                 }
-                if TailscaleText.canReconnect(status) {
+                if status?.canReconnect == true {
                     Button("重新连接") { perform { await controller.tailscaleReconnect() } }
                         .accessibilityLabel("重新连接 Tailscale")
                 }
-                if TailscaleText.canLogout(status) {
+                if status?.canLogout == true {
                     Button("退出登录…") { askLogout = true }
                         .accessibilityLabel("退出登录 Tailscale")
                 }
@@ -192,7 +192,7 @@ struct TailscaleSettings: View {
                         if let address = peer.address { addressValue(address) }
                     }
                     .contextMenu {
-                        ForEach(TailscaleText.copyItems(for: peer), id: \.title) { item in
+                        ForEach(peer.copyItems, id: \.title) { item in
                             Button(item.title) { copy(item.value) }
                         }
                     }

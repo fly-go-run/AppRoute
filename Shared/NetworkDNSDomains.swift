@@ -65,13 +65,12 @@ enum NetworkDNSDomains {
     /// Reads the dynamic store (empty when it cannot be read).
     static func current() -> Snapshot {
         guard let store = SCDynamicStoreCreate(nil, "AppRoute" as CFString, nil, nil) else { return Snapshot() }
-        let global = SCDynamicStoreCopyValue(store, globalDNSKey as CFString) as? [String: Any]
-        var services: [String: [String: Any]] = [:]
-        if let keys = SCDynamicStoreCopyKeyList(store, serviceDNSPattern as CFString) as? [String] {
-            for key in keys {
-                if let value = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any] { services[key] = value }
-            }
-        }
+        // Read the global and scoped resolvers together, even while a VPN
+        // is replacing a service. Never mix two generations of the store.
+        guard var services = SCDynamicStoreCopyMultiple(store, [globalDNSKey] as CFArray,
+                                                       [serviceDNSPattern] as CFArray) as? [String: [String: Any]]
+        else { return Snapshot() }
+        let global = services.removeValue(forKey: globalDNSKey)
         let list = Array(services.values)
         return Snapshot(zones: splitZones(services: list), searchDomains: searchDomains(global: global, services: list),
                         servers: serverAddresses(global: global, services: list),

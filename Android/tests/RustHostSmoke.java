@@ -36,6 +36,10 @@ public final class RustHostSmoke {
         check("192.0.2.1:53".equals(network.upstream(addresses, false)));
         check(network.upstream(addresses, true) == null);
         check(network.upstream(addresses.subList(0, 3), false) == null);
+        var handover = List.of(InetAddress.getByName("198.19.255.255"), InetAddress.getByName("::ffff:198.18.0.2"),
+                InetAddress.getByName("192.168.100.1"));
+        check("192.168.100.1:53".equals(network.upstream(handover, false)));
+        check(network.upstream(handover, true) == null);
         var v6 = InetAddress.getByName("2001:db8::1");
         check(("[" + v6.getHostAddress() + "]:53").equals(network.upstream(List.of(v6), false)));
 

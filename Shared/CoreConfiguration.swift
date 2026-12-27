@@ -59,13 +59,13 @@ enum CoreConfigurationKey {
 enum CoreDefaults {
     static let controllerPort = 19190
     /// Default loopback HTTP/SOCKS5 mixed proxy port when the user enables it in Settings.
-    static let mixedPort = 7890
+    static let mixedPort = ProxyDefaults.mixedPort
     /// The select group the app's node picker controls. The core always creates it, containing
     /// 自动选择 (url-test over all nodes), every imported node, and DIRECT.
-    static let selectGroup = "节点选择"
-    static let autoGroup = "自动选择"
-    /// The Clash-compatible default fake-ip range (also Surge's and Shadowrocket's: two such clients cannot run at once).
-    static let fakeIPRange = "198.18.0.1/16"
+    static let selectGroup = ProxyDefaults.selectGroup
+    static let autoGroup = ProxyDefaults.autoGroup
+    /// Starting pool for enhanced mode. Existing mappings remain owned by the core.
+    static let fakeIPRange = ProxyDefaults.fakeIPRange
 }
 
 /// How the extension handled a flow; recorded in the flow log.

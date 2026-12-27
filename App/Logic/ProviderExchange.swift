@@ -18,10 +18,6 @@ enum ProviderExchange {
         try JSONEncoder().encode(ProviderMessage.applyRouting(appPolicies: policies, rules: rules, mode: mode))
     }
 
-    static func pauseRequest(_ paused: Bool) throws -> Data {
-        try JSONEncoder().encode(ProviderMessage.setRoutingPaused(paused))
-    }
-
     static func nodesRequest(shareLinks: String) throws -> Data {
         try JSONEncoder().encode(ProviderMessage.applyNodes(shareLinks: shareLinks))
     }

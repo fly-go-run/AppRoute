@@ -460,6 +460,41 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(TodayMemory.load(from: defaults), today)
     }
 
+    // MARK: 最近 7 天
+
+    func testTheWeekIsTodayAndTheSixDaysBeforeIt() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        // A Sunday.
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
+        func day(_ name: String, _ proxy: Int64) throws -> TrafficToday { try XCTUnwrap(TrafficToday(day: name, proxy: proxy, direct: 1)) }
+        let history = try [day("2026-12-20", 900), day("2026-12-21", 100), day("2026-12-26", 400), day("2026-12-28", 800)]
+        let week = try XCTUnwrap(TrafficWeek.make(history: history, today: day("2026-12-27", 200), on: noon, calendar: calendar))
+        XCTAssertEqual(week.days.map(\.label), ["周一", "周二", "周三", "周四", "周五", "周六", "今天"])
+        XCTAssertEqual(week.days.map(\.proxy), [100, 0, 0, 0, 0, 400, 200], "last Sunday and a day ahead stay out")
+        XCTAssertNil(week.days[1].traffic, "an unknown day is not a 0")
+        XCTAssertEqual(week.proxy, 700)
+        XCTAssertEqual(week.share(of: week.days[5]), 1)
+        XCTAssertEqual(week.share(of: week.days[6]), 0.5)
+        // Off all day today: the days before it still stand.
+        XCTAssertEqual(TrafficWeek.make(history: history, today: nil, on: noon, calendar: calendar)?.proxy, 500)
+        // Today alone is its own tile already; a direct-only past day has no bar to draw.
+        XCTAssertNil(TrafficWeek.make(history: [], today: try day("2026-12-27", 200), on: noon, calendar: calendar))
+        XCTAssertNil(TrafficWeek.make(history: [try day("2026-12-26", 0)], today: nil, on: noon, calendar: calendar))
+    }
+
+    func testTheHistoryTakesTheCoresRowsAndRoundTripsThroughTheDefaults() throws {
+        let defaults = isolatedDefaults()
+        XCTAssertEqual(TrafficHistory.load(from: defaults), [])
+        let old = try (1...20).map { try XCTUnwrap(TrafficToday(day: String(format: "2026-12-%02d", $0), proxy: 1, direct: 0)) }
+        let newer = try XCTUnwrap(TrafficToday(day: "2026-12-20", proxy: 9, direct: 9))
+        let merged = TrafficHistory.merging([newer], into: old)
+        XCTAssertEqual(merged.count, 14)
+        XCTAssertEqual(merged.first?.day, "2026-12-07")
+        XCTAssertEqual(merged.last, newer)
+        TrafficHistory.save(merged, to: defaults)
+        XCTAssertEqual(TrafficHistory.load(from: defaults), merged)
+    }
+
     // MARK: events
 
     func testABlockingProblemIsTold() {
@@ -491,7 +526,7 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(OverviewProbeExit(isOn: true, isServing: false, mode: .rule, groups: live), .preparing)
     }
 
-    func testTheExitCardIsGreyWithoutDelayWhileStopped() {
+    func testTheExitCardHasNoDelayWhileStopped() {
         let remembered = [group(CoreDefaults.selectGroup, current: "日本 Reality", node: "日本 Reality")]
         let card = ExitCardContent.make(isRunning: false, mode: .rule, live: [group(CoreDefaults.selectGroup, current: "x", node: "x")], remembered: remembered)
         XCTAssertEqual(card?.name, "日本 Reality")
@@ -503,8 +538,9 @@ final class OverviewTests: XCTestCase {
         let live = [group(CoreDefaults.selectGroup, current: "香港 Reality", node: "香港 Reality", delay: .milliseconds(86))]
         let card = ExitCardContent.make(isRunning: true, mode: .direct, live: live, remembered: [])
         XCTAssertEqual(card, ExitCardContent(name: "直连", flag: nil, delay: nil, groupLabel: nil, isStopped: false))
-        // Switched off, the mode is not in force: the node it will use.
-        XCTAssertEqual(ExitCardContent.make(isRunning: false, mode: .direct, live: [], remembered: live)?.name, "香港 Reality")
+        // Switched off: what the next start will do, since the mode can be chosen while off.
+        XCTAssertEqual(ExitCardContent.make(isRunning: false, mode: .direct, live: [], remembered: live),
+                       ExitCardContent(name: "直连", flag: nil, delay: nil, groupLabel: nil, isStopped: true))
     }
 
     func testTheGroupSelectedDirectShowsDirectWithoutDelay() {

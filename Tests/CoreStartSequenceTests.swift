@@ -82,6 +82,11 @@ final class CoreStartSequenceTests: XCTestCase {
         XCTAssertEqual(h.events, ["settings", "complete", "timer 15", "start-core", "core-started"])
         XCTAssertEqual(h.completionResults, ["ok"])
         XCTAssertTrue(h.timerCancelled)
+        // A callback queued before cancellation must not fail a running core.
+        let events = h.events
+        h.fireTimerIgnoringCancel()
+        XCTAssertEqual(h.events, events)
+        XCTAssertEqual(h.completionResults, ["ok"])
     }
 
     func testFailedCoreStillCompletesWithoutError() {
@@ -126,16 +131,6 @@ final class CoreStartSequenceTests: XCTestCase {
         XCTAssertEqual(h.completionResults, ["ok"])
         XCTAssertFalse(h.events.contains("core-started"))
         XCTAssertEqual(h.events.filter { $0.hasPrefix("core-failed") }.count, 2)
-    }
-
-    func testTimerFiringAfterTheCoreFinishedDoesNothing() {
-        let h = Harness()
-        h.sequence.begin()
-        h.runCore()
-        // A timer already queued when it was cancelled still runs: it must not fail a running core.
-        h.fireTimerIgnoringCancel()
-        XCTAssertEqual(h.events, ["settings", "complete", "timer 15", "start-core", "core-started"])
-        XCTAssertEqual(h.completionResults, ["ok"])
     }
 
     // MARK: cancelled and superseded starts

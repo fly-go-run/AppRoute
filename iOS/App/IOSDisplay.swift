@@ -68,17 +68,6 @@ enum IOSDisplay {
         }
     }
 
-    static func tailscale(_ state: TailscaleStatus.State) -> String {
-        switch state {
-        case .running: return "已连接"
-        case .needsLogin: return "需要登录"
-        case .needsApproval: return "等待批准"
-        case .starting: return "正在连接"
-        case .expired: return "已过期"
-        case .stopped: return "已停止"
-        }
-    }
-
     static func onOff(_ on: Bool) -> String { on ? "开启" : "关闭" }
 
     /// Host for a list row: the port only when it is not the usual web port.

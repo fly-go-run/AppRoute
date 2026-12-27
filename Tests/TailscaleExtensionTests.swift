@@ -89,10 +89,11 @@ final class TailscaleExtensionTests: XCTestCase {
     func testThePeriodicStatusCarriesTheSummaryNeverTheLink() throws {
         // A core that (wrongly) sent the link and peers in its status: the extension drops both.
         let json = """
-        {"running":true,"tailscale":{"enabled":true,"state":"needs-login","authURL":"\(fakeURL)",
-         "peers":[{"name":"nas","ips":["100.1.1.1"],"online":true}]}}
+        {"enabled":true,"state":"needs-login","authURL":"\(fakeURL)",
+         "peers":[{"name":"nas","ips":["100.1.1.1"],"online":true}]}
         """
-        let report = try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8))
+        let node = try JSONDecoder().decode(TailscaleStatus.self, from: Data(json.utf8))
+        let report = CoreStatusReport(running: true, tailscale: node)
         XCTAssertEqual(report.tailscale?.state, .needsLogin)
         XCTAssertNil(report.tailscale?.authURL)
         XCTAssertEqual(report.tailscale?.peers, [])

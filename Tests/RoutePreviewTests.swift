@@ -289,7 +289,7 @@ final class RoutePreviewTests: XCTestCase {
         XCTAssertEqual(replies.withLock { $0 }, 1)
         // Every other message keeps its place in the serial order.
         processor.handle(try ProviderExchange.statusRequest()) { _ in }
-        processor.handle(try ProviderExchange.pauseRequest(true)) { _ in }
+        processor.handle(try ProviderExchange.request(policies: [], rules: "", mode: .rule)) { _ in }
         XCTAssertEqual(serial.work.count, 2)
         XCTAssertEqual(background.work.count, 1)
         XCTAssertFalse(ProviderMessageProcessor.isPreview(try ProviderExchange.configurationRequest(

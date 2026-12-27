@@ -76,13 +76,6 @@ final class UDPWireTests: XCTestCase {
 
 private let udpApp = CoreIdentity(executablePath: "/Applications/Udp.app/Contents/MacOS/Udp", bundleIdentifier: "com.udp", signingIdentifier: "com.udp")
 
-private final class FakeHandle: LiveFlowHandle, @unchecked Sendable {
-    private let lock = NSLock()
-    private var kinds: [FlowCloseKind] = []
-    func terminate(_ kind: FlowCloseKind) { lock.lock(); kinds.append(kind); lock.unlock() }
-    var terminated: [FlowCloseKind] { lock.lock(); defer { lock.unlock() }; return kinds }
-}
-
 final class UDPPolicyChangeTests: XCTestCase {
     private func policy(_ action: AppPolicy.Action, strict: Bool = false) -> AppPolicy {
         AppPolicy(match: .bundle(identifier: "com.udp", path: "/Applications/Udp.app"), displayName: "Udp", action: action, strict: strict)
@@ -147,7 +140,7 @@ final class UDPPolicyChangeTests: XCTestCase {
 
     func testRegistryEndsUDPAndTCPFlowsByTheirOwnRules() {
         let registry = LiveFlowRegistry()
-        let udp = FakeHandle(), tcp = FakeHandle()
+        let udp = RecordingHandle(), tcp = RecordingHandle()
         let udpID = UUID(), tcpID = UUID()
         registry.register(token: 1, flowID: udpID, identity: udpApp, handle: udp, transport: .udp)
         registry.register(token: 2, flowID: tcpID, identity: udpApp, handle: tcp, transport: .tcp)
@@ -167,7 +160,7 @@ final class UDPPolicyChangeTests: XCTestCase {
 
     func testAUDPFlowDecidedBeforeStrictWasTurnedOnIsEndedWhenItRegisters() {
         let registry = LiveFlowRegistry()
-        let handle = FakeHandle()
+        let handle = RecordingHandle()
         let s = state([policy(.proxy(target: "HK"))])
         let decidedUnder = s.snapshot
         s.setPolicies([policy(.proxy(target: "HK"), strict: true)]) // lands between the decision and the registration
@@ -326,6 +319,81 @@ final class UDPFlowPumpTests: XCTestCase {
                        "the source the core reports, in order, empty payloads included")
     }
 
+    func testManyIndependentUDPAssociations() throws {
+        let done = expectation(description: "all finished")
+        done.expectedFulfillmentCount = 128
+        let pairs = (0..<128).map { _ in (pair(), FakeUDPFlow()) }
+        let packet = try XCTUnwrap(UDPWire.encode(datagram(ip4(192, 0, 2, 1), 4444, "tail")))
+        for (fds, flow) in pairs { _ = start(flow, fds.pump, finished: done) }
+        for (fds, _) in pairs {
+            coreSend(fds.core, packet)
+            coreSend(fds.core, UDPWire.closeMessage)
+        }
+        wait(for: [done], timeout: 5)
+        for (_, flow) in pairs {
+            XCTAssertEqual(flow.writtenCount, 1)
+            XCTAssertEqual(flow.closed, [nil])
+        }
+    }
+
+    func testNormalCloseAfterReplyInSameBatch() throws {
+        for _ in 0..<20 {
+            let (fd, core) = pair()
+            let flow = FakeUDPFlow()
+            let reply = datagram(ip4(192, 0, 2, 1), 4444, "tail")
+            coreSend(core, try XCTUnwrap(UDPWire.encode(reply)))
+            coreSend(core, Data([0, 0]))
+            let done = expectation(description: "finished")
+            _ = start(flow, fd, finished: done)
+            wait(for: [done], timeout: 2)
+            XCTAssertEqual(flow.written, [[reply]])
+            XCTAssertEqual(flow.closed, [nil])
+        }
+    }
+
+    func testDrainWhileWriting() throws {
+        enum End { case success, failure, revoke, timeout, refused }
+        for end in [End.success, .failure, .revoke, .timeout, .refused] {
+            let (fd, core) = pair()
+            let flow = FakeUDPFlow()
+            flow.completeWrites = false
+            let done = expectation(description: "finished")
+            let pump = start(flow, fd, finished: done)
+            let packet = try XCTUnwrap(UDPWire.encode(datagram(ip4(192, 0, 2, 1), 4444, "tail")))
+            coreSend(core, packet)
+            eventually("first write") { flow.writtenCount == 1 }
+            coreSend(core, packet)
+            coreSend(core, Data([0, end == .refused ? 1 : 0]))
+            if end != .refused {
+                usleep(30_000)
+                XCTAssertTrue(flow.closed.isEmpty)
+            }
+            switch end {
+            case .success:
+                flow.failWrites(nil)
+                eventually("second write") { flow.writtenCount == 2 }
+                flow.failWrites(nil)
+            case .failure: flow.failWrites(NSError(domain: "test", code: 1))
+            case .revoke: pump.terminate(.hostUnreachable)
+            case .timeout, .refused: break
+            }
+            wait(for: [done], timeout: 2)
+            flow.failWrites(nil)
+            let stats = pump.droppedCounters // barrier after the late completion
+            XCTAssertEqual(stats.drainTimeouts, end == .timeout ? 1 : 0)
+            XCTAssertEqual(stats.writeFailures, end == .failure ? 1 : 0)
+            XCTAssertEqual(stats.replies, 2)
+            XCTAssertEqual(stats.peakToFlow, 1)
+            let expected: FlowCloseKind? = switch end {
+            case .success: nil
+            case .revoke: .hostUnreachable
+            case .refused: .refused
+            default: .aborted
+            }
+            XCTAssertEqual(flow.closed, [expected])
+        }
+    }
+
     func testTheCoresCloseMessageEndsTheFlowWithItsReason() {
         for (reason, expected) in [(UInt8(1), FlowCloseKind.refused), (2, .hostUnreachable), (3, .aborted)] {
             let (pumpFD, core) = pair()
@@ -440,6 +508,46 @@ final class UDPFlowPumpTests: XCTestCase {
         while let message = coreReceive(core, within: 0.1) { last = message }
         XCTAssertEqual(last, UDPWire.abortMessage)
         XCTAssertEqual(UDPFlowPump.defaultIdleTimeout, 300, "the figure of the spec, as in the core")
+    }
+
+    func testStalledCoreBacksOffThenDrainsInOrder() throws {
+        let (pumpFD, core) = pair(buffer: 256 << 10)
+        let flow = FakeUDPFlow()
+        let pump = start(flow, pumpFD)
+        defer { pump.terminate(.aborted) }
+        let payload = String(repeating: "x", count: 1193)
+        let batch = (1...256).map { datagram(ip4(1, 1, 1, 1), UInt16($0), payload) }
+        flow.app(sends: batch)
+        eventually("socket pressure") { pump.droppedCounters.writeBackoffs > 0 }
+        let start = ProcessInfo.processInfo.systemUptime
+        let initial = pump.droppedCounters.writeBackoffs
+        usleep(200_000)
+        let retries = pump.droppedCounters.writeBackoffs - initial
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertLessThanOrEqual(retries, 6 + Int(elapsed / 0.020))
+        for datagram in batch {
+            XCTAssertEqual(decode(try XCTUnwrap(coreReceive(core))), .datagram(datagram))
+        }
+        XCTAssertEqual(pump.droppedCounters.droppedToCore, 0)
+        let again = datagram(ip4(2, 2, 2, 2), 9, "after")
+        flow.app(sends: [again])
+        XCTAssertEqual(decode(try XCTUnwrap(coreReceive(core))), .datagram(again))
+    }
+
+    func testTerminationInterruptsUploadBackoff() {
+        let (pumpFD, _) = pair(buffer: 256 << 10)
+        let flow = FakeUDPFlow()
+        let done = expectation(description: "closed while blocked")
+        let pump = start(flow, pumpFD, finished: done)
+        let packet = datagram(ip4(1, 1, 1, 1), 9, String(repeating: "x", count: 1193))
+        flow.app(sends: Array(repeating: packet, count: 256))
+        eventually("pending retry") { pump.droppedCounters.writeBackoffs >= 3 }
+        pump.terminate(.aborted)
+        wait(for: [done], timeout: 1)
+        let atClose = pump.droppedCounters.writeBackoffs
+        usleep(50_000)
+        XCTAssertEqual(pump.droppedCounters.writeBackoffs, atClose)
+        XCTAssertEqual(flow.closed, [.aborted])
     }
 
     func testTheQueueTowardsTheCoreIsBoundedAndNothingIsLostSilently() throws {

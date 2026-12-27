@@ -117,8 +117,20 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     struct Counters: Equatable, Sendable {
         /// Datagrams not sent to the core: queue full, or not representable (payload or name too large).
         var droppedToCore = 0
+        /// Deferred attempts when the native socket cannot accept a whole datagram.
+        var writeBackoffs = 0
         /// Replies not delivered: the queue towards the app was full, or the message was oversize or malformed.
         var droppedToFlow = 0
+        var uploads = 0
+        var replies = 0
+        var peakToCore = 0
+        var peakToFlow = 0
+        var writeFailures = 0
+        var drainTimeouts = 0
+        var lifetime: TimeInterval = 0
+        var lastActivityUptime: TimeInterval = 0
+        var end = ""
+
     }
 
     private let flow: UDPFlowTransport
@@ -126,26 +138,29 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private let queue: DispatchQueue
     private let idleTimeout: TimeInterval
     private let maxQueued: Int
-    private let now: @Sendable () -> Date
+    private let now: @Sendable () -> TimeInterval
+    private let started: TimeInterval
+    private let report: (@Sendable (Counters) -> Void)?
     private var onFinish: (@Sendable () -> Void)?
 
     private var toCore = CursorQueue<Data>()
     private var toFlow = CursorQueue<UDPDatagram>()
+    private var drainingReplies = false
     private var inputEnded = false
     private var flowReading = false
     private var flowWriting = false
     private var readSource: DispatchSourceRead?
-    private var writeSource: DispatchSourceWrite?
-    private var writeSuspended = false
-    private var activeSources = 0
-    private var lastActivity: Date
+    private var consecutiveBlocks = 0
+    private var readerActive = false
+    private var lastActivity: TimeInterval
     private var closed = false
     private var fdClosed = false
     private var counters = Counters()
 
     /// - Parameter onFinish: called once after everything is closed.
     init(flow: UDPFlowTransport, fd: Int32, idleTimeout: TimeInterval = defaultIdleTimeout,
-         maxQueued: Int = defaultMaxQueued, now: @escaping @Sendable () -> Date = { Date() },
+         maxQueued: Int = defaultMaxQueued, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         report: (@Sendable (Counters) -> Void)? = nil,
          onFinish: (@Sendable () -> Void)? = nil) {
         self.flow = flow
         self.fd = fd
@@ -153,7 +168,9 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         self.maxQueued = maxQueued
         self.now = now
         self.onFinish = onFinish
-        lastActivity = now()
+        self.report = report
+        started = now()
+        lastActivity = started
         queue = DispatchQueue(label: "\(AppIdentifiers.macAppBundleID).udp-pump.flow", target: Self.workers)
     }
 
@@ -186,19 +203,21 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
 
     /// Ends the flow from outside (its app's policy changed): the app sees the error for `kind`.
     func terminate(_ kind: FlowCloseKind) {
-        queue.async { [self] in close(kind) }
+        queue.async { [self] in close(kind, cause: "terminated") }
     }
 
     // MARK: flow -> core
 
     private func readFromFlow() {
-        guard !closed, !inputEnded, !flowReading, toCore.isEmpty else { return }
+        guard !closed, !drainingReplies, !inputEnded, !flowReading, toCore.isEmpty else { return }
         flowReading = true
-        flow.readDatagrams { [self] datagrams, error in
+        flow.readDatagrams { [weak self] datagrams, error in
+            guard let self else { return }
             queue.async { [self] in
                 flowReading = false
                 guard !closed else { return }
                 if error != nil { close(.aborted); return }
+                guard !drainingReplies else { return }
                 guard let datagrams else {
                     // Keep the descriptor and policy registration until the core acknowledges the
                     // EOF. Its pending first datagram may still be selecting or dialing an exit.
@@ -206,7 +225,8 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                     toCore.append(UDPWire.closeMessage)
                     flushToCore()
                     queue.asyncAfter(deadline: .now() + 7) { [weak self] in
-                        self?.close(nil) // one second beyond the core's six-second drain budget
+                        guard let self, !drainingReplies else { return }
+                        close(nil) // one second beyond the core's six-second drain budget
                     }
                     return
                 }
@@ -214,14 +234,17 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                     readFromFlow()
                     return
                 }
-                lastActivity = now()
+                let timestamp = now()
                 for datagram in datagrams {
                     guard let message = UDPWire.encode(datagram) else {
                         counters.droppedToCore += 1
                         continue
                     }
+                    counters.uploads += 1
+                    lastActivity = timestamp
                     if toCore.count < maxQueued { toCore.append(message) } else { counters.droppedToCore += 1 }
                 }
+                counters.peakToCore = max(counters.peakToCore, toCore.count)
                 flushToCore()
             }
         }
@@ -231,14 +254,14 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         while let message = toCore.first {
             let sent = message.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }
             if sent >= 0 {
+                consecutiveBlocks = 0
                 toCore.popFirst()
                 continue
             }
             switch errno {
             case EINTR: continue
             case EAGAIN, ENOBUFS:
-                // The core is not reading as fast as the app sends: keep the queue (bounded) and wait for room.
-                waitUntilWritable()
+                retryUpload()
                 return
             case EMSGSIZE:
                 toCore.popFirst()
@@ -251,27 +274,18 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         readFromFlow()
     }
 
-    private func waitUntilWritable() {
-        if let source = writeSource {
-            if writeSuspended {
-                writeSuspended = false
-                source.resume()
-            }
-            return
-        }
-        let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-        source.setEventHandler { [self] in
-            guard !closed else { return }
-            if !writeSuspended {
-                source.suspend()
-                writeSuspended = true
-            }
+    // A Darwin datagram socket can stay "writable" even when the peer's
+    // queue cannot fit our message. Rearming a write source then busy-loops.
+    // Only one retry can exist: the head stays queued, pausing reads until
+    // flushToCore drains it. A prolonged stall needs fewer wakeups.
+    private func retryUpload() {
+        let delay = consecutiveBlocks >= 25 ? 250 : min(1 << min(consecutiveBlocks, 5), 20)
+        consecutiveBlocks += 1
+        counters.writeBackoffs += 1
+        queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
+            guard let self, !closed, !drainingReplies else { return }
             flushToCore()
         }
-        source.setCancelHandler { [self] in sourceDidCancel() }
-        activeSources += 1
-        writeSource = source
-        source.resume()
     }
 
     // MARK: core -> flow
@@ -280,7 +294,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         source.setEventHandler { [self] in readFromCore() }
         source.setCancelHandler { [self] in sourceDidCancel() }
-        activeSources += 1
+        readerActive = true
         readSource = source
         source.resume()
     }
@@ -290,7 +304,7 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         defer { UDPReceiveBufferPool.shared.release(buffer) }
         // Bounded per event so one busy flow does not hold its queue; the source fires again while data is left.
         for _ in 0..<Self.batch {
-            guard !closed else { return }
+            guard !closed, !drainingReplies else { return }
             let count = Darwin.recv(fd, buffer, UDPReceiveBufferPool.bufferSize, 0)
             if count < 0 {
                 let err = errno
@@ -303,14 +317,22 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
                 counters.droppedToFlow += 1 // larger than any valid message: truncated or hostile
                 continue
             }
-            lastActivity = now()
             let message = UDPWire.decode(UnsafeRawBufferPointer(start: buffer, count: count))
             switch message {
             case let .datagram(datagram):
                 if inputEnded { continue }
-                if toFlow.count < maxQueued { toFlow.append(datagram) } else { counters.droppedToFlow += 1 }
+                lastActivity = now()
+                counters.replies += 1
+                if toFlow.count < maxQueued {
+                    toFlow.append(datagram)
+                    counters.peakToFlow = max(counters.peakToFlow, toFlow.count)
+                } else { counters.droppedToFlow += 1 }
             case let .close(reason):
-                close(reason.flowCloseKind, tellCore: false)
+                if reason == .normal, flowWriting || !toFlow.isEmpty {
+                    drainReplies()
+                } else {
+                    close(reason.flowCloseKind, tellCore: false)
+                }
                 return
             case nil:
                 counters.droppedToFlow += 1
@@ -319,17 +341,37 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         writeToFlow()
     }
 
+    // A normal close can follow a reply in the very same recv batch. The pump remains
+    // registered (and revocable) until NE acknowledges the last write or the deadline wins.
+    private func drainReplies() {
+        drainingReplies = true
+        cancelReadSource()
+        toCore.removeAll()
+        queue.asyncAfter(deadline: .now() + 1) { [self] in
+            guard !closed else { return }
+            counters.drainTimeouts += 1
+            close(.aborted, tellCore: false, cause: "drain-timeout")
+        }
+        writeToFlow()
+    }
+
     private func writeToFlow() {
-        guard !closed, !inputEnded, !flowWriting, !toFlow.isEmpty else { return }
+        guard !closed, !flowWriting, !inputEnded || drainingReplies else { return }
+        guard !toFlow.isEmpty else {
+            if drainingReplies { close(nil, tellCore: false) }
+            return
+        }
         let batch = toFlow.popBatch(maxCount: Self.batch)
         flowWriting = true
-        flow.writeDatagrams(batch) { [self] error in
+        flow.writeDatagrams(batch) { [weak self] error in
+            guard let self else { return }
             queue.async { [self] in
                 flowWriting = false
                 guard !closed else { return }
-                if inputEnded { return }
+                if inputEnded && !drainingReplies { return }
                 if error != nil {
-                    close(.aborted)
+                    counters.writeFailures += 1
+                    close(.aborted, cause: "write-error")
                 } else {
                     writeToFlow()
                 }
@@ -340,11 +382,11 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     // MARK: closing and idle
 
     private func scheduleIdleCheck() {
-        let due = lastActivity.addingTimeInterval(idleTimeout)
-        queue.asyncAfter(deadline: .now() + max(0.01, due.timeIntervalSince(now()))) { [weak self] in
-            guard let self, !closed else { return }
-            if now().timeIntervalSince(lastActivity) >= idleTimeout {
-                close(nil)
+        let due = lastActivity + idleTimeout
+        queue.asyncAfter(deadline: .now() + max(0.01, due - now())) { [weak self] in
+            guard let self, !closed, !drainingReplies else { return }
+            if now() - lastActivity >= idleTimeout {
+                close(nil, cause: "idle")
             } else {
                 scheduleIdleCheck()
             }
@@ -352,15 +394,18 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
     }
 
     /// - Parameter tellCore: send the core a close message first (it does not notice a closed descriptor until it writes).
-    private func close(_ kind: FlowCloseKind?, tellCore: Bool = true) {
+    private func close(_ kind: FlowCloseKind?, tellCore: Bool = true, cause: String? = nil) {
         guard !closed else { return }
         closed = true
-        if tellCore {
+        counters.lifetime = now() - started
+        counters.lastActivityUptime = lastActivity
+        counters.end = cause ?? kind.map { String(describing: $0) } ?? (inputEnded ? "eof" : "normal")
+        report?(counters)
+        if tellCore && !drainingReplies {
             UDPWire.abortMessage.withUnsafeBytes { _ = Darwin.send(fd, $0.baseAddress, $0.count, 0) }
         }
         flow.close(kind)
         cancelReadSource()
-        cancelWriteSource()
         toCore.removeAll()
         toFlow.removeAll()
         closeFDIfPossible()
@@ -374,25 +419,14 @@ final class UDPFlowPump: @unchecked Sendable, LiveFlowHandle {
         readSource = nil
     }
 
-    /// A suspended source only delivers its cancel handler after it is resumed.
-    private func cancelWriteSource() {
-        guard let source = writeSource else { return }
-        writeSource = nil
-        source.cancel()
-        if writeSuspended {
-            writeSuspended = false
-            source.resume()
-        }
-    }
-
     private func sourceDidCancel() {
-        activeSources -= 1
+        readerActive = false
         closeFDIfPossible()
     }
 
-    /// The descriptor is closed only after the sources watching it are gone, so a recycled fd number is never polled.
+    /// The descriptor is closed only after the read source is gone, so a recycled fd number is never polled.
     private func closeFDIfPossible() {
-        if closed, activeSources == 0, !fdClosed {
+        if closed, !readerActive, !fdClosed {
             fdClosed = true
             Darwin.close(fd)
         }

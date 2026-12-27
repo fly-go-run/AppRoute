@@ -12,12 +12,6 @@ enum SecretURLs {
         let urls = configuration[CoreConfigurationKey.secretURLs] as? [String: String] ?? [:]
         return sources.merging(urls) { _, new in new }
     }
-
-    /// The JSON object the core takes (`AppRouteCoreStartOwned`, `AppRouteCoreApply`); "" for none.
-    static func json(_ urls: [String: String]) -> String {
-        guard !urls.isEmpty, let data = try? JSONSerialization.data(withJSONObject: urls, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "" }
-        return String(decoding: data, as: UTF8.self)
-    }
 }
 
 /// The newest subscription URLs the extension knows: the provider configuration's at start, then whatever the app sends

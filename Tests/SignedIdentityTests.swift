@@ -409,13 +409,6 @@ private struct LegacyPolicy: Decodable, Equatable {
     }
 }
 
-private final class RecordingHandle: LiveFlowHandle, @unchecked Sendable {
-    private let lock = NSLock()
-    private var kinds: [FlowCloseKind] = []
-    func terminate(_ kind: FlowCloseKind) { lock.lock(); kinds.append(kind); lock.unlock() }
-    var terminated: [FlowCloseKind] { lock.lock(); defer { lock.unlock() }; return kinds }
-}
-
 final class SignedIdentityReviewTests: XCTestCase {
     private let path = "/Users/me/.local/share/claude/versions/2.1.2"
     private let newer = "/Users/me/.local/share/claude/versions/2.1.3"

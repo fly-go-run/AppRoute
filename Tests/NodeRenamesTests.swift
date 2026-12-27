@@ -71,18 +71,7 @@ final class NodeRenamesTests: XCTestCase {
     /// PL2-M1: the core's `applyRenames` (iOS and Android save with it) and this app's mover give the same profile; both
     /// read rust-core/tests/conformance/renames.json (the core in rust-core/tests/selections.rs).
     func testProfileMovesMatchTheCoresApplyRenames() throws {
-        struct Case: Decodable {
-            let name: String
-            let profile: RoutingProfile
-            let moves: [String: String]
-            let existing: [String]
-            let count: Int
-            let result: RoutingProfile
-        }
-        struct File: Decodable { let cases: [Case] }
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let data = try Data(contentsOf: root.appendingPathComponent("rust-core/tests/conformance/renames.json"))
-        let cases = try JSONDecoder().decode(File.self, from: data).cases
+        let cases = try RenameFixture.load()
         XCTAssertFalse(cases.isEmpty)
         for c in cases {
             var config = ProxyConfiguration(providerConfiguration: nil)

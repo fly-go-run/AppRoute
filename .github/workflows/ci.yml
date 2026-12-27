@@ -28,6 +28,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.91.1
         with:
           components: rustfmt, clippy
+      - run: python3 scripts/sync-defaults.py --check
+      - run: python3 -B scripts/test_sync_defaults.py
       - name: Platform conditions only shrink (PL1)
         run: scripts/check-platform-cfg.sh
 

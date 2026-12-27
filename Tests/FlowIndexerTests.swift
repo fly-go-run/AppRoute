@@ -1,18 +1,7 @@
 import XCTest
 
 /// The off-main aggregation publishes what `FlowIndex` would have produced on the main actor.
-final class FlowIndexerTests: XCTestCase {
-    private var dir: URL!
-    private var log: URL { dir.appendingPathComponent("flows.jsonl") }
-    private var rotated: URL { dir.appendingPathComponent("flows.1.jsonl") }
-
-    override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("AppRouteTests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: dir) }
-
+final class FlowIndexerTests: FlowLogTestCase {
     private final class Box: @unchecked Sendable { var snapshots: [FlowIndexer.Snapshot] = [] }
 
     private func record(_ app: String, host: String, at second: Double) -> FlowRecord {

@@ -56,7 +56,7 @@ internal data class ModuleConfig(val items: List<RouteModule> = emptyList(), val
                     require(++count <= 12 && !secrets.has(name) && name !in local)
                     secrets.put(name,r.value)
                     sets.put(JSONObject().put("name",name).put("url","secret:$name")
-                        .put("format","text").put("behavior", if (r.kind == "DOMAIN-SET") "domain" else "classical").put("interval",86400))
+                        .put("format","text").put("behavior", if (r.kind == "DOMAIN-SET") "domain" else "classical").put("interval",ProxyDefaults.RULE_INTERVAL))
                     name
                 }
                 lines.add("$kind,$value,$target" + if (r.noResolve) ",no-resolve" else "")

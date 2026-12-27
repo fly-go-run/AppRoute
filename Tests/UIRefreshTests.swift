@@ -59,16 +59,12 @@ final class UIRefreshTests: XCTestCase {
     }
 }
 
-private struct DelayFixture: ControllerAPI {
+private struct DelayFixture: TestController {
     func proxies() async throws -> ProxiesResponse {
         let names = (0..<64).map { "Node \($0)" }
         var entries = Dictionary(uniqueKeysWithValues: names.map { ($0, ProxyEntry(name: $0, type: "Vless")) })
         entries["Selector"] = ProxyEntry(name: "Selector", type: "Selector", now: names[0], all: names)
         return ProxiesResponse(proxies: entries)
     }
-    func select(group: String, node: String) async throws {}
     func delay(of node: String) async throws -> DelayResult { .milliseconds(42) }
-    func connections() async throws -> ConnectionsResponse { .init(connections: []) }
-    func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
-    func updateRuleProvider(name: String) async throws {}
 }

@@ -58,6 +58,8 @@ systemctl enable --now approuted
 
 OpenWrt 的 `/var` 是指向内存盘 `/tmp` 的链接，重启后清空。在 YAML 中设置 `home_dir: /etc/approuted/state`，手动选择、今日流量和订阅缓存才能在重启后保留。Rust 版在闪存上每 15 分钟最多写一次流量，停止服务和 WAN 变化时立即写入。数据目录位于内存盘时，启动日志会给出提示。
 
+新安装使用 `real-ip` 和默认规则时，`dns.cn_ip_fallback` 默认为 `geoip-cn`。普通未分类域名的 A 查询可能先发给直连 DNS，最多等待 900 毫秒。符合条件时采用国内应答，再由 `RULE-SET,geoip-cn,DIRECT` 决定直连。严格查询不做这次试探。需要避免这次查询时可显式设置 `cn_ip_fallback: ""`。升级保留已有配置，空字符串仍表示关闭。自定义规则需同时检查 IP 规则集和分流顺序，详见 [R66S 验证步骤](../r66s/README.md)。
+
 升级时请使用同一版本的二进制、启动脚本、守护脚本和防火墙脚本。守护脚本从当前进程获取启动时的 DNS 模式。修改 `dns.mode` 后需要重启服务，热加载会保留原模式。
 
 启动时会向本机的 approuted DNS 和 dnsmasq 分别查询 A 记录。探测先尝试 `baidu.com`，失败后尝试 `example.com`。收到可用地址后才会写入 `/tmp/approuted.ready`。如果 dnsmasq 重启失败或探测持续失败，守护脚本会撤回接管规则和 DNS 转发配置。可用 `logread -e approuted` 查看失败原因。

@@ -25,7 +25,10 @@ pub fn prepare(nodes: &[Node], defs: Vec<Definition>) -> Result<HashMap<String, 
     })) {
         if !valid_name(&d.node)
             || !valid_name(&d.via)
-            || matches!(d.via.as_str(), "节点选择" | "DIRECT" | "REJECT")
+            || matches!(
+                d.via.as_str(),
+                crate::defaults::SELECT | "DIRECT" | "REJECT"
+            )
             || chains.insert(d.node, d.via).is_some()
         {
             return Err("invalid chain or duplicate landing".into());

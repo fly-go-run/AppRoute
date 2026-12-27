@@ -1,8 +1,7 @@
 import Foundation
 
-/// The enhanced-mode switch (E0, `docs/specs/E0-enhanced-mode-prototype.md`). Hidden on purpose, no UI:
-/// `defaults write org.approute.AppRoute EnhancedMode -bool YES`, then stop and start AppRoute so the extension is started
-/// with it. Off (the default) means nothing about it reaches the configuration and no DNS proxy configuration is created.
+/// Settings → General → 增强模式. Off by default, so a fresh installation
+/// creates no DNS proxy configuration.
 enum EnhancedModeSwitch {
     static let defaultsKey = "EnhancedMode"
 

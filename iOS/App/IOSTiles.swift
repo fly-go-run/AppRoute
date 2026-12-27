@@ -221,6 +221,8 @@ struct IOSMoreMenu<Content: View>: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body.weight(.semibold))
+                // A fixed grey: inside a menu `.secondary` is a paler accent colour.
+                .foregroundStyle(Color(.secondaryLabel))
                 .frame(width: 30, height: 30)
                 .background(Color(.tertiarySystemFill), in: Circle())
                 .contentShape(Circle())

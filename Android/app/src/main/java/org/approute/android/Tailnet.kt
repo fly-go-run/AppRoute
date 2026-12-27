@@ -1,17 +1,27 @@
 package org.approute.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,17 +43,17 @@ internal object TailnetLogin {
 }
 
 private val hostLabel = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
-private val states = mapOf("starting" to "正在连接", "running" to "已连接", "needs-login" to "待登录",
-    "needs-approval" to "待管理员批准", "expired" to "登录已过期", "stopped" to "已停止")
+private val states = mapOf("starting" to "正在连接", "running" to "已连接", "needs-login" to "需要登录",
+    "needs-approval" to "等待管理员批准", "expired" to "登录已过期", "stopped" to "已停止")
 
 private enum class Action(val code: Int) { STATUS(0), LOGIN(1), LOGOUT(2), RECONNECT(3) }
 
 @Composable
-internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
+internal fun TailnetPage(bottom: Dp, demo: JSONObject?, back: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     val vpn by TunnelService.state.collectAsStateWithLifecycle()
-    var enabled by remember { mutableStateOf(settings.tailnet) }
+    var enabled by remember { mutableStateOf(demo != null || settings.tailnet) }
     var name by remember { mutableStateOf(settings.tailnetName) }
     val editable = vpn.phase == Phase.OFF
     val connected = enabled && vpn.phase == Phase.ON
@@ -52,6 +62,7 @@ internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
     var action by remember { mutableStateOf(Action.STATUS) }
     var error by remember { mutableStateOf<String?>(null) }
     var unavailable by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
 
     LifecycleStartEffect(Unit) {
@@ -67,6 +78,7 @@ internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
             confirmLogout = false
             return@LaunchedEffect
         }
+        if (demo != null) { status = demo; action = Action.STATUS; return@LaunchedEffect }
         val request = action
         var attempts = 0
         while (true) {
@@ -79,7 +91,7 @@ internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
             unavailable = reply == null
             if (reply == null) {
                 if (request != Action.STATUS) {
-                    error = "操作未完成，请重试"
+                    error = "操作未完成，稍后再试"
                     break
                 }
                 delay(5000)
@@ -88,7 +100,7 @@ internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
             if (request == Action.LOGIN) {
                 if (!link.isNullOrBlank()) {
                     if (!TailnetLogin.accepts(link)) {
-                        error = "无法验证登录地址"
+                        error = "无法验证登录链接"
                     } else {
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
@@ -102,7 +114,7 @@ internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
                 }
                 if (reply.optString("state") in listOf("running", "needs-approval")) break
                 if (++attempts >= 30) {
-                    error = "获取登录地址超时，请重试"
+                    error = "没有拿到登录链接，稍后再试"
                     break
                 }
                 delay(500)
@@ -114,99 +126,106 @@ internal fun TailnetPage(bottom: Dp, back: () -> Unit) {
 
     val info = status
     val state = info?.optString("state")
+    val problem = info?.optString("problem").orEmpty()
     val peers = info?.optJSONArray("peers")
     val devices = List(peers?.length() ?: 0) { peers!!.getJSONObject(it) }
     BackHandler(onBack = back)
     Screen("Tailscale", bottom, back = back) {
-        item {
+        item("switch") {
             Panel {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = RowHeight),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("启用", Modifier.weight(1f))
-                    Switch(checked = enabled, enabled = editable, onCheckedChange = {
-                        settings.tailnet = it
-                        enabled = it
-                        error = null
-                    })
+                Row(Modifier.fillMaxWidth().toggleable(enabled, enabled = editable, role = Role.Switch) {
+                    settings.tailnet = it
+                    enabled = it
+                    error = null
+                }.heightIn(min = RowHeight).padding(horizontal = CardInset), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tailscale", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Toggle(enabled, null, enabled = editable)
                 }
-                if (enabled) {
-                    HorizontalDivider()
-                    if (editable) {
-                        OutlinedTextField(name, { input ->
-                            name = input.lowercase().take(63)
-                            if (hostLabel.matches(name)) settings.tailnetName = name
-                        }, label = { Text("设备名") }, singleLine = true, isError = !hostLabel.matches(name),
-                            modifier = Modifier.fillMaxWidth().padding(16.dp))
-                    } else CardRow("设备名", settings.tailnetName)
-                }
+                if (enabled) CardRow("设备名", name, if (editable) { { naming = true } } else null)
             }
-            val note = when {
-                !editable -> "请先断开 AppRoute，再更改开关或设备名。"
-                enabled && !hostLabel.matches(name) -> "仅可使用小写字母、数字和中间的连字符。当前生效的设备名为 ${settings.tailnetName}。"
-                enabled -> "回到首页连接 AppRoute，然后在这里登录。标记为直连的应用不会经过此隧道。"
-                else -> "在同一个 VPN 中访问 Tailscale 设备，无需启动第二个 VPN。"
+            when {
+                !editable -> Note("断开 AppRoute 后可更改")
+                enabled -> Note("连接 AppRoute 后运行")
             }
-            Text(note, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (enabled) Note("直连应用不能访问 tailnet")
         }
-        if (connected) {
-            item {
-                Panel {
-                    CardRow("状态", when {
-                        unavailable -> "暂时不可用"
-                        info?.optString("problem") == "tailnet-lock" -> "Tailnet Lock 验证未通过"
-                        info?.has("problem") == true -> "启动失败"
-                        else -> states[state] ?: "读取中"
-                    })
-                    info?.optString("tailnet")?.takeIf { it.isNotBlank() }?.let { CardRow("网络", it) }
-                    info?.optJSONArray("ips")?.optString(0)?.let { SelectionContainer { CardRow("本机地址", it) } }
-                    info?.optString("suffix")?.takeIf { it.isNotBlank() }?.let { CardRow("MagicDNS", it) }
-                    Row(Modifier.padding(horizontal = 8.dp)) {
-                        val ready = action == Action.STATUS
-                        if (state in listOf("needs-login", "expired", "stopped") && info?.has("problem") != true) {
-                            TextButton(enabled = ready, onClick = { error = null; action = Action.LOGIN }) {
-                                Text(if (ready) "登录 Tailscale" else "正在获取登录地址…")
-                            }
-                        } else if (info?.optString("problem") == "tailnet-lock") {
-                            TextButton(enabled = ready, onClick = { error = null; action = Action.RECONNECT }) { Text("重试验证") }
-                        } else if (state == "running" || state == "needs-approval") {
-                            TextButton(enabled = ready, onClick = { error = null; action = Action.RECONNECT }) { Text("重新连接") }
-                            TextButton(enabled = ready, onClick = { confirmLogout = true }) { Text("退出登录") }
-                        }
+        if (connected) item("status") {
+            Panel {
+                CardRow("状态", when {
+                    unavailable -> "暂时不可用"
+                    problem == "tailnet-lock" -> "Tailnet Lock 验证未通过"
+                    problem.isNotEmpty() -> "无法启动"
+                    else -> states[state] ?: "正在读取状态"
+                })
+                info?.optString("tailnet")?.takeIf { it.isNotBlank() }?.let { CardRow("Tailnet", it) }
+                info?.optJSONArray("ips")?.optString(0)?.takeIf { it.isNotEmpty() }?.let { CopyRow("本机地址", it, listOf("拷贝地址" to it)) }
+                info?.optString("suffix")?.takeIf { it.isNotBlank() }?.let { CardRow("MagicDNS", it) }
+                if (!unavailable && state in states) Row(Modifier.padding(horizontal = CardInset - 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val ready = action == Action.STATUS
+                    if (state == "needs-login" || state == "expired") {
+                        TextButton({ error = null; action = Action.LOGIN }, enabled = ready) { Text("登录…") }
+                    } else TextButton({ error = null; action = Action.RECONNECT }, enabled = ready) { Text("重新连接") }
+                    if (state == "running" || state == "needs-approval") {
+                        TextButton({ confirmLogout = true }, enabled = ready) { Text("退出登录…") }
                     }
+                    if (!ready) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
                 }
-                error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
             }
-            if (devices.isNotEmpty()) item {
-                Text("设备", Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
-            }
+            (error ?: "需要管理员确认设备签名".takeIf { problem == "tailnet-lock" })?.let { Note(it) }
+        }
+        if (devices.isNotEmpty()) {
+            item("devices") { PanelSlice(first = true, last = false) { CardTitle("设备") } }
             itemsIndexed(devices) { i, peer ->
-                PanelSlice(i == 0, i == devices.lastIndex) {
-                    if (i > 0) HorizontalDivider()
-                    SelectionContainer {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(peer.optString("name"), Modifier.weight(1f))
-                                Text(if (peer.optBoolean("online")) "在线" else "离线",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                            peer.optJSONArray("ips")?.let { ips ->
-                                for (j in 0 until ips.length()) Text(ips.getString(j),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                PanelSlice(first = false, last = i == devices.lastIndex) {
+                    val label = peer.optString("name")
+                    val ips = peer.optJSONArray("ips").let { a -> List(a?.length() ?: 0) { a!!.getString(it) } }
+                    val v4 = ips.firstOrNull { ':' !in it }
+                    val v6 = ips.firstOrNull { ':' in it }
+                    CopyRow(label, if (peer.optBoolean("online")) "在线" else "离线", listOfNotNull("拷贝名称" to label,
+                        v4?.let { "拷贝地址" to it }, v6?.let { (if (v4 != null) "拷贝 IPv6 地址" else "拷贝地址") to it }))
                 }
             }
         }
     }
-    if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false },
-        title = { Text("退出 Tailscale？") }, text = { Text("下次访问此网络需要重新登录。") },
-        confirmButton = { TextButton(onClick = {
-            confirmLogout = false
-            error = null
-            action = Action.LOGOUT
-        }) { Text("退出登录") } },
-        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消") } })
+    if (naming) HostnameDialog(name, { naming = false }) { settings.tailnetName = it; name = it }
+    if (confirmLogout) Dialog("退出登录 Tailscale？", { confirmLogout = false },
+        text = { Text("再次使用需要重新登录。") },
+        confirm = { TextButton({ confirmLogout = false; error = null; action = Action.LOGOUT }, colors = Confirming) { Text("退出登录") } },
+        cancel = { TextButton({ confirmLogout = false }) { Text("取消") } })
+}
+
+@Composable
+private fun HostnameDialog(name: String, close: () -> Unit, save: (String) -> Unit) {
+    var draft by rememberSaveable { mutableStateOf(name) }
+    val valid = hostLabel.matches(draft)
+    val submit = { if (valid) { save(draft); close() } }
+    Dialog("设备名", close,
+        text = {
+            OutlinedTextField(draft, { draft = it.trim().lowercase().take(63) }, singleLine = true, shape = FieldShape, isError = !valid,
+                supportingText = if (valid) null else { { Text("只能用小写字母、数字和中间的连字符") } },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }))
+        },
+        confirm = { TextButton(submit, enabled = valid && draft != name) { Text("保存") } },
+        cancel = { TextButton(close) { Text("取消") } })
+}
+
+/** A row whose touch opens the menu that copies what it names. */
+@Composable
+private fun CopyRow(name: String, value: String, items: List<Pair<String, String>>) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        CardRow(name, value) { open = true }
+        Box(Modifier.align(Alignment.BottomEnd)) {
+            DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill, border = raisedBorder) {
+                for ((label, text) in items) DropdownMenuItem(text = { Text(label) }, onClick = {
+                    open = false
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(name, text))
+                })
+            }
+        }
+    }
 }

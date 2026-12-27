@@ -151,7 +151,7 @@ final class NetworkDiagnosticTests: XCTestCase {
 
     func testDiagnosticsZipIncludesOnlyRevalidatedRecordsAndExplainsMissingEvidence() throws {
         var input = DiagnosticsBundle.Input(appVersion: "1", appBuild: "1", coreVersion: nil, macOSVersion: "26", extensionState: .activated,
-                                             proxyStatus: "未运行", routingPaused: false, runtime: nil, coreCrashLog: nil,
+                                             proxyStatus: "未运行", routingPaused: false, runtime: nil,
                                              rules: "", profile: nil, shareLinks: "")
         let without = DiagnosticsBundle.entries(for: input)
         XCTAssertTrue(String(decoding: try XCTUnwrap(without.first { $0.name.hasSuffix("summary.txt") }).data, as: UTF8.self).contains("不代表没有发生网络故障"))

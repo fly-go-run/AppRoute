@@ -105,7 +105,7 @@ final class RememberedGroupsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = RememberedGroupsStore(fileURL: directory.appendingPathComponent("groups.json"))
         let store = NodeStore(memory: file)
-        let api = StubController(response: response())
+        let api = ProxyFixture(response: response())
         store.setProfile(profile("国外 AI", "香港"))
         await store.refresh(api: api)
         try await waitForFile(file.fileURL)
@@ -162,21 +162,10 @@ final class RememberedGroupsTests: XCTestCase {
         configuration.pendingSelections = ["节点选择": "JP 1", "国外 AI": "HK 1"]
         let settings = try CoreStartSettings(providerConfiguration: configuration.providerConfiguration)
         XCTAssertEqual(settings.pendingSelections, ["节点选择": "JP 1", "国外 AI": "HK 1"])
-        XCTAssertEqual(settings.pendingSelectionsJSON, #"{"国外 AI":"HK 1","节点选择":"JP 1"}"#)
         let empty = try CoreStartSettings(providerConfiguration: ProxyConfiguration(providerConfiguration: ["shareLinks": "vless://x", "controllerSecret": "s"]).providerConfiguration)
-        XCTAssertEqual(empty.pendingSelectionsJSON, "")
+        XCTAssertTrue(empty.pendingSelections.isEmpty)
         // A core restart (retry) would put a stale choice over a later one made while running.
         let retry = CoreRetryRequest(shareLinks: "l", rules: "r", appPolicies: []).restartConfiguration(base: configuration.providerConfiguration, currentSecretURLs: nil)
         XCTAssertNil(retry[CoreConfigurationKey.pendingSelections])
     }
-}
-
-private struct StubController: ControllerAPI {
-    var response: ProxiesResponse
-    func proxies() async throws -> ProxiesResponse { response }
-    func select(group: String, node: String) async throws {}
-    func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
-    func connections() async throws -> ConnectionsResponse { .init(connections: []) }
-    func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
-    func updateRuleProvider(name: String) async throws {}
 }

@@ -197,6 +197,9 @@ unsafe fn start(json: &str, o: &ArCoreOptions) -> Option<Core> {
     // unreadable one is never overwritten: {"op":"persistError"} says so.
     if let (Some(home), Some(pool)) = (&home, &policy.dns.pool) {
         pool.attach(home.join("fakeip.v2"));
+        if desktop {
+            pool.enable_desktop(home);
+        }
     }
     let desktop = desktop.then(|| crate::desktop::Desktop::new(o.line_probe));
     let core = Core::start_policy(policy, desktop).ok()?;
@@ -629,19 +632,6 @@ unsafe extern "C" fn ar_core_check_sources(json: *const c_char, skipped: *mut us
 }
 
 #[no_mangle]
-unsafe extern "C" fn ar_subscription_fetch(url: *const c_char, ca: *const c_char) -> *mut c_char {
-    crate::ffi_result(ptr::null_mut(), || {
-        let (Some(url), Some(ca)) = (text(url), text(ca)) else {
-            return ptr::null_mut();
-        };
-        let body = crate::fetch_subscription(url, ca);
-        body.ok()
-            .and_then(|s| std::ffi::CString::new(s).ok())
-            .map_or(ptr::null_mut(), std::ffi::CString::into_raw)
-    })
-}
-
-#[no_mangle]
 unsafe extern "C" fn ar_string_free(value: *mut c_char) {
     crate::ffi_result((), || {
         if !value.is_null() {
@@ -659,6 +649,20 @@ unsafe extern "C" fn ar_core_clear_cache(core: *const ArCore, network_changed: b
         if let Some(c) = core.as_ref() {
             c.clear_cache(network_changed)
         }
+    })
+}
+
+#[no_mangle]
+unsafe extern "C" fn ar_core_fake_ip_claim(core: *const ArCore, ip: u32) -> i32 {
+    crate::ffi_result(-1, || {
+        let Some(core) = core.as_ref() else { return -1 };
+        let Ok(policy) = core.state.policy.try_read() else {
+            return -1;
+        };
+        let Some(pool) = &policy.dns.pool else {
+            return -1;
+        };
+        i32::from(pool.claims(ip.into()))
     })
 }
 
@@ -1275,6 +1279,94 @@ mod tests {
             unsafe { ar_core_open_tcp(&core, c"127.0.0.1".as_ptr(), 9, ptr::null()) },
             -1
         );
+    }
+
+    #[test]
+    fn desktop_pool_switch_keeps_live_tcp_udp_and_cached_names() {
+        use std::{
+            io::{Read, Write},
+            net::{TcpListener, UdpSocket},
+            os::{
+                fd::FromRawFd,
+                unix::net::{UnixDatagram, UnixStream},
+            },
+            time::Duration,
+        };
+        let home = std::env::temp_dir().join(format!("approute-coexist-{}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let path = std::ffi::CString::new(home.to_str().unwrap()).unwrap();
+        let options = ArCoreOptions {
+            flags: AR_CORE_DESKTOP,
+            home: path.as_ptr(),
+            ..ArCoreOptions::NONE
+        };
+        let config = r#"{"version":1,"rules":"DOMAIN,echo.test,DIRECT\nMATCH,REJECT","dns":{"desktopDNS":true,"fakeIpRange":"198.18.0.1/16","hosts":{"echo.test":"127.0.0.1"}}}"#;
+        let core = unsafe { start(config, &options) }.unwrap();
+        let dns = core.state.resolver().unwrap();
+        let pool = dns.pool.as_ref().unwrap();
+        let original = pool.issue("echo.test").unwrap();
+        let flow = ArFlowOptions::anonymous(0);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let fd = unsafe { ar_core_open_tcp(&core, c"198.18.0.4".as_ptr(), port, &flow) };
+        assert!(fd >= 0);
+        let mut tcp = unsafe { UnixStream::from_raw_fd(fd) };
+        let mut ready = libc::pollfd {
+            fd: std::os::fd::AsRawFd::as_raw_fd(&listener),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        assert_eq!(unsafe { libc::poll(&mut ready, 1, 3000) }, 1);
+        let mut peer = listener.accept().unwrap().0;
+        let limit = Some(Duration::from_secs(3));
+        peer.set_read_timeout(limit).unwrap();
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(limit).unwrap();
+        let fd = unsafe { ar_core_open_udp(&core, &flow) };
+        assert!(fd >= 0);
+        let udp = unsafe { UnixDatagram::from_raw_fd(fd) };
+        udp.set_read_timeout(limit).unwrap();
+        let mut packet = crate::wire::encode("198.18.0.4", server.local_addr().unwrap().port());
+        packet.push(42);
+        let mut source = None;
+        let mut buf = [0; 64];
+        for mask in [0, 1, 3, 2, 0] {
+            let request = serde_json::json!({"op":"splitZones","zones":[],
+                "occupiedFakePools":mask, "systemResolvers":if mask==1 {vec!["198.18.0.4"]} else {vec![]}});
+            core.control(&request.to_string()).unwrap();
+            assert_eq!(
+                pool.issue("echo.test").map(|ip| ip.octets()[1]),
+                match mask {
+                    3 => None,
+                    1 => Some(19),
+                    _ => Some(18),
+                }
+            );
+            assert_eq!(pool.restore(original).as_deref(), Some("echo.test"));
+            tcp.write_all(&[mask]).unwrap();
+            peer.read_exact(&mut buf[..1]).unwrap();
+            assert_eq!(buf[0], mask);
+            udp.send(&packet).unwrap();
+            let (n, addr) = server.recv_from(&mut buf).unwrap();
+            assert_eq!(&buf[..n], &[42]);
+            assert_eq!(
+                addr,
+                *source.get_or_insert(addr),
+                "UDP association replaced"
+            );
+            server.send_to(&[42], addr).unwrap();
+            let n = udp.recv(&mut buf).unwrap();
+            assert_eq!(&buf[..n], packet.as_slice());
+        }
+        udp.send(&[0]).unwrap();
+        drop(core);
+        let restarted = unsafe { start(config, &options) }.unwrap();
+        let dns = restarted.state.resolver().unwrap();
+        for ip in ["198.18.0.4", "198.19.0.4"] {
+            assert_eq!(dns.restore(ip).unwrap().as_deref(), Some("echo.test"));
+        }
+        drop(restarted);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     // A home keeps the Fake-IP journal, today's traffic, the rule caches and

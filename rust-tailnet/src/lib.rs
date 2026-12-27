@@ -39,6 +39,7 @@ struct Session {
     home: PathBuf,
     view: View,
     cmd: mpsc::Sender<Command>,
+    network: Arc<tokio::sync::Notify>,
     stop: tokio::sync::oneshot::Sender<()>,
     worker: thread::JoinHandle<()>,
 }
@@ -102,6 +103,8 @@ pub unsafe extern "C" fn ArTsConfigure(id: u64, dir: *const c_char, raw: *const 
             .build()
             .ok()?;
         let (cmd, rx) = mpsc::channel(128);
+        let network = Arc::new(tokio::sync::Notify::new());
+        let changed = network.clone();
         let view = Arc::new(RwLock::new(status::Snapshot::default()));
         view.write().ok()?.reset("starting");
         let host = cfg.hostname.clone();
@@ -111,7 +114,7 @@ pub unsafe extern "C" fn ArTsConfigure(id: u64, dir: *const c_char, raw: *const 
         let worker = thread::Builder::new()
             .name("ar-ts-owner".into())
             .spawn(move || {
-                let run = node::run(root, cfg, state.clone(), rx, stopped);
+                let run = node::run(root, cfg, state.clone(), rx, stopped, changed);
                 let run = std::panic::AssertUnwindSafe(|| runtime.block_on(run));
                 if std::panic::catch_unwind(run).is_err() {
                     // Report a failed node instead of a status frozen at the panic.
@@ -130,6 +133,7 @@ pub unsafe extern "C" fn ArTsConfigure(id: u64, dir: *const c_char, raw: *const 
             home,
             view,
             cmd,
+            network,
             stop,
             worker,
         });
@@ -192,18 +196,49 @@ pub extern "C" fn ArTsAction(id: u64, action: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ArTsNetwork(id: u64, asleep: i32) {
     boundary(|| {
-        let (view, cmd) = lookup(id)?;
-        let sleeping = asleep != 0;
-        let mut state = view.write().ok()?;
-        if state.sleeping != sleeping {
-            cmd.try_send(Command::Sleep).ok()?;
-            state.sleeping = sleeping;
-            if sleeping {
-                state.listeners.values_mut().for_each(|on| *on = false);
-            }
-        }
-        Some(())
+        let active = ACTIVE.lock().ok()?;
+        let s = active.as_ref().filter(|s| s.id == id)?;
+        let (view, network) = (s.view.clone(), s.network.clone());
+        drop(active);
+        set_sleeping(&view, &network, asleep != 0)
     })
+}
+
+// A single coalescing permit, independent of the bounded dial queue. The
+// owner always reconciles listeners against the latest published state.
+fn set_sleeping(view: &View, changed: &tokio::sync::Notify, sleeping: bool) -> Option<()> {
+    let mut state = view.write().ok()?;
+    if state.sleeping != sleeping {
+        state.sleeping = sleeping;
+        if sleeping {
+            state.listeners.values_mut().for_each(|on| *on = false);
+        }
+        changed.notify_one();
+    }
+    Some(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn sleep_and_wake_coalesce_even_before_the_owner_runs() {
+    let view = View::default();
+    let changed = tokio::sync::Notify::new();
+    view.write().unwrap().listeners.insert(9999, true);
+    for _ in 0..256 {
+        set_sleeping(&view, &changed, true).unwrap();
+        set_sleeping(&view, &changed, false).unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(1), changed.notified())
+        .await
+        .unwrap();
+    assert!(!view.read().unwrap().sleeping);
+    assert!(!view.read().unwrap().listeners[&9999]);
+    set_sleeping(&view, &changed, false).unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), changed.notified())
+            .await
+            .is_err()
+    );
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn ArTsRebind(id: u64) {

@@ -27,6 +27,9 @@ use tokio::{
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const IDLE: Duration = Duration::from_secs(90);
+// Swift UDPFlowPump uses the same interval. A reader runs independently
+// for each destination, so receiving from the app alone isn't sufficient.
+const MAC_IDLE: Duration = Duration::from_secs(300);
 const MAX_DESTINATIONS: usize = 32;
 const MAX_PACKET: usize = 65536;
 
@@ -397,7 +400,7 @@ impl Route {
                     let n = r.read_u16().await? as usize;
                     buf.resize(offset + n, 0);
                     r.read_exact(&mut buf[offset..]).await?;
-                    app.send(&buf[..offset + n]).await?;
+                    app.send(&buf[..offset + n], &self.meters).await?;
                     if buf.capacity() > 16384 {
                         buf.truncate(offset);
                         buf.shrink_to_fit();
@@ -429,7 +432,7 @@ impl Route {
                         _ => {
                             buf.truncate(3 + addr.len());
                             buf.extend_from_slice(&packet.data);
-                            app.send(&buf).await?;
+                            app.send(&buf, &self.meters).await?;
                         }
                     }
                     self.trace
@@ -451,7 +454,7 @@ impl Route {
                         Channel::Quic(s) => s.recv(&mut buf, offset).await?,
                         _ => return Err(invalid()),
                     };
-                    app.send(&buf[..offset + n]).await?;
+                    app.send(&buf[..offset + n], &self.meters).await?;
                     if buf.capacity() > 16384 {
                         buf.truncate(offset);
                         buf.shrink_to_fit();
@@ -554,9 +557,9 @@ impl Route {
                 let mut restored = vec![0; 3];
                 restored.extend_from_slice(addr);
                 restored.extend_from_slice(&out[3 + end..]);
-                app.send(&restored).await?;
+                app.send(&restored, &self.meters).await?;
             } else {
-                app.send(out).await?;
+                app.send(out, &self.meters).await?;
             }
         }
     }
@@ -629,6 +632,7 @@ pub(crate) enum Endpoint {
     #[cfg(unix)]
     Native {
         options: NativeOptions,
+        deadline: Option<std::sync::Mutex<tokio::time::Instant>>,
         socket: tokio::net::UnixDatagram,
         reason: std::sync::atomic::AtomicU8,
     },
@@ -650,6 +654,9 @@ pub(crate) fn native_pair(
         app,
         Endpoint::Native {
             options,
+            deadline: crate::platform::Target::current()
+                .shares_udp_idle_deadline()
+                .then(|| std::sync::Mutex::new(tokio::time::Instant::now() + MAC_IDLE)),
             socket: tokio::net::UnixDatagram::from_std(peer)?,
             reason: Default::default(),
         },
@@ -671,7 +678,45 @@ impl Endpoint {
     fn native(&self) -> bool {
         !matches!(self, Self::Socks { .. })
     }
-    async fn send(&self, packet: &[u8]) -> io::Result<usize> {
+    fn activity(&self) {
+        #[cfg(unix)]
+        if let Self::Native {
+            deadline: Some(deadline),
+            ..
+        } = self
+        {
+            let mut due = deadline.lock().unwrap();
+            *due = tokio::time::Instant::now() + MAC_IDLE;
+        }
+    }
+
+    // Recheck at expiry instead of waking the receiver on every reply.
+    // Re-entering select! after reload/worker completion cannot extend the deadline.
+    async fn recv_until_idle(
+        &self,
+        buf: &mut [u8],
+        client: &mut Option<SocketAddr>,
+    ) -> io::Result<Option<usize>> {
+        #[cfg(unix)]
+        if let Self::Native {
+            deadline: Some(deadline),
+            ..
+        } = self
+        {
+            loop {
+                let due = *deadline.lock().unwrap();
+                if tokio::time::Instant::now() >= due {
+                    return Ok(None);
+                }
+                if let Ok(result) = tokio::time::timeout_at(due, self.recv(buf, client)).await {
+                    return result;
+                }
+            }
+        }
+        timeout(IDLE, self.recv(buf, client)).await?
+    }
+
+    async fn send(&self, packet: &[u8], meters: &crate::metrics::Metrics) -> io::Result<usize> {
         match self {
             Self::Route(path) => {
                 let n = 3 + addr_len(&packet[3..]).ok_or_else(invalid)?;
@@ -680,7 +725,30 @@ impl Endpoint {
             }
             Self::Socks { socket, .. } => socket.send(packet).await,
             #[cfg(unix)]
-            Self::Native { socket, .. } => socket.send(&packet[3..]).await,
+            Self::Native { socket, .. } => {
+                // Darwin can report a writable socket while a whole UDPWire
+                // datagram no longer fits. Mirror the pump's bounded reply
+                // queue: drop only this datagram. Waiting here also blocks DNS
+                // and returning an error would penalize the remote destination.
+                let n = if crate::platform::Target::current().drop_blocked_udp_reply() {
+                    match socket2::SockRef::from(socket).send(&packet[3..]) {
+                        Err(err)
+                            if err.kind() == ErrorKind::WouldBlock
+                                || err.raw_os_error() == Some(libc::ENOBUFS) =>
+                        {
+                            meters
+                                .native_udp_reply_dropped
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            return Ok(0);
+                        }
+                        result => result?,
+                    }
+                } else {
+                    socket.send(&packet[3..]).await?
+                };
+                self.activity();
+                Ok(n)
+            }
         }
     }
     // Normalize both front ends to an unfragmented SOCKS datagram. Read
@@ -730,6 +798,11 @@ impl Endpoint {
                     }
                     if n + 3 == buf.len() {
                         continue;
+                    }
+                    if let Some(header) = addr_len(&buf[3..n + 3]) {
+                        if n - header <= 65535 {
+                            self.activity();
+                        }
                     }
                     return Ok(Some(n + 3));
                 }
@@ -864,7 +937,20 @@ pub(crate) async fn forward(
     let mut serial = 0u64;
     let mut readers = JoinSet::<(Vec<u8>, bool)>::new();
     let mut epoch = state.udp_epoch.load(std::sync::atomic::Ordering::Acquire);
-    let mut pool = Pool::default();
+    let new_pool = || {
+        #[cfg(unix)]
+        if matches!(
+            &*app,
+            Endpoint::Native {
+                deadline: Some(_),
+                ..
+            }
+        ) {
+            return Pool::measured(state.meters.clone());
+        }
+        Pool::default()
+    };
+    let mut pool = new_pool();
     let mut current = Arc::downgrade(&*state.policy.read().map_err(|_| invalid())?);
     let mut restored_direct = false;
     let mut queries = JoinSet::<Vec<u8>>::new();
@@ -885,7 +971,7 @@ pub(crate) async fn forward(
                 current = next;
                 if reset {
                     epoch = next_epoch;
-                    pool = Pool::default();
+                    pool = new_pool();
                 }
                 routes.retain(|_,entry| {
                     let keep = !reset && entry.path.as_ref().is_some_and(|p| p.unchanged(&policy,&id));
@@ -897,7 +983,7 @@ pub(crate) async fn forward(
             }
             Some(reply)=queries.join_next(), if !queries.is_empty()=>{
                 if let Ok(response)=reply{
-                    if !response.is_empty() && !changes.has_changed().unwrap_or(true) {app.send(&response).await?;}
+                    if !response.is_empty() && !changes.has_changed().unwrap_or(true) {app.send(&response, &state.meters).await?;}
                 }
                 continue
             }
@@ -910,7 +996,7 @@ pub(crate) async fn forward(
                 }
                 continue
             }
-            result=timeout(IDLE,app.recv(&mut buf,&mut client))=>result??,
+            result=app.recv_until_idle(&mut buf,&mut client)=>result?,
         };
         let Some(size) = next else { break };
         let Some(n) = addr_len(&buf[3..size]) else {
@@ -1043,7 +1129,7 @@ pub(crate) async fn forward(
                     let mut answer = buf[..3 + n].to_vec();
                     answer.extend(out);
                     if !changes.has_changed().unwrap_or(true) {
-                        app.send(&answer).await?;
+                        app.send(&answer, &state.meters).await?;
                     }
                 }
                 continue;
@@ -1110,6 +1196,96 @@ pub(crate) async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn native_idle_is_bidirectional_and_not_extended_by_repoll() {
+        if !crate::platform::Target::current().shares_udp_idle_deadline() {
+            return;
+        }
+        use tokio::time::{advance, Instant};
+        let meters = crate::metrics::Metrics::default();
+        let (socket, app) = native_pair(NativeOptions::default()).unwrap();
+        let mut buf = [0; 128];
+        let mut client = None;
+        let packet = [0, 0, 0, 1, 192, 0, 2, 1, 1, 1, 42];
+        // One upload, then ten minutes without another upload. The recv
+        // remains pending across both of the original timeout boundaries.
+        socket.send(&packet[3..]).unwrap();
+        assert_eq!(
+            app.recv_until_idle(&mut buf, &mut client).await.unwrap(),
+            Some(packet.len())
+        );
+        {
+            let pending = app.recv_until_idle(&mut buf, &mut client);
+            tokio::pin!(pending);
+            for _ in 0..6 {
+                tokio::select! {
+                    _ = &mut pending => panic!("closed while receiving replies"),
+                    _ = tokio::time::sleep(Duration::from_secs(100)) => {}
+                }
+                app.send(&packet, &meters).await.unwrap();
+                let mut out = [0; 32];
+                assert_eq!(socket.recv(&mut out).unwrap(), packet.len() - 3);
+            }
+        }
+        // Upload only, then alternating packets.
+        for i in 0..8 {
+            advance(Duration::from_secs(150)).await;
+            socket.send(&packet[3..]).unwrap();
+            assert_eq!(
+                app.recv_until_idle(&mut buf, &mut client).await.unwrap(),
+                Some(packet.len())
+            );
+            if i >= 4 {
+                app.send(&packet, &meters).await.unwrap();
+            }
+        }
+        let last = Instant::now();
+        advance(Duration::from_secs(299)).await;
+        assert_eq!(
+            app.recv_until_idle(&mut buf, &mut client).await.unwrap(),
+            None
+        );
+        assert_eq!(last.elapsed(), Duration::from_secs(300));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn native_reply_backpressure_drops_only_the_current_datagram() {
+        if !crate::platform::Target::current().drop_blocked_udp_reply() {
+            return;
+        }
+        let (socket, app) = native_pair(NativeOptions::default()).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let meters = crate::metrics::Metrics::default();
+        let mut packet = vec![42; 1203];
+        packet[..10].copy_from_slice(&[0, 0, 0, 1, 192, 0, 2, 1, 1, 1]);
+        let mut queued = 0;
+        for _ in 0..1024 {
+            let n = timeout(Duration::from_secs(1), app.send(&packet, &meters))
+                .await
+                .unwrap()
+                .unwrap();
+            if n == 0 {
+                break;
+            }
+            assert_eq!(n, 1200);
+            queued += 1;
+        }
+        assert!(queued > 0 && queued < 1024);
+        assert_eq!(meters.snapshot()["nativeUdpReplyDropped"], 1);
+        let mut buf = [0; 1200];
+        for _ in 0..queued {
+            assert_eq!(socket.recv(&mut buf).unwrap(), 1200);
+        }
+        assert_eq!(app.send(&packet, &meters).await.unwrap(), 1200);
+        assert_eq!(socket.recv(&mut buf).unwrap(), 1200);
+        assert_eq!(buf.as_slice(), &packet[3..]);
+        drop(socket);
+        assert!(app.send(&packet, &meters).await.is_err());
+        assert_eq!(meters.snapshot()["nativeUdpReplyDropped"], 1);
+    }
 
     #[test]
     fn ss_reply_only_accepts_the_routed_peer() {

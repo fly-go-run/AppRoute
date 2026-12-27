@@ -17,7 +17,7 @@ use std::collections::HashSet;
 /// Names a node can never take: the core's built-in targets.
 const BUILTIN: [&str; 4] = ["DIRECT", "REJECT", "REJECT-DROP", "PASS"];
 /// The groups the core makes for a profile without its own.
-const GROUPS: [&str; 2] = ["节点选择", "自动选择"];
+const GROUPS: [&str; 2] = [crate::defaults::SELECT, crate::defaults::AUTO];
 const MAX_LINES: usize = 8192;
 
 /// One stored line that is a node the core runs.
@@ -474,7 +474,8 @@ pub(super) fn subscribe(mut d: V, raw: &str, extra: &str) -> Result<V> {
     {
         return Err("name-taken");
     }
-    let every = interval(&options["interval"])?.unwrap_or(43200);
+    let every =
+        interval(&options["interval"])?.unwrap_or(crate::defaults::SUBSCRIPTION_INTERVAL as i64);
     let mut random = [0; 8];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random)
         .map_err(|_| BAD)?;

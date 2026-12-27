@@ -73,7 +73,7 @@ final class NodeQualityTests: XCTestCase {
         XCTAssertNil(NodeTile.make(row, groups: [], protocols: index, showsDelay: false).downloadSpeed)
     }
 
-    private final class MockAPI: ControllerAPI, @unchecked Sendable {
+    private final class MockAPI: TestController, @unchecked Sendable {
         var answer: NodeQuality?
         var fails = false
         let gate = AsyncStream<Void>.makeStream()
@@ -83,11 +83,8 @@ final class NodeQualityTests: XCTestCase {
             let json = #"{"proxies":{"S":{"name":"S","type":"Selector","now":"a","all":["a","DIRECT"],"history":[]},"a":{"name":"a","type":"Vless","history":[]},"DIRECT":{"name":"DIRECT","type":"Direct","history":[]}}}"#
             return try JSONDecoder().decode(ProxiesResponse.self, from: Data(json.utf8))
         }
-        func select(group: String, node: String) async throws {}
-        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
         func connections() async throws -> ConnectionsResponse { ConnectionsResponse(connections: [], uploadTotal: 0, downloadTotal: 0) }
         func ruleProviders() async throws -> RuleProvidersResponse { throw URLError(.cancelled) }
-        func updateRuleProvider(name: String) async throws {}
         func quality(of node: String) async throws -> NodeQuality? {
             if waitForGate { for await _ in gate.stream { break } }
             if fails { throw ControllerError.unexpectedStatus(503) }

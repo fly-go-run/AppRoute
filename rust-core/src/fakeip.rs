@@ -3,12 +3,32 @@ use ipnet::Ipv4Net;
 use std::{
     collections::HashMap,
     net::Ipv4Addr,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU8, AtomicUsize, Ordering},
+        Arc, Mutex, OnceLock,
+    },
 };
 
 pub struct Pool {
     pub range: Ipv4Net,
     entries: Mutex<Entries>,
+    // AFIP fills a contiguous prefix. Check ownership without waiting on disk.
+    assigned: AtomicUsize,
+    desktop: OnceLock<Box<Desktop>>,
+}
+
+struct Desktop {
+    spare: Pool,
+    // Bit 0: 198.18/16, bit 1: 198.19/16. Both set suspends issuance.
+    occupied: AtomicU8,
+}
+
+pub(crate) fn benchmark_bit(ip: Ipv4Addr) -> u8 {
+    match ip.octets() {
+        [198, 18, _, _] => 1,
+        [198, 19, _, _] => 2,
+        _ => 0,
+    }
 }
 
 #[derive(Default)]
@@ -37,10 +57,85 @@ impl Pool {
         Ok(Self {
             range,
             entries: Mutex::default(),
+            assigned: AtomicUsize::new(0),
+            desktop: OnceLock::new(),
         })
     }
 
+    // Only the Mac host, and only its standard pool. Both journals open
+    // before any flow arrives. No migration of the original AFIP file.
+    pub fn enable_desktop(&self, home: &std::path::Path) {
+        if self.range.prefix_len() != 16 || benchmark_bit(self.range.network()) != 1 {
+            return;
+        }
+        self.desktop.get_or_init(|| {
+            let spare = Pool::new("198.19.0.0/16").unwrap();
+            spare.attach(home.join("fakeip-198.19.v2"));
+            Box::new(Desktop {
+                spare,
+                occupied: AtomicU8::new(0),
+            })
+        });
+    }
+
+    pub fn avoid(&self, occupied: u8) {
+        if let Some(d) = self.desktop.get() {
+            d.occupied.store(occupied, Ordering::Release);
+        }
+    }
+
+    pub fn suspended(&self) -> bool {
+        self.desktop
+            .get()
+            .is_some_and(|d| d.occupied.load(Ordering::Acquire) == 3)
+    }
+
+    fn assigned(&self, ip: Ipv4Addr) -> bool {
+        u32::from(ip)
+            .checked_sub(u32::from(self.range.network()) + 4)
+            .is_some_and(|i| (i as usize) < self.assigned.load(Ordering::Acquire))
+    }
+
+    // Keep issued addresses in retired pools. Never claim unused addresses
+    // of a competing client merely because they share the same prefix.
+    pub fn claims(&self, ip: Ipv4Addr) -> bool {
+        if let Some(d) = self.desktop.get() {
+            if d.spare.range.contains(&ip) {
+                return d.spare.assigned(ip);
+            }
+            if d.occupied.load(Ordering::Acquire) & 1 != 0 {
+                return self.assigned(ip);
+            }
+        }
+        self.range.contains(&ip)
+    }
+
     pub fn issue(&self, name: &str) -> Option<Ipv4Addr> {
+        let Some(d) = self.desktop.get() else {
+            return self.allocate(name);
+        };
+        let occupied = d.occupied.load(Ordering::Acquire);
+        let ip = match occupied {
+            3 => return None,
+            1 => d.spare.allocate(name),
+            0 if d.spare.assigned.load(Ordering::Acquire) != 0 => {
+                // Reuse safe bindings when the competing tunnel leaves.
+                self.known(name)
+                    .or_else(|| d.spare.known(name))
+                    .or_else(|| self.allocate(name))
+            }
+            _ => self.allocate(name),
+        }?;
+        // A route notification may race a slow disk write.
+        (d.occupied.load(Ordering::Acquire) & benchmark_bit(ip) == 0).then_some(ip)
+    }
+
+    fn known(&self, name: &str) -> Option<Ipv4Addr> {
+        let index = *self.entries.lock().ok()?.addresses.get(name)?;
+        Some((u32::from(self.range.network()) + 4 + index as u32).into())
+    }
+
+    fn allocate(&self, name: &str) -> Option<Ipv4Addr> {
         let mut data = self.entries.lock().ok()?;
         let first = u32::from(self.range.network()) + 4;
         let capacity = (u32::from(self.range.broadcast()) - first) as usize;
@@ -56,6 +151,7 @@ impl Pool {
                 data.addresses.remove(&old);
             }
             data.addresses.insert(name, index);
+            self.assigned.store(data.names.len(), Ordering::Release);
             data.cursor = (index + 1) % capacity;
             if let Some(path) = data.path.clone() {
                 use std::io::Write;
@@ -82,6 +178,11 @@ impl Pool {
     }
 
     pub fn restore(&self, addr: Ipv4Addr) -> Option<String> {
+        if let Some(d) = self.desktop.get() {
+            if d.spare.range.contains(&addr) {
+                return d.spare.restore(addr);
+            }
+        }
         let index = u32::from(addr).checked_sub(u32::from(self.range.network()) + 4)?;
         Some(
             self.entries
@@ -110,6 +211,7 @@ fn assignment(ip: u32, host: &str) -> Vec<u8> {
 impl Pool {
     pub fn failed(&self) -> bool {
         self.entries.lock().map_or(true, |d| d.failed)
+            || self.desktop.get().is_some_and(|d| d.spare.failed())
     }
     fn header(&self) -> Vec<u8> {
         let mut v = b"AFIP\0\x01".to_vec();
@@ -159,6 +261,7 @@ impl Pool {
                 let mut recovered = Entries::default();
                 let complete = Self::recover(&bytes, &mut recovered, base, capacity);
                 *d = recovered;
+                self.assigned.store(d.names.len(), Ordering::Release);
                 if complete {
                     break;
                 }

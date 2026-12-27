@@ -250,13 +250,6 @@ final class EventLogTests: XCTestCase {
         XCTAssertEqual(tracker.switchedOn(running: true, error: nil, at: now)?.text, "内核已恢复")
     }
 
-    func testACrashFoundAtStartIsARecoveryWithTheCrashTime() {
-        let record = ExtensionEvents.coreCrashed(crashedAt: now.addingTimeInterval(-600), at: now)
-        XCTAssertEqual(record.text, "内核曾崩溃，已重新启动")
-        XCTAssertEqual(record.kind, .coreRecovered)
-        XCTAssertNotNil(record.detail)
-    }
-
     // MARK: problems
 
     private func strictProblem(_ name: String = "Cursor") -> Problem {
@@ -399,7 +392,7 @@ final class EventLogTests: XCTestCase {
         try dirty.write(to: url)
         let exported = try XCTUnwrap(EventFileReader.exportData(url))
         let input = DiagnosticsBundle.Input(appVersion: "1", appBuild: "1", coreVersion: nil, macOSVersion: "26", extensionState: .activated,
-                                            proxyStatus: "运行中", routingPaused: false, runtime: nil, coreCrashLog: nil,
+                                            proxyStatus: "运行中", routingPaused: false, runtime: nil,
                                             extensionEvents: exported, appEvents: exported, rules: "", profile: nil, shareLinks: "")
         let entries = DiagnosticsBundle.entries(for: input)
         let names = entries.map(\.name)

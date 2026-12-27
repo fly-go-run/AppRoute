@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 scripts/sync-defaults.py --check
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 ndk="${ANDROID_NDK_HOME:-$sdk/ndk/28.2.13676358}"
 case "$(uname -s)" in

@@ -139,17 +139,12 @@ final class RouteModuleTests: XCTestCase {
     }
 
     func testBackupUsesSecretStore() throws {
-        final class Store: SecretStore {
-            var text: String?
-            func read() throws -> String? { text }
-            func write(_ value: String?) throws { text = value }
-        }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("configuration.json")
         var c = config()
         c.modules[0].url = remote
-        let backup = ConfigurationBackup(fileURL: url, secrets: Store(), urlSecrets: Store())
+        let backup = ConfigurationBackup(fileURL: url, secrets: MemorySecrets(), urlSecrets: MemorySecrets())
         try backup.save(c)
         XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("private-value"))
         XCTAssertEqual(try backup.load(), c)

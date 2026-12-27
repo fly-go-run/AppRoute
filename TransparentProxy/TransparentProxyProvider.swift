@@ -85,11 +85,13 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             previewRoute: { request, snapshot in
                 try RoutePreviewDecision.decide(request, snapshot: snapshot, fakeIPRange: provider.enhancedRange.withLock { $0 },
                                                 resolvers: provider.systemResolvers.current, issuingFakeIPs: provider.issuingFakeIPs,
+                                                claim: EmbeddedCore.fakeIPClaim,
                                                 core: { try EmbeddedCore.previewRoute(host: $0, port: $1, network: $2, identity: $3, flags: $4) })
             },
             diagnose: { request, snapshot in
                 try RoutePreviewDecision.diagnose(request, snapshot: snapshot, fakeIPRange: provider.enhancedRange.withLock { $0 },
                                                   resolvers: provider.systemResolvers.current, issuingFakeIPs: provider.issuingFakeIPs,
+                                                  claim: EmbeddedCore.fakeIPClaim,
                                                   core: { try EmbeddedCore.diagnose(host: $0, port: $1, identity: $2, flags: $3, timeoutMs: $4) })
             },
             testNodes: { try EmbeddedCore.testNodes(links: $0) })
@@ -201,7 +203,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         lastFakeIP.withLock { $0 = fakeIP }
         if let configuration { secretURLs.set(SecretURLs.read(configuration)) }
         if fakeIP.issuing { EnhancedModeBridge.shared.register(state: routingState, enabled: true) }
-        networkWatcher.start()
+        networkWatcher.start(watchFakePools: fakeIP.issuing)
         // The core reports each connection's rule, chain and traffic here; they are written as `FlowUpdate` lines.
         // Never logged (rule payloads can be hostnames).
         EmbeddedCore.setEventHandler { [routingQueue, coreFlows, writer, liveFlows, routingState, endChangedFlows, networkDiagnostics] event in
@@ -408,19 +410,13 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                 let openFlags = verdict.coreFlags | (dnsByQuery ? FlowDecision.CoreFlowFlags.dnsByQuery : 0)
                 do {
                     // The record is written inside `begin`, before any early core event is flushed via `onBuffered`.
-                    // The source port is freed when the pump finishes, independent of the core's events (a port the core
-                    // still holds is refused and `begin` picks another).
+                    // The pump frees its source port independently of core events.
                     let (fd, token, flowID) = try coreFlows.begin(onBuffered: { [writer] updates in
                         for update in updates { writer.append(update) }
                     }) { sourcePort, token, flowID in
-                        let fd: Int32
-                        do {
-                            fd = try EmbeddedCore.openTCP(host: destination.host, port: destination.port,
-                                                          identity: coreView, sourcePort: sourcePort, token: token,
+                        let fd = try EmbeddedCore.openTCP(host: destination.host, port: destination.port,
+                                                      identity: coreView, sourcePort: sourcePort, token: token,
                                                           flags: openFlags, systemAddress: destination.systemAddress)
-                        } catch let failure as EmbeddedCore.Failure where failure.isPortInUse {
-                            throw CoreFlowTable.PortInUse()
-                        }
                         record(tcp, proto: "tcp", remoteEndpoint: remote, identity: identity, handling: .core,
                                reason: verdict.reason, id: flowID, coreSourcePort: sourcePort)
                         return (fd, token, flowID)
@@ -542,7 +538,10 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         switch outcome {
         case let .core(opened, decidedUnder):
             let (fd, token, flowID) = opened
-            let pump = UDPFlowPump(flow: NEUDPFlowTransport(flow: flow), fd: fd, onFinish: { [coreFlows, liveFlows] in
+            let pump = UDPFlowPump(flow: NEUDPFlowTransport(flow: flow), fd: fd, report: { [logger] counters in
+                // Debug only, no addresses, packet contents or app identifiers.
+                logger.debug("UDP \(flowID, privacy: .public) \(String(describing: counters), privacy: .public)")
+            }, onFinish: { [coreFlows, liveFlows] in
                 coreFlows.portFinished(token: token)
                 liveFlows.remove(token: token)
             })
@@ -579,18 +578,13 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                 try coreFlows.begin(onBuffered: { [writer] updates in
                     for update in updates { writer.append(update) }
                 }) { sourcePort, token, flowID in
-                    let fd: Int32
-                    do {
-                        let hint = FlowDestination.udpHint(hostname: context.hostname, endpoint: remoteEndpoint)
-                        var flags = verdict.coreFlags
-                        if flags == 0, Self.isDNSPort(remoteEndpoint), decidedUnder.index.resolve(coreIdentity) == .none {
-                            flags = FlowDecision.CoreFlowFlags.dnsByQuery
-                        }
-                        fd = try EmbeddedCore.openUDP(identity: coreView, sourcePort: sourcePort, token: token,
-                                                      flags: flags, hint: hint)
-                    } catch let failure as EmbeddedCore.Failure where failure.isPortInUse {
-                        throw CoreFlowTable.PortInUse()
+                    let hint = FlowDestination.udpHint(hostname: context.hostname, endpoint: remoteEndpoint)
+                    var flags = verdict.coreFlags
+                    if flags == 0, Self.isDNSPort(remoteEndpoint), decidedUnder.index.resolve(coreIdentity) == .none {
+                        flags = FlowDecision.CoreFlowFlags.dnsByQuery
                     }
+                    let fd = try EmbeddedCore.openUDP(identity: coreView, sourcePort: sourcePort, token: token,
+                                                  flags: flags, hint: hint)
                     record(context, proto: "udp", remoteEndpoint: remote, identity: identity, handling: .core,
                            reason: verdict.reason, id: flowID, coreSourcePort: sourcePort)
                     return (fd, token, flowID)
@@ -712,15 +706,20 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     /// Enhanced mode switched on for this run: new fake IPs are issued.
     private var issuingFakeIPs: Bool { lastFakeIP.withLock { $0 }?.issuing ?? false }
 
-    /// Enhanced mode: the flow's destination is a fake IP. A prefix check on the configured range, never a lookup.
+    /// The system resolver owns port 53 even if a prior mapping used the same address.
     private func isFakeIP(_ endpoint: NWEndpoint) -> Bool {
-        guard let range = enhancedRange.withLock({ $0 }), case let .hostPort(host, _) = endpoint else { return false }
+        guard let range = enhancedRange.withLock({ $0 }), case let .hostPort(host, port) = endpoint else { return false }
+        let bytes: [UInt8]
         switch host {
-        case let .ipv4(address): return range.contains(octets: [UInt8](address.rawValue))
-        case let .ipv6(address): return address.asIPv4.map { range.contains(octets: [UInt8]($0.rawValue)) } ?? false
+        case let .ipv4(address): bytes = Array(address.rawValue)
+        case let .ipv6(address):
+            guard let mapped = address.asIPv4 else { return false }
+            bytes = Array(mapped.rawValue)
         case .name: return false
         @unknown default: return false
         }
+        if port.rawValue == 53, systemResolvers.current.contains(bytes) { return false }
+        return range.contains(octets: bytes, claim: EmbeddedCore.fakeIPClaim)
     }
 
     private static var coreHomeDirectory: URL {

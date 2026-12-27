@@ -342,7 +342,7 @@ struct Pipe {
     policy_host: Option<Arc<std::sync::Mutex<PolicyHost>>>,
     stream: DuplexStream,
     eof: bool,
-    dial_failed: Arc<std::sync::atomic::AtomicBool>,
+    reset_required: Arc<std::sync::atomic::AtomicBool>,
     worker: JoinHandle<()>,
 }
 impl Drop for Pipe {
@@ -1409,12 +1409,23 @@ impl Stack {
                     && strict == self.identity.strict)
                     .then(|| Arc::new(std::sync::Mutex::new((plan.host.clone(), None))));
                 let sniffed = policy_host.clone();
-                let dial_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let failed = dial_failed.clone();
+                let reset_required = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let failed = reset_required.clone();
+                let wake_stack = waker.clone();
                 let worker = tokio::spawn(async move {
                     let _slot = permit;
                     if matches!(plan.exit, Exit::Dns) {
-                        let _ = crate::dns::stream(peer, &state, &[], strict).await;
+                        // Closing the trace (including a network change) must
+                        // also reclaim this TCP slot. The client may never ACK
+                        // a FIN, or may have filled the entire send window.
+                        tokio::select! {
+                            biased;
+                            _ = plan.trace.live.cancelled() => {
+                                failed.store(true, Ordering::Release);
+                                wake_stack.wake();
+                            }
+                            _ = crate::dns::stream(&mut peer, &state, &[], strict) => {}
+                        }
                         return;
                     }
                     let mut plan = plan;
@@ -1442,13 +1453,18 @@ impl Stack {
                 });
                 stream.pipe = Some(Pipe {
                     policy_host,
-                    dial_failed,
+                    reset_required,
                     stream: stream_io,
                     eof: false,
                     worker,
                 });
             }
             let pipe = stream.pipe.as_mut().unwrap();
+            if pipe.reset_required.load(Ordering::Acquire) {
+                socket.abort();
+                wake = Duration::ZERO;
+                return true;
+            }
             while socket.can_recv() {
                 let result = socket.recv(|data| {
                     match Pin::new(&mut pipe.stream).poll_write(&mut cx, data) {
@@ -1485,7 +1501,7 @@ impl Stack {
                 });
                 match result {
                     Ok(Some(0)) => {
-                        if pipe.dial_failed.load(Ordering::Acquire) {
+                        if pipe.reset_required.load(Ordering::Acquire) {
                             socket.abort();
                             wake = Duration::ZERO;
                         } else {

@@ -181,7 +181,7 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     /// renaming never changes a reference; `interval` is the seconds between refreshes (the core uses 43200 for 0), or
     /// `manualInterval` (-1) for a subscription the core never refreshes by itself (SUB2: only 更新 and a changed address).
     struct Subscription: Codable, Equatable, Sendable, Identifiable {
-        static let defaultInterval = 43200
+        static let defaultInterval = ProxyDefaults.subscriptionInterval
         static let manualInterval = -1
 
         var id: String
@@ -328,7 +328,7 @@ struct RoutingProfile: Codable, Equatable, Sendable {
             case yaml
         }
 
-        static let defaultInterval = 86400
+        static let defaultInterval = ProxyDefaults.ruleInterval
 
         var name: String
         var url: String

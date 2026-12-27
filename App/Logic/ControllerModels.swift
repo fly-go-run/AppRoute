@@ -413,6 +413,19 @@ struct TrafficSummaryResponse: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case uploadTotal, downloadTotal, count }
 }
 
+/// Decoded `GET /traffic/days`: the core's ledger, one row per local day it counted. A row that does not check out is dropped.
+struct TrafficDaysResponse: Decodable, Sendable {
+    var days: [TrafficToday]
+
+    private struct Row: Decodable { var date: String; var direct: Int64; var proxy: Int64 }
+    private enum CodingKeys: String, CodingKey { case days }
+
+    init(from decoder: Decoder) throws {
+        days = try decoder.container(keyedBy: CodingKeys.self).decode([Row].self, forKey: .days)
+            .compactMap { TrafficToday(day: $0.date, proxy: $0.proxy, direct: $0.direct) }
+    }
+}
+
 /// Decoded `GET /traffic/minute` (OV3): the bytes the core counted per flow identity and exit in its latest sealed clock minute.
 /// Identity is as the extension sent it (`MinuteApps` makes apps of it); the chain is outermost group first, the exit last.
 struct TrafficMinute: Decodable, Equatable, Sendable {

@@ -513,12 +513,6 @@ final class ClashImportTests: XCTestCase {
         XCTAssertEqual(config.transportSecrets, ["sub1": "https://s.example.com/x?t=1", "l1": "proxies: []"])
     }
 
-    private final class MemorySecrets: SecretStore {
-        var value: String?
-        func read() throws -> String? { value }
-        func write(_ value: String?) throws { self.value = value }
-    }
-
     func testTheBackupKeepsLocalSourcesInTheSecretItemOnly() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-imp-backup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -547,7 +541,7 @@ final class ClashImportTests: XCTestCase {
         let config = draft().candidate
         let input = DiagnosticsBundle.Input(
             appVersion: "1", appBuild: "1", coreVersion: nil, macOSVersion: "26", extensionState: .activated, proxyStatus: "运行中",
-            routingPaused: false, runtime: nil, coreCrashLog: nil, rules: config.rules, profile: config.profile, shareLinks: config.shareLinks)
+            routingPaused: false, runtime: nil, rules: config.rules, profile: config.profile, shareLinks: config.shareLinks)
         let text = DiagnosticsBundle.entries(for: input).map { String(decoding: $0.data, as: UTF8.self) }.joined(separator: "\n")
         for secret in [password, token, ruleKey, "sub.example.com", "ads.yaml", "localSources\":{"] {
             XCTAssertFalse(text.contains(secret), "\(secret) must not be in the diagnostics bundle")

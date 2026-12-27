@@ -43,24 +43,22 @@ struct NodeTile: Equatable, Identifiable, Sendable {
     var isNode: Bool { kind == .node }
 
     /// A node tile's bottom line, leading side (UX13): the protocol, or the source where `showsSource` says another tile of the
-    /// section has the same title. Nil when there is nothing to say.
+    /// section has the same title. Said even where the title names it too (`香港 Hysteria2`): a row of tiles where some have the
+    /// line and some do not reads as missing data (owner, 2026-12-27). Nil when the protocol is not known.
     var bottomLeading: String? {
         guard kind == .node else { return nil }
         if showsSource, let source { return source }
-        guard !protocolLabel.isEmpty, !titleNamesProtocol else { return nil }
-        return protocolLabel
+        return protocolLabel.isEmpty ? nil : protocolLabel
     }
 
-    /// The one fact on the leading side of a node tile's bottom line (MW1): the delay owns the trailing side, so the leading side
-    /// says a single thing, the first there is of the gateway warning (LR2), the source where another tile of the section has
-    /// the same title (it says which node this is; a speed is one measurement), the speed measured in this session, the
-    /// protocol. What gives way stays in the tooltip (`help` always has the protocol and the source).
+    /// The one fact on the leading side of a node tile's bottom line (MW1): words lead, figures trail (the speed measured in this
+    /// session, then the delay; owner, 2026-12-27). It is the gateway warning (LR2), else the source where another tile of the
+    /// section has the same title (it says which node this is), else the protocol. What gives way stays in the tooltip.
     enum LeadingFact: Equatable, Sendable {
         /// `网关接管`: actionable, never shortened.
         case warning(String)
         /// The source of a node whose title another tile of the section shares; shortened in the middle, never dropped.
         case source(String)
-        case speed(String)
         case label(String)
     }
 
@@ -68,20 +66,7 @@ struct NodeTile: Equatable, Identifiable, Sendable {
         guard kind == .node else { return nil }
         if let line { return .warning(line) }
         if showsSource, let source { return .source(source) }
-        if let downloadSpeed { return .speed(downloadSpeed) }
         return bottomLeading.map(LeadingFact.label)
-    }
-
-    /// The title already says the protocol (`香港 Hysteria2` for `Hysteria 2`): the line would repeat it. Compared by the label's
-    /// name (its first word, with a version number that follows, `Hysteria 2`), case and spaces ignored, so `美国 Reality` still
-    /// gets `VLESS Reality`.
-    private var titleNamesProtocol: Bool {
-        let words = protocolLabel.split(separator: " ")
-        guard let first = words.first else { return false }
-        var name = String(first)
-        if words.count > 1, words[1].allSatisfy(\.isNumber) { name += words[1] }
-        func squashed(_ text: String) -> String { text.lowercased().filter { !$0.isWhitespace } }
-        return squashed(title).contains(squashed(name))
     }
 
     /// - Parameters:

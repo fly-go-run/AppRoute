@@ -97,28 +97,16 @@ final class CoreFlowTableTests: XCTestCase {
         XCTAssertNoThrow(try table.begin { _, _, _ in }, "the single port is free again")
     }
 
-    func testPortInUseInTheCoreMakesBeginPickAnotherPort() throws {
-        let table = CoreFlowTable(ports: SourcePortAllocator(range: 100...105))
-        var tried: [UInt16] = []
-        let port = try table.begin { port, _, _ -> UInt16 in
-            tried.append(port)
-            if tried.count < 3 { throw CoreFlowTable.PortInUse() }
-            return port
-        }
-        XCTAssertEqual(tried.count, 3)
-        XCTAssertEqual(Set(tried).count, 3, "never the same port twice in a row")
-        XCTAssertEqual(port, tried[2])
-        XCTAssertEqual(table.liveCount, 1, "the refused attempts left nothing behind")
-        XCTAssertEqual(table.heldPortCount, 1)
-    }
-
-    func testBeginGivesUpWhenEveryPortIsRefused() {
-        let table = CoreFlowTable(ports: SourcePortAllocator(range: 100...110))
-        XCTAssertThrowsError(try table.begin { _, _, _ in throw CoreFlowTable.PortInUse() }) {
+    func testExhaustionDoesNotOpenASecondFlowOrDisturbTheFirst() throws {
+        let table = CoreFlowTable(ports: SourcePortAllocator(range: 100...100))
+        let token = try table.begin { _, token, _ in token }
+        XCTAssertThrowsError(try table.begin { _, _, _ in XCTFail("no port available") }) {
             XCTAssertTrue($0 is CoreFlowTable.Exhausted)
         }
-        XCTAssertEqual(table.liveCount, 0)
-        XCTAssertEqual(table.heldPortCount, 0)
+        XCTAssertEqual(table.liveCount, 1)
+        XCTAssertEqual(table.heldPortCount, 1)
+        table.portFinished(token: token)
+        XCTAssertNoThrow(try table.begin { _, _, _ in })
     }
 
     func testEventsJoinTheFlowOfTheirTokenAndTheFinalOneForgetsIt() throws {

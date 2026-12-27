@@ -312,7 +312,7 @@ pub(crate) async fn download_rule(url: &str, policy: &crate::policy::Policy) -> 
 /// Blocking: an external rule set for the hosts' FFI and documents.
 pub(crate) fn fetch_rule(url: &str) -> io::Result<String> {
     https_only(url)?;
-    fetch_text(url, "")
+    fetch_info(url).map(|v| v.0)
 }
 
 /// The core's own download path: through 节点选择's node first, then direct
@@ -322,7 +322,11 @@ pub(crate) async fn download_source(
     policy: &crate::policy::Policy,
 ) -> io::Result<(String, Usage)> {
     use crate::policy::Exit;
-    let node = match policy.groups.get("节点选择").map(|g| g.exit().selected()) {
+    let node = match policy
+        .groups
+        .get(crate::defaults::SELECT)
+        .map(|g| g.exit().selected())
+    {
         // A source on the local network never goes through a node: a
         // plain-HTTP request would reach the node's operator, and the
         // node's own LAN may answer for that address (LAN1, CLAUDE.md).
@@ -500,26 +504,13 @@ pub(crate) async fn readiness(dns: &crate::dns::Resolver) -> io::Result<bool> {
     }
 }
 
-/// Blocking download for an explicitly selected source: verified HTTPS, or
-/// plain HTTP when the address says so.
-/// Keep this off the UI thread. Never returns remote or URL text on error.
-pub fn fetch_subscription(url: &str, ca: &str) -> io::Result<String> {
-    let body = fetch_text(url, ca)?;
-    if !valid_nodes(&body) {
-        return Err(invalid());
-    }
-    Ok(body)
-}
 // Keep mixed subscriptions intact for the per-node importer, including
 // its skipped count. Never accept an error page as a successful refresh.
 pub(crate) fn valid_nodes(body: &str) -> bool {
     crate::document::source_nodes(body, false).is_ok()
 }
-pub(crate) fn fetch_text(url: &str, ca: &str) -> io::Result<String> {
-    fetch_info(url, ca).map(|v| v.0)
-}
 /// Blocking, direct by the system resolver, with the quota the server reports.
-pub(crate) fn fetch_info(url: &str, ca: &str) -> io::Result<(String, Usage)> {
+fn fetch_info(url: &str) -> io::Result<(String, Usage)> {
     if tokio::runtime::Handle::try_current().is_ok() {
         return Err(ErrorKind::WouldBlock.into());
     }
@@ -527,11 +518,7 @@ pub(crate) fn fetch_info(url: &str, ca: &str) -> io::Result<(String, Usage)> {
         .enable_all()
         .build()?;
     let result = rt.block_on(async {
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            download_with_usage(url, ca, None, None, None),
-        )
-        .await
+        tokio::time::timeout(Duration::from_secs(10), download_direct(url)).await
     });
     rt.shutdown_background();
     result
@@ -739,6 +726,51 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn https_subscription_preserves_path_and_checks_chunked_nodes() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use tokio_rustls::{rustls, TlsAcceptor};
+
+        crate::init_tls();
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let ca = STANDARD.encode(cert.cert.der());
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.cert.der().clone()], key.into())
+            .unwrap();
+        let tls = TlsAcceptor::from(std::sync::Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "https://{}/fixture?secret=value",
+            listener.local_addr().unwrap()
+        );
+        let link = "trojan://test@127.0.0.1:443?sni=proxy.test#TLS";
+        let mixed = format!("{link}\nunknown://unsupported");
+        for (body, valid) in [(link, true), (&mixed, true), ("<html>error</html>", false)] {
+            let serve = async {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(tls.accept(tcp).await.unwrap());
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    assert_ne!(stream.read_line(&mut head).await.unwrap(), 0);
+                }
+                assert!(head.starts_with("GET /fixture?secret=value HTTP/1.1\r\n"));
+                let response = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n", body.len());
+                stream.write_all(response.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+            };
+            let fetch = download_with_usage(&url, &ca, None, None, None);
+            let ((), result) =
+                tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(serve, fetch) })
+                    .await
+                    .unwrap();
+            let (received, _) = result.unwrap();
+            assert_eq!(received, body);
+            assert_eq!(valid_nodes(&received), valid);
+        }
+    }
+
     #[test]
     fn subscriptions_download_over_plain_http() {
         let body = "socks5://198.51.100.5:1080#lan\n";
@@ -754,7 +786,7 @@ mod tests {
             ]
         });
         let url = format!("http://127.0.0.1:{port}/sub/list?token=x");
-        let (got, usage) = fetch_info(&url, "").unwrap();
+        let (got, usage) = fetch_info(&url).unwrap();
         assert_eq!(got, body);
         assert_eq!((usage.used, usage.total), (Some(3), Some(9)));
         assert!(valid_nodes(&got));
@@ -841,7 +873,7 @@ mod tests {
         // A cross-origin redirect is refused before anything follows it.
         let (port, server) =
             serve(|_| vec!["HTTP/1.1 302 Found\r\nLocation: http://127.0.0.2/x\r\n\r\n".into()]);
-        assert!(fetch_info(&format!("http://127.0.0.1:{port}/sub"), "").is_err());
+        assert!(fetch_info(&format!("http://127.0.0.1:{port}/sub")).is_err());
         assert_eq!(server.join().unwrap().len(), 1);
         // A body over the limit, an error status.
         let (port, server) = serve(|_| {
@@ -851,7 +883,7 @@ mod tests {
             ]
         });
         for _ in 0..2 {
-            assert!(fetch_info(&format!("http://127.0.0.1:{port}/sub"), "").is_err());
+            assert!(fetch_info(&format!("http://127.0.0.1:{port}/sub")).is_err());
         }
         server.join().unwrap();
         // Refused before any connection: a fragment, a backslash, a length
@@ -865,7 +897,7 @@ mod tests {
             format!("ftp://127.0.0.1:{port}/sub"),
             format!("http//127.0.0.1:{port}/sub"),
         ] {
-            assert!(fetch_info(&bad, "").is_err(), "{bad}");
+            assert!(fetch_info(&bad).is_err(), "{bad}");
         }
         // Rule sets stay HTTPS.
         assert!(fetch_rule(&format!("http://127.0.0.1:{port}/set.txt")).is_err());

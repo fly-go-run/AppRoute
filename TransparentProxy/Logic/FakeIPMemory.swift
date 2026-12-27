@@ -26,9 +26,6 @@ struct FakeIPResolution: Equatable, Sendable {
     /// Delete the record: it is from before the last reboot (or unreadable).
     var forget = false
 
-    /// The core's `AppRouteCoreSetEnhancedMode` mode: 1 issue and restore, 2 restore only, 0 neither.
-    var coreMode: Int32 { issuing ? 1 : (range != nil ? 2 : 0) }
-
     /// The remembered range is dropped at the first start after a reboot: DNS caches (the apps' and the system's) do not
     /// survive it, so no flow to a fake IP can still be coming. Until then it is kept, however many times the extension
     /// restarts, because the mapping the core holds is what makes those flows work. A reboot is a new boot session

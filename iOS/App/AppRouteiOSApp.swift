@@ -18,10 +18,6 @@ struct AppRouteiOSApp: App {
     /// 概览's add buttons: switch to 节点 and open that form there.
     @State private var nodesAddRequest: IOSAddAction? = nil
 
-    #if DEBUG && APPROUTE_ROUTE_CHECK
-    @State private var checkedRoutes = false
-    #endif
-
     var body: some Scene {
         WindowGroup {
             // Icons match the Mac sidebar (`Page.symbol`); 设置 is the system gear.
@@ -49,9 +45,9 @@ struct AppRouteiOSApp: App {
                     .tabItem { Label("设置", systemImage: "gearshape") }
                     .tag(AppTab.settings)
             }
-            #if DEBUG && APPROUTE_ROUTE_CHECK
-            .task { await checkRoutes() }
-            #endif
+            // Switches take the accent only when told to: system green would read as a latency (IUI1). By name, not
+            // `.accentColor`: that one turns grey in a disabled switch, and 开 would look like 关.
+            .tint(Color("AccentColor"))
             .onChange(of: selectedTab) { _, tab in
                 #if APPROUTE_REVIEW_DEMO
                 // The review demo's state is synthetic: never let the tunnel's real status or polling replace it.
@@ -177,54 +173,6 @@ struct AppRouteiOSApp: App {
             }
         }
     }
-
-    #if DEBUG && APPROUTE_ROUTE_CHECK
-    // Development launch only. The device runner requests restore only when
-    // the user's existing VPN was running immediately before a signed update.
-    @MainActor private func checkRoutes() async {
-        let env = ProcessInfo.processInfo.environment
-        guard let mode = env["APPROUTE_ROUTE_CHECK"], ["preview", "restore", "recover"].contains(mode),
-              !checkedRoutes else { return }
-        checkedRoutes = true
-        await manager.loadTunnelManager()
-        let urlRoot = IOSAppGroup.appLogURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: urlRoot, withIntermediateDirectories: true)
-        try? String(Date().timeIntervalSince1970 + 330).write(to:urlRoot.appendingPathComponent("sample-until"),atomically:true,encoding:.utf8)
-        if manager.vpnStatus == .disconnected, mode == "recover" || (mode == "restore" && manager.state.vpnWantedOn) {
-            await manager.startVPN()
-        }
-        for _ in 0..<80 where !manager.isRunning {
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        var result = ["running": manager.isRunning ? 1 : 0,
-                      "mode": manager.state.outboundMode == .rule ? 0 : manager.state.outboundMode == .direct ? 1 : 2,
-                      "fakeIP": manager.state.tuning.fakeIP ? 1 : 0]
-        if manager.isRunning {
-            let suffixes = ["douyinpic.com", "byteimg.com", "pstatp.com", "douyincdn.com"]
-            let outcomes = ["direct", "proxy", "reject", "strict-direct", "udp-unsupported"]
-            await manager.refreshTrafficAndConnections()
-            for (i, suffix) in suffixes.enumerated() {
-                let live = manager.liveConnections.filter {
-                    let host = $0.metadata.host.lowercased()
-                    return host == suffix || host.hasSuffix("." + suffix)
-                }
-                result["live\(i)"] = live.count
-                result["direct\(i)"] = live.filter { $0.chains.first == "DIRECT" }.count
-                result["data\(i)"] = live.filter { $0.download > 0 }.count
-                let host = live.first?.metadata.host ?? "p3." + suffix
-                for proto in ["tcp", "udp"] {
-                    if case .success(let route) = await manager.previewRoute(host: host, port: 443, network: proto) {
-                        result["\(proto)\(i)"] = outcomes.firstIndex(of: route.outcome) ?? -1
-                    }
-                }
-            }
-            await manager.refreshCoreStatusAndRuntime()
-        }
-        // No hostnames, URLs, IP addresses or credentials in the result.
-        let url = URL.cachesDirectory.appendingPathComponent("route-check.json")
-        try? JSONEncoder().encode(result).write(to: url, options: [.atomic, .completeFileProtection])
-    }
-    #endif
 }
 
 enum AppTab: Hashable {

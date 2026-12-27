@@ -372,42 +372,29 @@ final class NodeTilesTests: XCTestCase {
         XCTAssertNil(tile.bottomLeading, "no protocol known: nothing on the left")
     }
 
-    func testTheProtocolIsLeftOutWhereTheNameAlreadySaysIt() {
-        func line(_ title: String, _ label: String) -> String? {
-            var tile = tiles([row("x")])[0]
-            tile.title = title
-            tile.protocolLabel = label
-            return tile.bottomLeading
-        }
-        XCTAssertNil(line("香港 Hysteria2", "Hysteria 2"))
-        XCTAssertNil(line("日本 hysteria 2", "Hysteria 2"))
-        XCTAssertNil(line("HK vless 01", "VLESS Reality"))
-        XCTAssertEqual(line("美国 Reality", "VLESS Reality"), "VLESS Reality")
-        XCTAssertEqual(line("香港 01", "Hysteria 2"), "Hysteria 2")
-        XCTAssertEqual(line("香港 Hysteria", "Hysteria 2"), "Hysteria 2", "the version is part of the name")
-        // The tooltip keeps it either way.
-        let index = NodeProtocolIndex(manual: NodeList(text: ""), subscriptions: [])
-        let hy = NodeTile.make(NodeRow(name: "香港 Hysteria2", type: "Hysteria2", delay: .unknown, isCurrent: false, isTestable: true, isGroup: false),
-                               groups: [], protocols: index, showsDelay: true)
-        XCTAssertTrue(hy.help.contains(hy.protocolLabel))
+    func testTheProtocolIsSaidAlsoWhereTheNameHasIt() {
+        var tile = tiles([row("x")])[0]
+        tile.title = "香港 Hysteria2"
+        tile.protocolLabel = "Hysteria 2"
+        XCTAssertEqual(tile.leadingFact, .label("Hysteria 2"), "every node tile has the same line")
     }
 
-    func testTheLeadingSideSaysOneFactGatewaySourceSpeedThenProtocol() {
+    func testTheLeadingSideSaysOneFactGatewaySourceThenProtocol() {
         var tile = tiles([row("Sub 1")])[0]
         tile.protocolLabel = "VLESS Reality"
         tile.help = "Sub 1\nVLESS Reality"
         XCTAssertEqual(tile.leadingFact, .label("VLESS Reality"))
         tile.downloadSpeed = "12.4 MB/s"
-        XCTAssertEqual(tile.leadingFact, .speed("12.4 MB/s"), "a measured speed pushes the protocol out")
+        XCTAssertEqual(tile.leadingFact, .label("VLESS Reality"), "a measured speed trails, beside the delay")
         tile.line = "网关接管"
-        XCTAssertEqual(tile.leadingFact, .warning("网关接管"), "the gateway warning wins over both")
+        XCTAssertEqual(tile.leadingFact, .warning("网关接管"), "the gateway warning wins")
         XCTAssertTrue(tile.help.contains("VLESS Reality"), "what gives way stays in the tooltip")
         // Two tiles of the section share the title: the source says which one, ahead of a measurement.
         tile.source = "极光云"
         tile.showsSource = true
         XCTAssertEqual(tile.leadingFact, .warning("网关接管"))
         tile.line = nil
-        XCTAssertEqual(tile.leadingFact, .source("极光云"), "the source is not pushed out by a speed")
+        XCTAssertEqual(tile.leadingFact, .source("极光云"), "the source wins over the protocol")
         tile.showsSource = false
         tile.line = nil
         tile.downloadSpeed = nil

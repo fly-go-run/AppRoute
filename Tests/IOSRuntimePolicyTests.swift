@@ -1,6 +1,164 @@
+import NetworkExtension
 import XCTest
 
 final class IOSRuntimePolicyTests: XCTestCase {
+    func testSystemDNSHandoverKeepsRouterAfterVirtualServers() {
+        let stale = "198.18.0.2,198.18.0.4,198.19.255.255,::ffff:198.19.0.2,fd00:198:18::2,fe80::1"
+        XCTAssertEqual(IOSSystemDNS.upstreams(stale), [])
+        XCTAssertEqual(IOSSystemDNS.upstreams(stale + ",192.168.100.1,::ffff:192.168.100.1,fd01::53"),
+                       ["192.168.100.1:53", "[fd01::53]:53"])
+        XCTAssertEqual(IOSSystemDNS.upstreams("127.0.0.1,::,::1,::ffff:127.0.0.1,198.17.255.255,198.20.0.1"),
+                       ["198.17.255.255:53", "198.20.0.1:53"])
+    }
+
+    func testAutomationOffWhilePreparingStopCannotSupersedeCommand() {
+        var intent = IOSVPNIntent()
+        let arming = intent.editAutomation(toggle: true)
+        let stop = intent.begin(.stop)
+        XCTAssertNotEqual(arming, intent.preferences, "a queued enable is stale after stop")
+        let disarm = intent.editAutomation(toggle: true)
+        XCTAssertEqual(intent.command, stop, "still issue stop after disarming or timeout")
+        XCTAssertEqual(intent.preparing, .stop)
+        XCTAssertEqual(intent.editAutomation(toggle: false), disarm, "SSID edit shares the automation intent")
+        intent.finish(stop)
+        XCTAssertNil(intent.preparing)
+        let start = intent.begin(.start)
+        XCTAssertNotEqual(disarm, intent.preferences)
+        intent.finish(stop)
+        XCTAssertEqual(intent.preparing, .start, "ignore late completion for the old command")
+        intent.finish(start)
+        XCTAssertNil(intent.preparing)
+    }
+
+    func testApplyAfterStartBeforeConnectingNotification() {
+        for status in [NEVPNStatus.disconnected, .invalid, .connecting, .reasserting, .connected] {
+            var sync = IOSLiveConfigApply()
+            sync.edit(status: status, starting: status == .disconnected || status == .invalid)
+            guard let first = sync.pending else { XCTFail("lost edit at status \(status)"); continue }
+            sync.disconnected(starting: true)
+            XCTAssertEqual(sync.pending, first)
+            sync.edit(status: .connected, starting: false)
+            guard let latest = sync.pending else { XCTFail("missing live update"); continue }
+            sync.acknowledge(first)
+            XCTAssertEqual(sync.pending, latest, "ignore a stale IPC reply")
+            sync.acknowledge(latest)
+            XCTAssertNil(sync.pending)
+        }
+    }
+
+    func testStopDropsLiveApplyAndDisconnectedEditDoesNotArmIt() {
+        var sync = IOSLiveConfigApply()
+        sync.edit(status: .connecting, starting: true)
+        sync.disconnected(starting: false)
+        XCTAssertNil(sync.pending)
+        sync.edit(status: .disconnected, starting: false)
+        XCTAssertNil(sync.pending)
+    }
+
+    func testReaderFailureIsTerminalOnlyWhileRunningAndDoesNotSplitBatches() {
+        var stopped = IOSTunnelLifetime()
+        stopped.stop()
+        XCTAssertFalse(stopped.failRead(), "cancellation wakes the blocked reader")
+        var failed = IOSTunnelLifetime()
+        XCTAssertTrue(failed.failRead())
+        XCTAssertFalse(failed.failRead(), "report at most once")
+        let packets = Array(repeating: Data([0x45]), count: 64)
+        var input = IOSTunnelIngress()
+        var calls = 0
+        let pending = input.inject(packets[...], attempt: 0, mtu: 1500, readerFailed: { failed.readFailed }) { _ in
+            calls += 1
+            return -1
+        }
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(input.dropped, 64)
+        XCTAssertEqual(input.accepted, 0)
+    }
+
+    func testBurstOfSamePathWakesOnlyRebindsOnce() {
+        let now = ContinuousClock.now
+        var gate = IOSTailnetRebind()
+        XCTAssertFalse(gate.admit(node: 0, change: 3, now: now))
+        XCTAssertFalse(gate.admit(node: 1, change: nil, now: now))
+        for second in 0..<6 {
+            XCTAssertEqual(gate.admit(node: 1, change: 0, now: now + .seconds(second)), second == 0)
+        }
+        XCTAssertTrue(gate.admit(node: 1, change: 0, now: now + .seconds(60)))
+        XCTAssertTrue(gate.admit(node: 1, change: 2, now: now + .seconds(61)))
+        XCTAssertTrue(gate.admit(node: 1, change: 3, now: now + .seconds(62)))
+        XCTAssertTrue(gate.admit(node: 2, change: 0, now: now + .seconds(63)))
+    }
+
+    func testMissedNotificationsUseActualConnectionStatus() {
+        let now = ContinuousClock.now
+        var start = IOSVPNTransition(.start, now: now)
+        XCTAssertEqual(start.observe(.disconnected, now: now), .waiting)
+        // The app may have been suspended past the deadline.
+        XCTAssertEqual(start.observe(.connected, now: now + .seconds(30)), .reached)
+        var stop = IOSVPNTransition(.stop, now: now)
+        XCTAssertEqual(stop.observe(.connected, now: now), .waiting)
+        XCTAssertEqual(stop.observe(.disconnecting, now: now + .seconds(7)), .waiting)
+        XCTAssertEqual(stop.observe(.disconnected, now: now + .seconds(9)), .reached)
+    }
+
+    func testStuckStopAndUnexpectedReconnectAllowRetry() {
+        let now = ContinuousClock.now
+        var stop = IOSVPNTransition(.stop, now: now)
+        XCTAssertEqual(stop.observe(.disconnecting, now: now), .waiting)
+        XCTAssertEqual(stop.observe(.disconnecting, now: now + .seconds(8)), .timedOut)
+        var retry = IOSVPNTransition(.stop, now: now)
+        XCTAssertEqual(retry.observe(.disconnecting, now: now), .waiting)
+        XCTAssertEqual(retry.observe(.connected, now: now + .seconds(8)), .timedOut)
+        XCTAssertEqual(retry.observe(.invalid, now: now + .seconds(8)), .reached)
+    }
+
+    func testStartWithoutAcknowledgementAndFailedStart() {
+        let now = ContinuousClock.now
+        for status in [NEVPNStatus.disconnected, .connecting, .reasserting, .invalid] {
+            var start = IOSVPNTransition(.start, now: now)
+            XCTAssertEqual(start.observe(status, now: now), .waiting)
+            XCTAssertEqual(start.observe(status, now: now + .seconds(20)), .timedOut)
+        }
+        var start = IOSVPNTransition(.start, now: now)
+        XCTAssertEqual(start.observe(.connecting, now: now), .waiting)
+        XCTAssertEqual(start.observe(.disconnected, now: now), .failed)
+    }
+
+    @MainActor
+    func testLateCallbackCannotCompleteOldStartOrBlockNextStop() async throws {
+        let queue = IOSPreferenceQueue()
+        var pending: CheckedContinuation<Void, Never>?
+        var commands = [String]()
+        let late = expectation(description: "callback arrived after timeout")
+        await queue.acquire()
+        do {
+            defer { queue.release() }
+            try await IOSVPNDeadline.run(for: .milliseconds(30), late: { late.fulfill() }) {
+                // Like an OS callback, the suspended operation ignores cancellation.
+                await withCheckedContinuation { pending = $0 }
+            }
+            commands.append("start")
+            XCTFail("Preparation should have timed out")
+        } catch is IOSVPNTimeout {}
+        await queue.acquire()
+        let command = try await IOSVPNDeadline.run(for: .seconds(1)) { "stop" }
+        commands.append(command)
+        queue.release()
+        let callback = try XCTUnwrap(pending)
+        callback.resume()
+        await fulfillment(of: [late], timeout: 2)
+        XCTAssertEqual(commands, ["stop"])
+    }
+
+    @MainActor
+    func testPreferenceErrorsAreNotConvertedToTimeouts() async {
+        enum Failure: Error { case rejected }
+        do {
+            try await IOSVPNDeadline<Void>.run(for: .seconds(1)) { throw Failure.rejected }
+            XCTFail("Expected an error")
+        } catch Failure.rejected {} catch { XCTFail("Unexpected error \(error)") }
+    }
+
     func testOnlyRealPathChangesCloseEstablishedConnections() {
         XCTAssertFalse(IOSPathTransition.changed(from: nil, to: "en0|a"))
         XCTAssertFalse(IOSPathTransition.changed(from: "en0|a", to: "en0|a"))

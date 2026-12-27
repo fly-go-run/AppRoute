@@ -55,17 +55,27 @@ final class StrictModeTests: XCTestCase {
 }
 
 final class RoutingStatusTests: XCTestCase {
-    private let blocked = AppPolicy(match: .bundle(identifier: "com.x", path: "/Applications/X.app"), displayName: "X", action: .block)
-    private let strict = AppPolicy(match: .bundle(identifier: "com.s", path: "/Applications/S.app"), displayName: "S",
-                                   action: .proxy(target: "AI"), strict: true)
-    private let plain = AppPolicy(match: .bundle(identifier: "com.p", path: "/Applications/P.app"), displayName: "P",
-                                  action: .proxy(target: "AI"))
-    private let directKeptStrict = AppPolicy(match: .bundle(identifier: "com.d", path: "/Applications/D.app"), displayName: "D",
-                                             action: .direct, strict: true)
-
     func testStatusTextForRunningAndStopped() {
         XCTAssertEqual(RoutingStatus.lines(phase: .running), .init(title: "运行中", note: nil))
         XCTAssertEqual(RoutingStatus.lines(phase: .stopped), .init(title: "已停止", note: nil))
+    }
+
+    func testCoreDownReplacesRunning() {
+        let down = ExtensionRuntimeStatus(coreRunning: false, paused: false, coreError: "第 2 行规则无效")
+        let lines = RoutingStatus.lines(phase: .running, runtime: down)
+        XCTAssertEqual(lines.title, "内核未运行")
+        XCTAssertEqual(lines.help, "第 2 行规则无效")
+    }
+
+    func testRunningWhenCoreRunsOrUnknown() {
+        let up = ExtensionRuntimeStatus(coreRunning: true, paused: false)
+        XCTAssertEqual(RoutingStatus.lines(phase: .running, runtime: up).title, "运行中")
+        XCTAssertEqual(RoutingStatus.lines(phase: .running).title, "运行中")
+    }
+
+    func testStoppedKeepsItsOwnText() {
+        let down = ExtensionRuntimeStatus(coreRunning: false, paused: true)
+        XCTAssertEqual(RoutingStatus.lines(phase: .stopped, runtime: down).title, "已停止")
     }
 
     func testTransitionalPhases() {

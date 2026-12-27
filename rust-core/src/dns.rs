@@ -5,14 +5,14 @@ use crate::{
     wire,
 };
 use routing::{proxy_query, query_any};
+mod country;
 pub(crate) mod lan;
 #[cfg(unix)]
 pub(crate) mod native;
 mod routing;
 #[cfg(unix)]
 mod scoped;
-pub(crate) const APPLE_URL: &str =
-    "https://github.com/fly-go-run/approute-rules/raw/release/geosite/apple.txt";
+pub(crate) use crate::defaults::APPLE_URL;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use simple_dns::{
@@ -134,6 +134,11 @@ pub struct Resolver {
     secure: Option<Secure>,
     pub pool: Option<Arc<Pool>>,
     servers: Vec<IpAddr>,
+    // macOS system DNS snapshot, independent of imported policy and shared
+    // with in-flight native queries across reloads. Never used for dialing.
+    system_resolvers: Arc<Mutex<Vec<IpAddr>>>,
+    #[cfg(test)]
+    domestic_fixture: std::sync::OnceLock<SocketAddr>,
     routes: Vec<(String, SocketAddr)>,
     network: Arc<Mutex<Network>>,
     hosts: HashMap<String, Vec<IpAddr>>,
@@ -379,6 +384,9 @@ impl Resolver {
             guarded_ips,
             guarded_answers: Mutex::default(),
             servers: config.tun_servers,
+            system_resolvers: Arc::default(),
+            #[cfg(test)]
+            domestic_fixture: Default::default(),
             hosts,
             routes,
             network: Arc::new(Mutex::new(Network {
@@ -407,6 +415,7 @@ impl Resolver {
     }
     // Not a fake, benchmark-range, unspecified or multicast address.
     pub(crate) fn real_address(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
         !ip.is_unspecified()
             && !ip.is_multicast()
             && !matches!(ip, IpAddr::V4(v4) if matches!(v4.octets(),[198,18|19,_,_]) || self.pool.as_ref().is_some_and(|p|p.range.contains(&v4)))
@@ -512,13 +521,102 @@ impl Resolver {
         if self.prefer_domestic(host) {
             return Ok(self.apple_addresses(host, port, None).await?.0);
         }
-        let addresses = if self.resilience.direct_retry && self.secure.is_none() {
-            Box::pin(retry_direct_lookup(|| self.real(host, port))).await?
+        let result = if self.resilience.direct_retry && self.secure.is_none() {
+            Box::pin(retry_direct_lookup(|| self.real(host, port))).await
         } else {
-            self.real(host, port).await?
+            self.real(host, port).await
+        };
+        let addresses = match result {
+            Err(e) if e.kind() == ErrorKind::InvalidData && self.desktop && self.pool.is_some() => {
+                // A system lookup can return another tunnel's synthetic A
+                // record at exactly the address of a persisted AFIP entry.
+                return Box::pin(self.confirm_tunnel_answer(host, port)).await;
+            }
+            result => result?,
         };
         self.check_direct(&addresses)?;
         Ok(addresses)
+    }
+
+    // A DIRECT hostname only. Never relax restore(), accept an arbitrary
+    // hint, or overwrite an earlier address-only client's journal binding.
+    fn tunnel_resolver(&self, host: &str, ip: IpAddr) -> Option<IpAddr> {
+        let IpAddr::V4(v4) = ip.to_canonical() else {
+            return None;
+        };
+        let bit = crate::fakeip::benchmark_bit(v4);
+        if bit == 0
+            || !self.desktop
+            || self.strict
+            || self.secure.is_some()
+            || self.server(host).ok()?.0.is_some()
+            || self.private_name(host)
+            || self.hosts.contains_key(host)
+            || self.protected(host, Some(ip))
+            || !self.pool.as_ref()?.claims(v4)
+        {
+            return None;
+        }
+        let servers = self.system_resolvers.lock().ok()?;
+        let mut virtuals = servers
+            .iter()
+            .copied()
+            .filter(|addr| matches!(addr, IpAddr::V4(a) if crate::fakeip::benchmark_bit(*a) != 0));
+        let server = virtuals.next()?;
+        (virtuals.all(|a| a == server)
+            && server != ip.to_canonical()
+            && matches!(server, IpAddr::V4(a) if crate::fakeip::benchmark_bit(a) == bit)
+            && !self.protected("", Some(server)))
+        .then_some(server)
+    }
+
+    async fn confirm_tunnel_answer(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        let host = name(host).map_err(|_| invalid())?;
+        if self.strict
+            || self.secure.is_some()
+            || self.server(&host)?.0.is_some()
+            || self.private_name(&host)
+            || self.protected(&host, None)
+        {
+            return Err(invalid());
+        }
+        let (addr, server) = wire::system_lookup(self.sockets(), &host, port)
+            .await?
+            .into_iter()
+            .find_map(|a| self.tunnel_resolver(&host, a.ip()).map(|s| (a, s)))
+            .ok_or_else(invalid)?;
+        // Ask only the current virtual resolver. No fallback to the LAN,
+        // no cached answer, and no trust in an unrelated additional record.
+        let mut id = [0; 2];
+        SystemRandom::new().fill(&mut id).map_err(|_| invalid())?;
+        let mut q = Packet::new_query(u16::from_be_bytes(id));
+        q.set_flags(Flags::RECURSION_DESIRED);
+        q.questions.push(Question::new(
+            Name::new(&host).map_err(|_| invalid())?,
+            TYPE::A.into(),
+            CLASS::IN.into(),
+            false,
+        ));
+        let request = encode(q)?;
+        let bytes = timeout(
+            QUERY_TIMEOUT,
+            upstream(self.upstream(), SocketAddr::new(server, 53), &request),
+        )
+        .await??;
+        let answer = parse(&bytes)?;
+        if !Self::confirms_a(&answer, &host, addr.ip())
+            || self.tunnel_resolver(&host, addr.ip()) != Some(server)
+        {
+            return Err(invalid());
+        }
+        Ok(vec![addr])
+    }
+
+    fn confirms_a(answer: &Packet<'_>, host: &str, ip: IpAddr) -> bool {
+        answer.rcode() == RCODE::NoError && answer.answers.iter().any(|rr| {
+            rr.class == CLASS::IN && rr.name.to_string().eq_ignore_ascii_case(host)
+                && matches!(&rr.rdata, RData::A(a) if IpAddr::V4(a.address.into()) == ip.to_canonical())
+        })
     }
 
     pub(crate) fn check_direct(&self, addresses: &[SocketAddr]) -> io::Result<()> {
@@ -544,6 +642,22 @@ impl Resolver {
             net.reverse.clear();
             net.idle.clear();
         }
+    }
+
+    pub(crate) fn set_system_resolvers(&self, servers: Vec<IpAddr>, mut occupied: u8) {
+        if let Some(pool) = &self.pool {
+            for server in &servers {
+                if let IpAddr::V4(ip) = server.to_canonical() {
+                    occupied |= crate::fakeip::benchmark_bit(ip);
+                }
+            }
+            pool.avoid(occupied);
+        }
+        *self
+            .system_resolvers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
+            servers.into_iter().map(|ip| ip.to_canonical()).collect();
     }
 
     pub(crate) fn update_upstreams(&self, addresses: Vec<String>) -> Result<(), String> {
@@ -630,6 +744,7 @@ impl Resolver {
             next.counts = prev.counts.clone();
         }
         self.pool = old.pool.clone();
+        self.system_resolvers = old.system_resolvers.clone();
         // The instance's host capabilities outlive every policy.
         self.caps = old.caps.clone();
         // Clients still hold the answers: keep those of names still protected.
@@ -680,7 +795,7 @@ impl Resolver {
         if let Some(pool) = &self.pool {
             if let Ok(addr) = host.parse::<IpAddr>() {
                 if let IpAddr::V4(ip) = addr.to_canonical() {
-                    if pool.range.contains(&ip) {
+                    if pool.claims(ip) {
                         return pool
                             .restore(ip)
                             .map(Some)
@@ -859,7 +974,11 @@ impl Resolver {
                 return proxy_query(node, &request, self, epoch).await;
             }
             if domestic {
-                return query_any(self.upstream(), &routing::DOMESTIC, &request).await;
+                #[cfg(test)]
+                if let Some(server) = self.domestic_fixture.get() {
+                    return query_any(self.upstream(), &[*server], &request).await;
+                }
+                return query_any(self.upstream(), &crate::defaults::DOMESTIC, &request).await;
             }
             match &self.secure {
                 // A TLS/proxy handshake can be much larger than a UDP request.
@@ -1068,7 +1187,8 @@ impl Resolver {
         }
         let question = &q.questions[0];
         let kind = question.qtype;
-        let fake = self.pool.is_some() && !self.filter.iter().any(|s| matches(host, s));
+        let fake = self.pool.as_ref().is_some_and(|pool| !pool.suspended())
+            && !self.filter.iter().any(|s| matches(host, s));
         let mut out = response(q, RCODE::NoError);
         let block_https = self
             .lan
@@ -1310,6 +1430,26 @@ fn listen_address(
     Ok(listen)
 }
 
+// Keep the protocol-local backoff alive even under continuous traffic
+// on the other transport. A persistent socket error must not spin.
+#[derive(Default)]
+struct ReceiveBackoff(Duration);
+impl ReceiveBackoff {
+    async fn accept<T>(&mut self, result: io::Result<T>) -> Option<T> {
+        match result {
+            Ok(packet) => {
+                self.0 = Duration::ZERO;
+                Some(packet)
+            }
+            Err(_) => {
+                self.0 = (self.0 * 2).clamp(Duration::from_millis(50), Duration::from_secs(1));
+                tokio::time::sleep(self.0).await;
+                None
+            }
+        }
+    }
+}
+
 pub fn start(rt: &tokio::runtime::Handle, state: Arc<State>) -> Result<(), String> {
     let (addr, gateway) = {
         let dns = state.resolver().map_err(|_| "DNS unavailable")?;
@@ -1352,34 +1492,56 @@ pub fn start(rt: &tokio::runtime::Handle, state: Arc<State>) -> Result<(), Strin
     } else {
         udp_slots.clone()
     };
-    rt.spawn(async move{
-        let mut buf=vec![0;4097];
-        loop{
-            tokio::select! {
-                Ok((s,peer))=tcp.accept()=>{
-                    if let Ok(permit)=tcp_slots.clone().try_acquire_owned(){
-                        let state=state.clone();
-                        tokio::spawn(async move{let _permit=permit;let _=stream_from(s,&state,&[],false,Some(peer)).await;});
+    // Separate tasks: a failed accept must not suspend datagrams,
+    // and recv must retry even if nobody ever opens a TCP connection.
+    let tcp_state = state.clone();
+    rt.spawn(async move {
+        let mut retry = ReceiveBackoff::default();
+        loop {
+            let Some((s, peer)) = retry.accept(tcp.accept().await).await else {
+                continue;
+            };
+            if let Ok(permit) = tcp_slots.clone().try_acquire_owned() {
+                let state = tcp_state.clone();
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    let _ = stream_from(s, &state, &[], false, Some(peer)).await;
+                });
+            }
+        }
+    });
+    rt.spawn(async move {
+        let mut buf = vec![0; 4097];
+        let mut retry = ReceiveBackoff::default();
+        loop {
+            let result = lan_udp::recv(&udp, &mut buf, gateway).await;
+            let Some((n, peer, local)) = retry.accept(result).await else {
+                continue;
+            };
+            if n == buf.len() {
+                continue;
+            }
+            if let (Ok(permit), Ok(policy)) = (
+                udp_slots.clone().try_acquire_owned(),
+                state.policy.read().map(|p| p.clone()),
+            ) {
+                state
+                    .meters
+                    .dns
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let data = buf[..n].to_vec();
+                let udp = udp.clone();
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    let answer = if policy.dns.gateway() {
+                        policy.dns.gateway_answer(&policy, &data, peer, false).await
+                    } else {
+                        policy.dns.answer(&data, false, false).await
+                    };
+                    if let Ok(out) = answer {
+                        let _ = lan_udp::send(&udp, &out, peer, local).await;
                     }
-                }
-                Ok((n,peer,local))=lan_udp::recv(&udp,&mut buf,gateway)=>{
-                    if n==buf.len(){continue}
-                    if let (Ok(permit),Ok(policy))=(udp_slots.clone().try_acquire_owned(),state.policy.read().map(|p|p.clone())){
-                        state.meters.dns.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
-                        let data=buf[..n].to_vec();
-                        let udp=udp.clone();
-                        tokio::spawn(async move {
-                            let _permit=permit;
-                            if policy.dns.gateway(){
-                                if let Ok(out)=policy.dns.gateway_answer(&policy,&data,peer,false).await{let _=lan_udp::send(&udp,&out,peer,local).await;}
-                                return
-                            }
-                            let answer=policy.dns.answer(&data,false,false).await;
-                            if let Ok(out)=answer {let _=lan_udp::send(&udp,&out,peer,local).await;}
-                        });
-                    }
-                }
-                else=>tokio::time::sleep(Duration::from_millis(50)).await,
+                });
             }
         }
     });
@@ -1623,6 +1785,71 @@ impl Secure {
 #[cfg(test)]
 mod network_tests {
     use super::*;
+
+    #[test]
+    fn virtual_direct_requires_current_server_and_matching_a_without_remapping() {
+        let config = r#"{"version":1,"dns":{"desktopDNS":true,"fakeIpRange":"198.18.0.1/16"},"rules":"MATCH,DIRECT"}"#;
+        let core = crate::Core::start(config).unwrap();
+        let dns = core.state.resolver().unwrap();
+        let addr = dns.pool.as_ref().unwrap().issue("cached.test").unwrap();
+        let ip = IpAddr::V4(addr);
+        let server = "198.18.4.7".parse().unwrap();
+        let host = "public.test";
+        assert_eq!(dns.tunnel_resolver(host, ip), None);
+        dns.set_system_resolvers(vec![server, "192.0.2.1".parse().unwrap()], 3);
+        assert_eq!(dns.tunnel_resolver(host, ip), Some(server));
+        assert_eq!(dns.tunnel_resolver(host, server), None);
+        assert_eq!(dns.tunnel_resolver("nas.home.arpa", ip), None);
+        assert_eq!(
+            dns.tunnel_resolver(host, "198.19.1.9".parse().unwrap()),
+            None
+        );
+        let mut answer = Packet::new_reply(12);
+        answer.answers.push(ResourceRecord::new(
+            Name::new(host).unwrap(),
+            CLASS::IN,
+            1,
+            RData::A(addr.into()),
+        ));
+        assert!(Resolver::confirms_a(&answer, host, ip));
+        assert!(!Resolver::confirms_a(&answer, "other.test", ip));
+        assert!(!Resolver::confirms_a(&answer, host, server));
+        dns.set_system_resolvers(vec![server, "198.18.1.2".parse().unwrap()], 3);
+        assert_eq!(dns.tunnel_resolver(host, ip), None);
+        dns.set_system_resolvers(vec![], 0);
+        assert_eq!(dns.tunnel_resolver(host, ip), None);
+        assert!(!dns.valid_hint(ip));
+        assert_eq!(
+            dns.restore(&ip.to_string()).unwrap().as_deref(),
+            Some("cached.test")
+        );
+    }
+
+    #[tokio::test]
+    async fn dns_receiver_retries_independently_and_yields_on_error() {
+        use futures_util::FutureExt;
+        let mut recovering = ReceiveBackoff::default();
+        let mut healthy = ReceiveBackoff::default();
+        // The other transport need not send any traffic to trigger retry.
+        let mut events = [
+            Err(ErrorKind::ConnectionReset.into()),
+            Err(ErrorKind::Interrupted.into()),
+            Ok(42),
+        ]
+        .into_iter();
+        let serve = async {
+            loop {
+                if let Some(n) = recovering.accept(events.next().unwrap()).await {
+                    return n;
+                }
+            }
+        };
+        tokio::pin!(serve);
+        assert!(serve.as_mut().now_or_never().is_none());
+        // The healthy protocol can still deliver during the backoff.
+        assert_eq!(healthy.accept(Ok(21)).now_or_never(), Some(Some(21)));
+        assert_eq!(timeout(Duration::from_secs(2), serve).await.unwrap(), 42);
+    }
 
     #[tokio::test]
     async fn android_direct_retry_is_bounded_and_respects_negative_answers() {

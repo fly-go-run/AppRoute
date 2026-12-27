@@ -103,7 +103,7 @@ internal fun ExportDialog(vm: HomeViewModel, close: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clickable(!vm.exporting, role = Role.Switch) { secrets = !secrets; problem = null },
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("包含节点和订阅地址", Modifier.weight(1f))
-                    Switch(secrets, null, enabled = !vm.exporting)
+                    Toggle(secrets, null, enabled = !vm.exporting)
                 }
                 if (secrets) {
                     OutlinedTextField(password, { password = it; problem = null }, singleLine = true, label = { Text("密码") }, shape = FieldShape,
@@ -199,9 +199,10 @@ internal fun Subscription.standing(now: Long): String? {
 /** used / total, the unit said once when both share it (12.4 / 200 GB). */
 internal fun Subscription.usage(): String? {
     if (total <= 0) return null
-    val (u, unit) = bytes(used).split('\u00A0').let { it[0] to it[1] }
-    val all = bytes(total)
-    return if (all.endsWith("\u00A0$unit")) "$u / $all" else "${bytes(used)} / $all"
+    val base = quotaBase(total)
+    val (u, unit) = bytes(used, base).split('\u00A0').let { it[0] to it[1] }
+    val all = bytes(total, base)
+    return if (all.endsWith("\u00A0$unit")) "$u / $all" else "${bytes(used, base)} / $all"
 }
 
 private const val DAY = 86_400_000L

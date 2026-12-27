@@ -3,6 +3,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 router_out="${ROUTER_OUT_DIR:-$root/.build/router}"
 [[ "$router_out" == /* ]] || router_out="$PWD/$router_out"
+python3 "$root/scripts/sync-defaults.py" --check
 cd "$root/rust-core"
 export PATH="$HOME/.cargo/bin:$PATH"
 export CARGO_TARGET_DIR="$PWD/target"

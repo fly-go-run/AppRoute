@@ -8,7 +8,6 @@ enum EmbeddedCore {
     struct Failure: LocalizedError {
         var message = "Rust 内核无法处理本次请求"
         var errorDescription: String? { message }
-        var isPortInUse: Bool { false }
     }
 
     private final class Session: @unchecked Sendable {
@@ -96,6 +95,7 @@ enum EmbeddedCore {
     private final class State: @unchecked Sendable {
         let lock = NSLock()
         let changes = NSLock()
+        let dnsUpdates = NSLock()
         // Serialize only host resource acquisition. Downloads are cancellable
         // by generation and never block a retry from reaching this gate.
         let startup = NSLock()
@@ -105,6 +105,9 @@ enum EmbeddedCore {
         var starting: RustSources.Start?
         var active: Session?
         var zones = [String]()
+        var systemResolvers = [String]()
+        var occupied: FakeIPOccupancy = []
+        var dnsPending = false
         var callback: (@Sendable (CoreEvent) -> Void)?
     }
     private static let state = State()
@@ -200,8 +203,7 @@ enum EmbeddedCore {
         if let old { withExtendedLifetime(old) { ar_core_stop_inspections(old.core) } }
     }
 
-    static func start(generation: UInt64, homeDirectory: URL, settings: CoreStartSettings,
-                      snapshotDirectory: URL? = Bundle.main.resourceURL) throws {
+    static func start(generation: UInt64, homeDirectory: URL, settings: CoreStartSettings) throws {
         try FileManager.default.createDirectory(at: homeDirectory, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
         let input = RustInput(links: settings.shareLinks, rules: settings.rules, profile: settings.profile, secrets: settings.secretURLs)
@@ -221,9 +223,16 @@ enum EmbeddedCore {
         }
         guard state.lock.withLock({ state.serial == generation }) else { throw CoreStartSequence.Superseded() }
         let session = try Session(generation: generation, home: homeDirectory, input: input, settings: settings)
-        try state.lock.withLock {
-            guard state.serial == generation else { throw CoreStartSequence.Superseded() }
-            state.active = session
+        // DNS may have changed while the session was downloading sources.
+        // Serialize replay with the watcher so an older snapshot cannot win.
+        try state.dnsUpdates.withLock {
+            let snapshot = state.lock.withLock { (state.zones, state.systemResolvers, state.occupied) }
+            try publishSystemDNS(session, zones: snapshot.0, resolvers: snapshot.1, occupied: snapshot.2)
+            try state.lock.withLock {
+                guard state.serial == generation else { throw CoreStartSequence.Superseded() }
+                state.active = session
+                state.dnsPending = false
+            }
         }
         // The configuration it started from is the stored one: the cache of the sources it no longer names goes. Never in
         // 仅 Tailscale, whose configuration names none of the sources it returns to.
@@ -314,8 +323,8 @@ enum EmbeddedCore {
             ar_string_free(raw)
         }
         let (subscriptions, skipped) = subscriptionStates(s)
-        return CoreStatusReport(running: true, subscriptions: subscriptions.map { $0.sanitized() },
-                                tailscale: tailnetStatus(s, full: false)?.summary, network: network,
+        return CoreStatusReport(running: true, subscriptions: subscriptions,
+                                tailscale: tailnetStatus(s, full: false), network: network,
                                 traffic: RustTraffic.today(core: s.core),
                                 v2Summary: skipped == 0 ? nil : "Rust · 已跳过 \(skipped) 个无效或不支持的节点",
                                 fakeIPPersistFailing: failed)
@@ -380,23 +389,43 @@ enum EmbeddedCore {
         if let s = try? current() { withExtendedLifetime(s) { ar_core_clear_cache(s.core, false) } }
     }
     @discardableResult
-    static func setSplitDNSZones(_ zones: [String]) -> Bool {
+    static func setSystemDNS(zones: [String], resolvers: [String], occupied: FakeIPOccupancy = []) -> Bool {
         let zones = Set(zones.compactMap { try? IntranetDomains.normalize($0).get() }
             .compactMap(NetworkDNSDomains.usable)).sorted()
-        let changed = state.lock.withLock {
-            if state.zones == zones { return false }
-            state.zones = zones
-            return true
+        return state.dnsUpdates.withLock {
+            let session = state.lock.withLock { () -> Session? in
+                guard state.dnsPending || state.zones != zones || state.systemResolvers != resolvers ||
+                      state.occupied != occupied else { return nil }
+                state.occupied = occupied
+                state.zones = zones
+                state.systemResolvers = resolvers
+                state.dnsPending = true
+                return state.active
+            }
+            guard let session else { return false }
+            do {
+                try publishSystemDNS(session, zones: zones, resolvers: resolvers, occupied: occupied)
+                state.lock.withLock { state.dnsPending = false }
+                return true
+            } catch { return false }
         }
-        if changed, let session = try? current() {
-            defer { withExtendedLifetime(session) {} }
-            let request: [String: Any] = ["op":"splitZones", "zones":zones]
-            if let data = try? JSONSerialization.data(withJSONObject: request),
-               let raw = ar_core_control(session.core, String(decoding: data, as: UTF8.self)) {
-                ar_string_free(raw)
-            } else { refreshDNS() }
+    }
+    private static func publishSystemDNS(_ session: Session, zones: [String], resolvers: [String],
+                                         occupied: FakeIPOccupancy) throws {
+        defer { withExtendedLifetime(session) {} }
+        let excluded: FakeIPOccupancy = session.fake.issuing ? occupied : .both
+        let request: [String: Any] = ["op":"splitZones", "zones":zones, "systemResolvers":resolvers,
+                                      "occupiedFakePools": excluded.rawValue]
+        let data = try JSONSerialization.data(withJSONObject: request)
+        guard let raw = ar_core_control(session.core, String(decoding: data, as: UTF8.self)) else {
+            throw Failure(message: "系统 DNS 配置未能应用")
         }
-        return changed
+        ar_string_free(raw)
+    }
+    static func fakeIPClaim(_ ip: UInt32) -> Bool? {
+        guard let session = try? current() else { return nil }
+        let value = withExtendedLifetime(session) { ar_core_fake_ip_claim(session.core, ip) }
+        return value < 0 ? nil : value != 0
     }
     static func dnsExchange(_ query: Data) -> Data? {
         guard let s = try? current(), s.fake.issuing, !query.isEmpty else { return nil }
@@ -428,7 +457,10 @@ enum EmbeddedCore {
         // set on the same policy snapshot that will dial the connection.
         let hint = flags == 0 && systemAddress?.utf8.contains(0) == false ? systemAddress : nil
         let destination: String
-        if let ip = systemAddress, state.lock.withLock({ s.tailnet != nil }),
+        if flags & FlowDecision.CoreFlowFlags.direct != 0, let ip = systemAddress {
+            // DIRECT_RESTORE validates the actual cached address in either journal.
+            destination = ip
+        } else if let ip = systemAddress, state.lock.withLock({ s.tailnet != nil }),
            IPv4Address(ip).map({ TailnetAddress.contains(ipv4: Array($0.rawValue)) }) == true ||
            IPv6Address(ip).map({ TailnetAddress.contains(ipv6: Array($0.rawValue)) }) == true {
             destination = ip

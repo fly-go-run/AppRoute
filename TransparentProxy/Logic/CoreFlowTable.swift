@@ -87,14 +87,12 @@ struct CoreEvent: Decodable, Equatable, Sendable {
 
 /// The extension's core connections: flow token -> flow id for the core's events, and the source ports in use.
 /// The two lifetimes are independent. A port is held from `begin` until the flow's pump has finished
-/// (`portFinished`), whether or not the core's events ever arrive; the core refuses a port it still considers live,
-/// and `begin` then simply picks another. A token is never reused, so a late event of an old flow can never be
+/// whether or not the core's events ever arrive.
+/// A token is never reused, so a late event of an old flow can never be
 /// written to a newer flow that got the same port. Thread-safe: the core's events arrive on its own thread while
 /// flows start on the provider's.
 final class CoreFlowTable: @unchecked Sendable {
     struct Exhausted: Error {}
-    /// Thrown by the `begin` body when the core refuses the port because a connection on it has not unwound yet.
-    struct PortInUse: Error {}
 
     /// A flow whose pump finished but whose end event never came is forgotten after this long.
     static let staleAfter: TimeInterval = 300
@@ -123,8 +121,7 @@ final class CoreFlowTable: @unchecked Sendable {
 
     /// Reserves a source port, a token and a flow id and runs `body` (which opens the core connection and writes
     /// the flow's `FlowRecord`) without holding the table's lock. Any core events arriving for this token before
-    /// `body` returns are buffered inside the table instead of being returned from `update(for:)`. If `body` throws
-    /// `PortInUse` another port is tried; any other error releases everything and is rethrown.
+    /// `body` returns are buffered. If it throws, release all reservations and propagate the error.
     func begin<T>(_ body: (_ port: UInt16, _ token: UInt64, _ flowID: UUID) throws -> T) throws -> T {
         try begin(onBuffered: { _ in }, body)
     }
@@ -134,33 +131,29 @@ final class CoreFlowTable: @unchecked Sendable {
     /// later events returned by `update(for:)`.
     func begin<T>(onBuffered: ([FlowUpdate]) -> Void,
                   _ body: (_ port: UInt16, _ token: UInt64, _ flowID: UUID) throws -> T) throws -> T {
-        for _ in 0..<16 {
-            let allocated: (port: UInt16, token: UInt64, flowID: UUID) = try locked {
-                guard let port = ports.allocate() else { throw Exhausted() }
-                let token = nextToken
-                nextToken += 1
-                let flowID = UUID()
-                flows[token] = flowID
-                heldPorts[token] = port
-                pendingEvents[token] = []
-                return (port, token, flowID)
-            }
-            do {
-                let result = try body(allocated.port, allocated.token, allocated.flowID)
-                drainPending(token: allocated.token, onBuffered: onBuffered)
-                return result
-            } catch {
-                locked {
-                    flows[allocated.token] = nil
-                    heldPorts[allocated.token] = nil
-                    pendingEvents[allocated.token] = nil
-                    ports.release(allocated.port)
-                }
-                if error is PortInUse { continue }
-                throw error
-            }
+        let allocated: (port: UInt16, token: UInt64, flowID: UUID) = try locked {
+            guard let port = ports.allocate() else { throw Exhausted() }
+            let token = nextToken
+            nextToken += 1
+            let flowID = UUID()
+            flows[token] = flowID
+            heldPorts[token] = port
+            pendingEvents[token] = []
+            return (port, token, flowID)
         }
-        throw Exhausted()
+        do {
+            let result = try body(allocated.port, allocated.token, allocated.flowID)
+            drainPending(token: allocated.token, onBuffered: onBuffered)
+            return result
+        } catch {
+            locked {
+                flows[allocated.token] = nil
+                heldPorts[allocated.token] = nil
+                pendingEvents[allocated.token] = nil
+                ports.release(allocated.port)
+            }
+            throw error
+        }
     }
 
     /// Drains buffered events outside the lock while keeping `pendingEvents[token]` present so newly arriving events
@@ -180,8 +173,7 @@ final class CoreFlowTable: @unchecked Sendable {
         }
     }
 
-    /// The flow's pump has finished: its port may be reused (the core refuses it while a connection on it is still
-    /// unwinding). The flow stays known until its end event arrives, or is forgotten after `staleAfter`.
+    /// Release the port when the pump finishes. Keep the token until its end event arrives or expires.
     func portFinished(token: UInt64) {
         locked {
             if let port = heldPorts.removeValue(forKey: token) { ports.release(port) }

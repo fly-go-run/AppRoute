@@ -355,8 +355,8 @@ internal object RustTunnel {
         }
         val rules = when (mode) {
             Mode.RULE -> d.getString("rules")
-            Mode.GLOBAL -> "MATCH,节点选择"
-            Mode.DIRECT -> "MATCH,DIRECT"
+            Mode.GLOBAL -> ProxyDefaults.MATCH_GLOBAL
+            Mode.DIRECT -> ProxyDefaults.MATCH_DIRECT
         }
         // The core puts the local-network block in front of every mode's rules (rust-core/src/builtin.rs).
         return JSONObject().put("version",1).put("rules",rules).put("builtinRules",JSONObject().put("platform","android"))
@@ -365,7 +365,7 @@ internal object RustTunnel {
             .put("shareLinks",d.optString("shareLinks")).put("allowPartialSources",true).put("sourceBodies",bodies).put("sourceUrls",urls).put("ruleSources",ruleSources)
             .put("timeZone",timeZone())
             .put("dns",JSONObject().put("tunServers",JSONArray().put(TunnelNetwork.DNS)).put("upstream", upstream)
-                .put("fakeIpRange","198.18.0.1/16").put("filterAAAA",true))
+                .put("fakeIpRange",ProxyDefaults.FAKE_IP_RANGE).put("filterAAAA",true))
             .toString().encodeToByteArray()
     }
 
@@ -700,21 +700,31 @@ internal object RustTunnel {
         return result.put("groups",other).toString().encodeToByteArray()
     }
 
-    @Synchronized fun stats(): ByteArray? {
-        if (session == 0L || !active(session)) return null
-        val raw = state() ?: return null
-        val traffic = raw.getJSONObject("traffic")
-        val up = traffic.getLong("tcpUploadBytes") + traffic.getLong("udpUploadBytes")
-        val down = traffic.getLong("tcpDownloadBytes") + traffic.getLong("udpDownloadBytes")
-        val selected = JSONObject(checkNotNull(snapshot()).decodeToString())
-        val exit = selected.getJSONObject("select").getString("now")
-        // 今日代理 as the core counts it (AR1: the proxy column only); the core writes it itself.
-        // It keeps one as soon as persist attached its directory, so the 0 is never shown in practice.
+    @Synchronized fun sessionActive(): Boolean {
+        if (session == 0L || !active(session)) return false
         followZone()
-        val bytes = control(core, """{"op":"trafficDays"}""".encodeToByteArray())
-            ?.let { JSONObject(it.decodeToString()).getJSONObject("today").getLong("proxy") } ?: 0L
-        return JSONArray().put(up).put(down).put(bytes)
-            .put(if (mode == Mode.DIRECT) DIRECT else if (exit == AUTO) selected.getString("auto") else exit)
-            .put(mode.ordinal).toString().encodeToByteArray()
+        return true
+    }
+
+    private val sampleRequest = """{"op":"trafficSample","group":"$SELECT","auto":"$AUTO"}""".encodeToByteArray()
+
+    // The core counts by local day whether or not the VPN is on: the overview asks it while off too.
+    @Synchronized fun today(): Today? {
+        if (core == 0L) return null
+        followZone()
+        val raw = JSONObject((control(core, sampleRequest) ?: return null).decodeToString())
+        return Today(raw.getLong("today"), raw.getLong("todayDirect"))
+    }
+
+    // The notification does not need node lists, subscription status or past days.
+    @Synchronized fun stats(): Traffic {
+        val raw = JSONObject(checkNotNull(control(core, sampleRequest)).decodeToString())
+        val exit = if (mode == Mode.DIRECT) DIRECT else raw.getString("selected")
+        val label = when (exit) {
+            DIRECT -> "直连"
+            AUTO -> raw.getString("auto")
+            else -> exit
+        }
+        return Traffic(raw.getLong("up"), raw.getLong("down"), raw.getLong("today"), raw.getLong("todayDirect"), label, mode)
     }
 }

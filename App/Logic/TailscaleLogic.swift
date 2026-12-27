@@ -27,30 +27,11 @@ enum TailscaleText {
     static func stateLine(_ status: TailscaleStatus?, coreRunning: Bool) -> String {
         guard coreRunning else { return "已停止" }
         guard let status else { return "正在读取状态" }
-        if status.problem == "start-failed" { return "无法启动" }
-        if status.problem == "tailnet-lock" { return "Tailnet Lock 验证未通过" }
-        switch status.state {
-        case .running: return "已连接"
-        case .needsLogin: return "需要登录"
-        case .expired: return "登录已过期"
-        case .needsApproval: return "等待管理员批准"
-        case .starting: return "正在连接"
-        case .stopped: return "已停止"
-        }
+        return status.line
     }
 
     /// The menu bar panel's item: the line, as something to open (it leads to the Tailscale tab).
     static func menuBarItem(_ line: String) -> String { line + "…" }
-
-    /// The copy items of a device's context menu: the name, the address, and the IPv6 address when there is one.
-    static func copyItems(for peer: TailscaleStatus.Peer) -> [(title: String, value: String)] {
-        var items = [("拷贝名称", peer.name)]
-        if let v4 = peer.ips.first(where: { !$0.contains(":") }) { items.append(("拷贝地址", v4)) }
-        if let v6 = peer.ips.first(where: { $0.contains(":") }) {
-            items.append((peer.ips.contains { !$0.contains(":") } ? "拷贝 IPv6 地址" : "拷贝地址", v6))
-        }
-        return items
-    }
 
     /// The menu bar panel's one line: only while the switch is on, the core runs and the node is not up.
     static func menuBarLine(enabled: Bool, status: TailscaleStatus?, coreRunning: Bool) -> String? {
@@ -65,24 +46,6 @@ enum TailscaleText {
         case .starting: return "Tailscale 正在连接"
         case .stopped: return "Tailscale 已停止"
         }
-    }
-
-    /// Whether 登录 is offered.
-    static func canLogin(_ status: TailscaleStatus?) -> Bool {
-        guard let status else { return false }
-        return status.state == .needsLogin || status.state == .expired
-    }
-
-    /// Whether 重新连接 is offered: whenever the node is up, starting or stopped, so a stuck node has a way out.
-    static func canReconnect(_ status: TailscaleStatus?) -> Bool {
-        guard let status else { return false }
-        return status.state == .running || status.state == .needsApproval || status.state == .starting || status.state == .stopped
-    }
-
-    /// Whether 退出 is offered: the device is on a tailnet (or waiting for approval on one).
-    static func canLogout(_ status: TailscaleStatus?) -> Bool {
-        guard let status else { return false }
-        return status.state == .running || status.state == .needsApproval
     }
 
     /// The footer under the switch.

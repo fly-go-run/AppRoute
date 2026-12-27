@@ -128,12 +128,6 @@ enum ExtensionEvents {
         EventRecord(at: at, kind: .coreRecovered, text: "内核已恢复", notable: true, key: "core")
     }
 
-    /// The extension started after the core crashed (`core-crash.log`).
-    static func coreCrashed(crashedAt: Date, at: Date) -> EventRecord {
-        EventRecord(at: at, kind: .coreRecovered, text: "内核曾崩溃，已重新启动",
-                    detail: "崩溃于 \(crashedAt.formatted(.dateTime.month().day().hour().minute()))", notable: true, key: "core")
-    }
-
     /// A configuration the core refused. Subscription and rule-set failures are the app's own events and problems; nothing of the
     /// core's text is kept, only a rule's line number.
     static func applyFailed(_ error: Error, at: Date) -> EventRecord? {

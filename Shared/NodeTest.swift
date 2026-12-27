@@ -33,23 +33,3 @@ struct NodeTestResult: Codable, Equatable, Sendable {
         failure = try? c.decodeIfPresent(String.self, forKey: .failure)
     }
 }
-
-/// What `AppRouteCoreTestNodes` returns, decoded tolerantly.
-struct CoreNodeTestReport: Decodable, Equatable, Sendable {
-    var results: [NodeTestResult]
-
-    private enum Keys: String, CodingKey { case results }
-
-    init(results: [NodeTestResult]) { self.results = results }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        results = (try? c.decodeIfPresent([FailableResult].self, forKey: .results))?.compactMap(\.value) ?? []
-    }
-
-    /// One unreadable entry does not lose the others.
-    private struct FailableResult: Decodable {
-        let value: NodeTestResult?
-        init(from decoder: Decoder) throws { value = try? NodeTestResult(from: decoder) }
-    }
-}

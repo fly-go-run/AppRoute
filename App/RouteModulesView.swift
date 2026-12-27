@@ -14,6 +14,7 @@ struct RouteModulesView: View {
     """#
 
     @EnvironmentObject private var controller: ProxyController
+    @Environment(\.openSettings) private var openSettings
     @State private var editor: RouteModule?
     @State private var removal: RouteModule?
     @State private var permission: RouteModule?
@@ -22,43 +23,45 @@ struct RouteModulesView: View {
     private var items: [RouteModule] { controller.configuration.modules }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("自定义模块").font(.headline)
-                Spacer()
-                Button("添加模块", systemImage: "plus") { editor = RouteModule(text: "") }
-                    .disabled(!controller.canEditPolicies)
-            }
-            Text("仅在规则模式生效。模块按从上到下的顺序匹配，优先于自定义规则。应用策略和严格模式仍然有效。")
-                .font(.callout).foregroundStyle(.secondary)
-            if items.contains(where: { $0.enabled && $0.parsed.http?.rules.isEmpty == false }) {
-                debugInfo
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !items.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { CalmDivider(inset: 12) }
+                            row(item, at: index)
+                                .disabled(!controller.canEditPolicies)
+                                .dropDestination(for: String.self) { ids, _ in
+                                    guard !busy, controller.canEditPolicies, let key = ids.first,
+                                          let from = items.firstIndex(where: { "approute-module:" + $0.id.uuidString == key }) else { return false }
+                                    move(from, to: index)
+                                    return true
+                                }
+                        }
+                    }
+                    .surface()
+                }
+                HStack(spacing: 8) {
+                    Button("添加模块…") { editor = RouteModule(text: "") }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .disabled(!controller.canEditPolicies)
+                    if busy { ProgressView().controlSize(.small) }
+                    if let message { Text(message).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled) }
+                }
             }
             if controller.isCoreServing, !controller.isFixture, controller.outboundMode == .rule,
                items.contains(where: { $0.enabled && $0.parsed.http?.jobs.isEmpty == false }) {
-                ModulePanels(fetch: controller.modulePanels, modules: items, send: controller.moduleWeb)
-            }
-            if items.isEmpty {
-                ContentUnavailableView("还没有模块", systemImage: "square.stack.3d.up",
-                    description: Text("通过链接、文件或剪贴板导入分流模块，也可以从模板开始。"))
-                    .frame(maxWidth: .infinity, minHeight: 180).surface(radius: CalmRadius.control)
-            } else {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    row(item, at: index)
-                        .disabled(!controller.canEditPolicies)
-                        .dropDestination(for: String.self) { ids, _ in
-                            guard !busy, controller.canEditPolicies, let key = ids.first,
-                                  let from = items.firstIndex(where: { "approute-module:" + $0.id.uuidString == key }) else { return false }
-                            move(from, to: index)
-                            return true
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("任务").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    ModulePanels(fetch: controller.modulePanels, modules: items, send: controller.moduleWeb)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12).surface()
                 }
             }
-            if busy { ProgressView().controlSize(.small) }
-            if let message { Label(message, systemImage: "info.circle").foregroundStyle(.secondary).textSelection(.enabled) }
+            if items.contains(where: { $0.enabled && $0.parsed.http?.rules.isEmpty == false }) { debugInfo }
         }
         .disabled(busy)
         .onAppear {
+            if LaunchOptions.isFixture, LaunchOptions.show == "modules", items.isEmpty { save(RouteModule.samples) }
             if LaunchOptions.isFixture, LaunchOptions.show == "http-editor" {
                 editor = RouteModule(text: Self.webTemplate)
             }
@@ -69,15 +72,15 @@ struct RouteModulesView: View {
         .sheet(item: $editor) { item in
             RouteModuleEditor(item: item, original: items)
         }
-        .alert("允许此版本的脚本和访问范围？", isPresented: Binding(
+        .alert("允许此版本的脚本与访问范围？", isPresented: Binding(
             get: { permission != nil }, set: { if !$0 { permission = nil } }
         ), presenting: permission) { item in
             Button("允许并启用") { toggle(item, enabled: true) }
             Button("取消", role: .cancel) {}
         } message: { item in
-            Text((item.parsed.http?.summary ?? "") + "\n仅用于有权调试的服务。HTTPS 需要客户端单独指定证书并发送调试标记，不会修改系统信任。")
+            Text((item.parsed.http?.summary ?? "") + "\n\n仅用于有权调试的服务。源码变更后需重新确认。")
         }
-        .confirmationDialog("删除这个模块及其历史版本？", isPresented: Binding(
+        .confirmationDialog("删除 \(removal?.parsed.name ?? "模块")？", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }
         ), presenting: removal) { item in
             Button("删除", role: .destructive) { save(items.filter { $0.id != item.id }) }
@@ -85,22 +88,34 @@ struct RouteModulesView: View {
         }
     }
 
-    @ViewBuilder private var debugInfo: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let port = controller.mixedPort {
-                Text("HTTP 调试 · 127.0.0.1:\(port)").font(.headline)
-                Text("仅处理显式发往本地代理端口的请求，不接管其他应用的 HTTPS。")
-                if items.contains(where: { $0.enabled && $0.parsed.http?.https.isEmpty == false }) {
-                    Text("HTTPS 需指定当前调试证书，并在 CONNECT 上发送 X-AppRoute-Debug: 1。证书在内核重启或模块执行配置改变后更新。")
-                    Button("导出调试证书…") { exportCertificate(port) }
+    private var debugInfo: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("本地代理端口")
+                Spacer()
+                if let port = controller.mixedPort {
+                    Text("127.0.0.1:" + String(port)).foregroundStyle(.secondary).textSelection(.enabled)
+                } else {
+                    Text("关闭").foregroundStyle(.secondary)
+                    Button("设置…") { openSettings() }.controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .help("HTTP 操作只处理发往此端口的请求")
+            if let port = controller.mixedPort, items.contains(where: { $0.enabled && $0.parsed.http?.https.isEmpty == false }) {
+                CalmDivider(inset: 12)
+                HStack {
+                    Text("调试证书")
+                    Spacer()
+                    Button("导出…") { exportCertificate(port) }.controlSize(.small)
                         .disabled(!controller.isCoreServing || controller.outboundMode != .rule || controller.isFixture)
                 }
-            } else {
-                Text("HTTP 调试未运行").font(.headline)
-                Text("请在设置中开启「本地代理端口」。HTTP 操作仅对使用该端口的客户端生效。")
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .help("调试 HTTPS 的客户端须单独指定此证书，并在 CONNECT 上发送 X-AppRoute-Debug: 1")
             }
-        }.font(.callout).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(12).surface(radius: CalmRadius.control)
+        }
+        .font(.system(size: 13))
+        .surface()
     }
 
     private func exportCertificate(_ port: Int) {
@@ -112,12 +127,10 @@ struct RouteModulesView: View {
                 let pem = try await ModuleDownload.debugCertificate(port: port)
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = "AppRoute-debug.pem"
-                panel.message = "仅供调试客户端单独指定，无需安装到系统。"
                 guard panel.runModal() == .OK, let url = panel.url else { return }
                 try pem.write(to: url, options: .atomic)
-                message = "已导出调试证书，请在客户端单独指定此文件。"
             } catch {
-                message = "无法导出证书，请确认代理正在运行、模块已生效且文件可写。"
+                message = "无法导出证书"
             }
         }
     }
@@ -133,30 +146,34 @@ struct RouteModulesView: View {
     private func row(_ item: RouteModule, at index: Int) -> some View {
         let parsed = item.parsed
         return HStack(spacing: 12) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                .draggable("approute-module:" + item.id.uuidString).help("拖动排序")
             VStack(alignment: .leading, spacing: 4) {
-                Text(parsed.name).font(.headline).lineLimit(1)
-                if let http = parsed.http { Text(http.summary).font(.caption).foregroundStyle(.secondary).lineLimit(4) }
-                if !parsed.detail.isEmpty { Text(parsed.detail).lineLimit(2).foregroundStyle(.secondary) }
-                Text([SubscriptionEdit.sourceHost(item.url) ?? "本地", parsed.version, parsed.rules.isEmpty ? "" : "\(parsed.rules.count) 条分流规则"]
-                    .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                Text(parsed.name).font(.system(size: 13)).lineLimit(1)
+                Text(parsed.fact).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer()
-            Button(item.url == nil ? "编辑" : "编辑与更新") { editor = item }
-            Menu {
-                Button("上移") { move(index, to: index - 1) }.disabled(index == 0)
-                Button("下移") { move(index, to: index + 1) }.disabled(index + 1 == items.count)
-                Divider()
-                Button("删除…", role: .destructive) { removal = item }
-            } label: { Image(systemName: "ellipsis.circle") }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("管理模块")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { editor = item }
+            .draggable("approute-module:" + item.id.uuidString)
+            .help([parsed.detail, parsed.version, SubscriptionEdit.sourceHost(item.url) ?? "", parsed.http?.summary ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: "\n"))
+            Menu { actions(item, at: index) } label: { Image(systemName: "ellipsis.circle").foregroundStyle(.secondary) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("管理模块")
             Toggle("启用\(parsed.name)", isOn: Binding(get: { item.enabled }, set: { value in
                 if value, parsed.http != nil { permission = item }
                 else { toggle(item, enabled: value) }
             })).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
-        .padding(14).surface(radius: CalmRadius.control)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 50)
+        .contextMenu { actions(item, at: index) }
+    }
+
+    @ViewBuilder private func actions(_ item: RouteModule, at index: Int) -> some View {
+        Button("编辑…") { editor = item }
+        Button("上移") { move(index, to: index - 1) }.disabled(index == 0)
+        Button("下移") { move(index, to: index + 1) }.disabled(index + 1 == items.count)
+        Divider()
+        Button("删除…", role: .destructive) { removal = item }
     }
 
     private func move(_ from: Int, to: Int) {
@@ -200,112 +217,76 @@ private struct RouteModuleEditor: View {
 
     var body: some View {
         let parsed = draft.parsed
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    HStack {
+                        SecureField("链接", text: $address, prompt: Text(SubscriptionEdit.sourceHost(draft.url) ?? "https://"))
+                            .onSubmit { fetch() }
+                        Button(address.isEmpty && draft.url != nil ? "检查更新" : "下载") { fetch() }
+                            .disabled(address.isEmpty && draft.url == nil)
+                    }
+                    if let error { Text(error).foregroundStyle(.secondary).textSelection(.enabled) }
+                } header: {
+                    Text(editing ? "编辑模块" : "添加模块").font(.headline).foregroundStyle(.primary)
+                }
+                Section {
+                    TextEditor(text: $draft.text).font(.system(size: 12, design: .monospaced))
+                        .autocorrectionDisabled().scrollContentBackground(.hidden).frame(height: 180)
+                        .accessibilityLabel("源码")
+                    if let status { Text(status).foregroundStyle(.secondary) }
+                    if !draft.text.isEmpty {
+                        ForEach(parsed.problems, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                    }
+                } header: {
+                    HStack {
+                        Text("源码")
+                        Spacer()
+                        Group {
+                            Button("从文件导入…") { filePicker = true }
+                            Button("粘贴") {
+                                guard let text = NSPasteboard.general.string(forType: .string) else { error = "剪贴板没有文本"; return }
+                                load(text, url: nil)
+                            }
+                            Menu("模板") {
+                                Button("分流规则") { load(RouteModulesView.template, url: nil) }
+                                Button("本地 HTTP 响应") { load(RouteModulesView.webTemplate, url: nil) }
+                            }.fixedSize()
+                        }.controlSize(.small)
+                    }
+                }
+                ModuleDetails(draft: $draft, parsed: parsed, saved: item, groups: ModuleProjection.groups(controller.configuration.profile),
+                              overlaps: RouteModule.overlap(in: parsed, excluding: item.id, modules: original, base: controller.configuration.rules),
+                              busy: $reviewing)
+            }
+            .formStyle(.grouped)
+            .disabled(download != nil || saving)
             HStack {
-                Text(editing ? "编辑模块" : "添加模块").font(.title2.bold())
-                Spacer()
                 if draft.previous != nil {
                     Button("恢复上一版") {
                         draft.restorePrevious()
                         address = ""
-                        status = "已载入上一版，保存后生效"
+                        status = nil
                         error = nil
                     }.disabled(download != nil || saving)
                 }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    SecureField(SubscriptionEdit.sourceHost(draft.url) ?? "HTTPS 模块直链", text: $address)
-                        .textFieldStyle(.roundedBorder).onSubmit { fetch() }
-                    Button(address.isEmpty && draft.url != nil ? "检查更新" : "下载预览") { fetch() }
-                        .disabled(address.isEmpty && draft.url == nil)
-                    Button("选择文件…") { filePicker = true }
-                }
-                HStack {
-                    Text("模块源码").font(.headline)
-                    Spacer()
-                    Button("粘贴") {
-                        guard let text = NSPasteboard.general.string(forType: .string) else { error = "剪贴板没有文本"; return }
-                        load(text, url: nil)
-                    }
-                    Menu("使用模板") {
-                        Button("分流规则") { load(RouteModulesView.template, url: nil) }
-                        Button("本地 HTTP 响应") { load(RouteModulesView.webTemplate, url: nil) }
-                    }.fixedSize()
-                }
-                TextEditor(text: $draft.text).font(.system(.body, design: .monospaced))
-                    .autocorrectionDisabled().padding(6).frame(height: 190)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                if let status { Text(status).font(.callout).foregroundStyle(.secondary) }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if draft.text.isEmpty {
-                            Text("支持分流、HTTP 重写、本地响应和受限内联脚本。仅导入可信来源，HTTP 操作需要明确指定主机。")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            preview(parsed)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }.disabled(download != nil || saving)
-            if !address.isEmpty { Text("先下载预览，或清空地址后保存本地内容。").font(.callout).foregroundStyle(.secondary) }
-            if let error { Label(error, systemImage: "info.circle").foregroundStyle(.orange).textSelection(.enabled).lineLimit(3) }
-            Divider()
-            HStack {
                 if download != nil || saving { ProgressView().controlSize(.small) }
-                Text(editing ? (draft.enabled ? "保存后更新正在使用的模块" : "此模块已停用") : "添加后默认关闭").foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).disabled(saving)
-                Button(editing ? "保存" : "添加模块") { save(parsed) }
+                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(saving)
+                Button(editing ? "保存" : "添加") { save(parsed) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!parsed.problems.isEmpty || reviewing || saving || download != nil || !address.isEmpty)
             }
+            .padding([.horizontal, .bottom], 20)
+            .padding(.top, 12)
         }
-        .padding(22).frame(width: 600, height: 590)
+        .frame(width: 560, height: 600)
         .interactiveDismissDisabled(saving)
         .onDisappear { download?.cancel() }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.data]) { result in
             guard case let .success(url) = result else { return }
             do { load(try ModuleDownload.file(url), url: nil) }
             catch { self.error = ModuleDownload.Failure.content.localizedDescription }
-        }
-    }
-
-    @ViewBuilder private func preview(_ parsed: RouteModule.Parsed) -> some View {
-        let groups = ModuleProjection.groups(controller.configuration.profile)
-        let overlaps = RouteModule.overlap(in: parsed, excluding: item.id, modules: original, base: controller.configuration.rules)
-        Text(parsed.rules.isEmpty ? parsed.name : "\(parsed.name) · \(parsed.rules.count) 条分流规则").font(.headline)
-        if overlaps > 0 {
-            Text("\(overlaps) 条匹配条件重复，排在前面的规则优先。").foregroundStyle(.orange)
-        }
-        if !parsed.detail.isEmpty { Text(parsed.detail).foregroundStyle(.secondary) }
-        ModuleArguments(draft: $draft, parsed: parsed)
-        if !parsed.scriptURLs.isEmpty {
-            ModuleScriptReview(draft: $draft, addresses: parsed.scriptURLs, busy: $reviewing)
-        }
-        if let web = parsed.http {
-            Text(web.summary).font(.callout).textSelection(.enabled)
-            if draft.enabled, item.httpDigest != draft.httpDigest || draft.approvedHTTPDigest != draft.httpDigest {
-                Toggle("我已核对源码，允许此版本的脚本和访问范围", isOn: Binding(
-                    get: { draft.approvedHTTPDigest == draft.httpDigest },
-                    set: { draft.approvedHTTPDigest = $0 ? draft.httpDigest : nil }
-                )).toggleStyle(.checkbox)
-            }
-        }
-        ForEach(parsed.problems, id: \.self) { Text($0).foregroundStyle(.orange) }
-        if parsed.problems.isEmpty, !parsed.dependencies.isEmpty {
-            Text("启用时加载以下远程规则集，仅支持经典文本格式。请确认来源可信。").foregroundStyle(.orange)
-            ForEach(parsed.dependencies, id: \.self) { url in
-                Text(SubscriptionEdit.sourceHost(url) ?? "").font(.caption.monospaced())
-            }
-        }
-        ForEach(parsed.problems.isEmpty ? parsed.targets : [], id: \.self) { target in
-            Picker(target, selection: Binding(get: {
-                draft.bindings[target] ?? (groups.contains(target) ? target : "")
-            }, set: { draft.bindings[target] = $0 })) {
-                Text("选择策略组").tag("")
-                ForEach(groups, id: \.self) { Text($0).tag($0) }
-            }
         }
     }
 
@@ -318,7 +299,7 @@ private struct RouteModuleEditor: View {
             let oldLines = Set(draft.text.split(whereSeparator: \.isNewline))
             let newLines = Set(text.split(whereSeparator: \.isNewline))
             let changes = "新增 \(newLines.subtracting(oldLines).count) 行，移除 \(oldLines.subtracting(newLines).count) 行"
-            status = draft.text == text ? "内容没有变化" : "规则 \(before.rules.count) → \(after.rules.count) 条。\(changes)，请核对源码。"
+            status = draft.text == text ? "内容没有变化" : "规则 \(before.rules.count) → \(after.rules.count) 条，\(changes)"
         }
         error = nil
         draft.url = url

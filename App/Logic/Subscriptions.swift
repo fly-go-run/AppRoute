@@ -256,14 +256,16 @@ struct SubscriptionRow: Identifiable, Equatable {
     private static func usageText(_ state: SubscriptionState) -> String? {
         guard let total = state.total, total > 0 else { return nil }
         // The unit is said once when both sides share it (`12.4 / 200 GB`).
-        let used = bytes(state.used ?? 0).split(separator: " ").map(String.init)
-        let all = bytes(total).split(separator: " ").map(String.init)
+        // Providers count a 200 GB plan in 1000s or in 1024s: a whole number of the latter is one of those.
+        let style: ByteCountFormatter.CountStyle = total % (1 << 30) == 0 ? .binary : .decimal
+        let used = bytes(state.used ?? 0, style).split(separator: " ").map(String.init)
+        let all = bytes(total, style).split(separator: " ").map(String.init)
         if used.count == 2, all.count == 2, used[1] == all[1] { return "\(used[0]) / \(all.joined(separator: " "))" }
         return "\(used.joined(separator: " ")) / \(all.joined(separator: " "))"
     }
 
-    private static func bytes(_ count: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: count, countStyle: .decimal)
+    private static func bytes(_ count: Int64, _ style: ByteCountFormatter.CountStyle) -> String {
+        ByteCountFormatter.string(fromByteCount: count, countStyle: style)
     }
 
     /// `8 小时前更新`; `刚刚更新` inside the first minute. The same age text as the rule-set rows.

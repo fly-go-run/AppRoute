@@ -29,7 +29,7 @@ internal object TunnelNetwork {
         for (ip in servers) {
             if (ip.isLoopbackAddress || ip.isAnyLocalAddress || ip.isMulticastAddress || ip.isLinkLocalAddress) continue
             val address = ip.hostAddress ?: continue
-            if (address == DNS || address.startsWith("198.18.") || '%' in address) continue
+            if (address == DNS || address.startsWith("198.18.") || address.startsWith("198.19.") || '%' in address) continue
             return if (ip is Inet4Address) "$address:53" else "[$address]:53"
         }
         return null

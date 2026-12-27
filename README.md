@@ -10,12 +10,12 @@
 
 | 平台 | 适合的用法 | 获取方式 |
 | --- | --- | --- |
-| macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG 0.1.2](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-0.1.2-arm64.dmg) 或 Homebrew |
+| macOS 15+ · Apple Silicon | 按应用签名或命令行路径分流，查看路由决策 | [公证版 DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg) 或 Homebrew |
 | iOS 18+ | 在 iPhone 上用域名和 IP 规则分流，支持按需连接 | [自行签名与安装](docs/ios-sideload.md) |
-| Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [APK 0.3.7](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [安装说明](Android/README.md) |
-| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) |
+| Android 10+ · ARM64 | 通过 VpnService 按应用分流，无需 root | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk) · [安装说明](Android/README.md) |
+| Linux / OpenWrt · ARM64、AMD64 | 在网关按局域网设备分流，管理 DNS、TCP 和 UDP | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64) |
 
-[v0.1.2 发布说明与 SHA-256 校验文件](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) · [路由器部署指南](deploy/linux/README.md)
+[v0.1.3 发布说明与 SHA-256 校验文件](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.3) · [路由器部署指南](deploy/linux/README.md)
 
 **Android 升级提醒**　旧调试包与正式包签名不同。请先导出加密配置并保存到应用外，再卸载调试包、安装正式 APK 并导入配置。
 

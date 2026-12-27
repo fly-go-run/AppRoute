@@ -14,6 +14,8 @@ enum IOSDemoLaunch {
     /// running), `auto` (节点选择 on 自动选择), `add-links` / `add-links-filled` (with five lines) / `add-subscription` / `edit-subscription` (the sheets of
     /// the 节点 page), `delete-node` (the confirmation for the first manual node), `unrecognised` (a manual line that is no node),
     /// `preview` (试算), `groups` (节点 scrolled to 策略组), `auto-group` (the 自动选择 page, which picks by itself),
+    /// `modules` / `module-editor` / `module-new` (自定义模块 with samples, its editor, an empty one; with `-demoTab settings`),
+    /// `tailscale` / `tailscale-login` / `tailscale-lock` (设置's Tailscale page: running, 需要登录, a refused lock; also with `-demoTab settings`),
     /// `delete-subscription` (the confirmation for 极光云), `select-error` (the alert of a failed node switch).
     static var show: String? { isActive ? UserDefaults.standard.string(forKey: "demoShow") : nil }
 
@@ -81,17 +83,23 @@ enum IOSDemo {
         state.shareLinks = (manualLinks + extra).joined(separator: "\n")
         // Documentation hosts only: 编辑…'s 来源 shows the host, never the rest.
         state.secretURLs = ["sub-a1": "https://sub.example.com/api/v1/client?token=demo", "sub-b2": "https://xinghe.example.net/s?token=demo"]
+        if IOSDemoLaunch.show?.hasPrefix("module") == true { state.modules = RouteModule.samples }
+        if IOSDemoLaunch.show?.hasPrefix("tailscale") == true {
+            state.profile?.tailscale = RoutingProfile.Tailscale(enabled: true, hostname: "approute-iphone")
+        }
         manager.state = state
         SubscriptionNodeNames.register(subscriptions, localSources: localSources)
 
         guard mode == "connected" else {
             manager.vpnStatus = .disconnected
             if mode == "off" {
+                manager.storedToday = today
                 manager.remembered.remember(live: proxies(profile: profile).policyGroups(profile: profile))
             }
             return true
         }
         connect(manager)
+        manager.tailscaleStatus = tailscale
         manager.testedDelays = ["家宽 VLESS": .failed]
         if IOSDemoLaunch.show == "testing" {
             manager.isTestingNodes = true
@@ -101,6 +109,25 @@ enum IOSDemo {
         }
         if IOSDemoLaunch.show == "select-error" { manager.selectError = "刷新节点列表后重试" }
         return true
+    }
+
+    private static var tailscale: TailscaleStatus? {
+        switch IOSDemoLaunch.show {
+        case "tailscale":
+            return TailscaleStatus(state: .running, tailnet: "example.ts.net", suffix: "tail1234.ts.net", hostname: "approute-iphone",
+                                   ips: ["100.64.0.7", "fd7a:115c:a1e0::7"], peers: [
+                                    .init(name: "macbook-pro", ips: ["100.64.0.2", "fd7a:115c:a1e0::2"], online: true),
+                                    .init(name: "nas", ips: ["100.64.0.5"], online: true),
+                                    .init(name: "home-router", ips: ["100.64.0.9"], online: false),
+                                   ])
+        case "tailscale-login": return TailscaleStatus(state: .needsLogin)
+        case "tailscale-lock": return TailscaleStatus(state: .stopped, problem: "tailnet-lock")
+        default: return nil
+        }
+    }
+
+    private static var today: TrafficToday? {
+        TrafficToday(day: TrafficToday.dayName(of: Date()), proxy: 1_395_864_371, direct: 3_650_722_201)
     }
 
     /// Connected, as after a start: the extension restores the choices made while off, so the select groups start on what the
@@ -119,7 +146,7 @@ enum IOSDemo {
         manager.remembered.remember(live: manager.policyGroups)
         manager.downloadRateBytesPerSec = 2_202_009
         manager.uploadRateBytesPerSec = 12_800
-        manager.todayTraffic = TrafficToday(day: TrafficToday.dayName(of: Date()), proxy: 1_395_864_371, direct: 3_650_722_201)
+        manager.todayTraffic = today
         manager.liveConnections = connections
     }
 
@@ -138,6 +165,7 @@ enum IOSDemo {
         manager.testedDelays = [:]
         manager.liveConnections = []
         manager.todayTraffic = nil
+        manager.storedToday = today
         manager.downloadRateBytesPerSec = 0
         manager.uploadRateBytesPerSec = 0
         return true

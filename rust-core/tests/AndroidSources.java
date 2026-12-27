@@ -594,14 +594,20 @@ public final class AndroidSources {
         String row = "{\"date\":\"" + java.time.LocalDate.now() + "\",\"proxy\":4096}";
         control("{\"op\":\"importTraffic\",\"days\":[" + row + "]}");
         check(control("{\"op\":\"trafficDays\"}").getJSONObject("today").getLong("proxy") == 4096, "imported");
+        var sample = (org.approute.android.Traffic) call("stats");
+        check(sample.getToday() == 4096, "compact mobile traffic uses the same ledger");
+        check(!(Boolean) call("sessionActive"), "a held core without a tunnel is inactive");
+        check(call("today").equals(new org.approute.android.Today(4096, 0)), "the overview reads it without a tunnel");
         call("network", true, null, true);
         File file = new File(dir, "traffic.v1.json");
         check(file.isFile(), "written at once by the import and the network event");
         call("dispose");
         check(file.isFile(), "kept after the stop");
+        check(call("today") == null, "nothing to read without a core");
         check(start(doc("good")), "restart");
         check(control("{\"op\":\"trafficDays\"}").getJSONObject("today").getLong("proxy") == 4096,
             "the day survives a restart");
+        check(call("today").equals(new org.approute.android.Today(4096, 0)), "and after a restart");
         // The core keeps the offset it was given; a new zone or a summer-time switch reaches it when the host
         // next reads today's traffic. UTC+14 and UTC-12 never share a date.
         java.util.TimeZone before = java.util.TimeZone.getDefault();
@@ -688,6 +694,8 @@ public final class AndroidSources {
         cache("other", OTHER, 0);
         check((Boolean) call("mode", mode("GLOBAL")), "subscription back");
         check(selected(select).equals("b1 · other"), "choice applies again");
+        check(((org.approute.android.Traffic) call("stats")).getExit().equals("b1 · other"),
+            "compact notification uses the live selection");
 
         // (b) A live apply renames the chosen node (same server and port); a group of the profile names it too.
         JSONArray groups = new JSONArray().put(new JSONObject().put("name", "mine").put("type", "select")
@@ -699,6 +707,8 @@ public final class AndroidSources {
         cache("good", GOOD.replace("name: a1,", "name: a1-renamed,"), 0);
         check((Boolean) call("mode", mode("GLOBAL")), "apply with the renamed node");
         check(selected(select).equals("a1-renamed · good"), "core follows the rename");
+        check(((org.approute.android.Traffic) call("stats")).getExit().equals("a1-renamed · good"),
+            "compact notification follows the rename");
         JSONObject last = saved.get(saved.size() - 1).getJSONObject("profile").getJSONArray("groups").getJSONObject(0);
         check(last.getString("initial").equals("a1-renamed · good")
             && last.getJSONArray("members").getString(0).equals("a1-renamed · good"), "profile saved with the new name");

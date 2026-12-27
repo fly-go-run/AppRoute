@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
 
 internal enum class Phase { OFF, STARTING, ON, STOPPING }
 /** exit: a node's label, 直连, or "" while 自动选择 has not picked one. */
-internal data class Traffic(val up: Long, val down: Long, val today: Long, val exit: String, val mode: Mode)
+internal data class Traffic(val up: Long, val down: Long, val today: Long, val direct: Long, val exit: String, val mode: Mode)
 internal data class VpnState(
     val phase: Phase = Phase.OFF, val error: String? = null,
     val since: Long = 0, val traffic: Traffic? = null
@@ -205,18 +205,14 @@ class TunnelService : VpnService() {
     private fun offline() = RustTunnel.network(false)
 
     private fun sample(): Traffic {
-        val raw = checkNotNull(RustTunnel.stats())
-        val data = JSONArray(raw.decodeToString())
+        val data = RustTunnel.stats()
         val now = SystemClock.elapsedRealtime()
         fun rate(total: Long, previous: Long) =
             if (lastTime == 0L || now <= lastTime || total < previous) 0L
             else (total - previous) * 1000 / (now - lastTime)
-        val up = data.getLong(0)
-        val down = data.getLong(1)
-        val exit = data.getString(3).let { if (it == DIRECT) "直连" else it }
-        val result = Traffic(rate(up, lastUp), rate(down, lastDown), data.getLong(2), exit, Mode.entries[data.getInt(4)])
-        lastUp = up
-        lastDown = down
+        val result = data.copy(up = rate(data.up, lastUp), down = rate(data.down, lastDown))
+        lastUp = data.up
+        lastDown = data.down
         lastTime = now
         return result
     }
@@ -229,39 +225,44 @@ class TunnelService : VpnService() {
         watchingScreen = true
         interactive.value = getSystemService(android.os.PowerManager::class.java).isInteractive
         polling.launch {
+            val cadence = TrafficPolling()
             val observed = state.subscriptionCount.map { it > 0 }.distinctUntilChanged()
             observed.combine(interactive) { visible, awake -> visible to awake }.collectLatest { (visible, awake) ->
                 while (!stopping) {
-                    // Keep a low-frequency TUN health check. On wake collectLatest
-                    // immediately restores the notification and foreground cadence.
-                    val traffic = try {
-                        withContext(dispatcher) { sample() }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        report("stats", e)
+                    val result = withContext(dispatcher) {
+                        cadence.poll(visible, awake, RustTunnel::sessionActive, ::sample)
+                    }
+                    if (stopping) return@collectLatest
+                    if (result.inactive) {
+                        Log.w("AppRoute", "native tunnel stopped while monitoring")
                         shutdown("连接已断开")
                         return@collectLatest
                     }
-                    if (stopping) return@collectLatest
-                    if (!awake && lastText != null) {
-                        delay(30_000L)
+                    result.warning?.let { report("traffic sample", it) }
+                    val traffic = result.traffic
+                    if (traffic == null) {
+                        // A screen-off start should not leave "connecting" in the shade.
+                        if (lastText == null) updateNotification("已连接", "")
+                        delay(result.delayMs)
                         continue
                     }
                     state.value = state.value.copy(traffic = traffic)
                     // The system header names the app and the key icon says a VPN is on: the title is the exit.
                     val exit = if (traffic.mode == Mode.DIRECT) "直连" else traffic.exit.ifEmpty { "已连接" }
-                    val text = "↑\u00A0${bytes(traffic.up)}/s   ↓\u00A0${bytes(traffic.down)}/s"
-                    if (exit + text != lastText) {
-                        try {
-                            startForeground(ID, notification(exit, text))
-                            lastText = exit + text
-                        } catch (e: Exception) { report("notification", e) }
-                    }
-                    delay(if (awake) 1000L else 30_000L)
+                    val text = "↑\u00A0${rate(traffic.up)}   ↓\u00A0${rate(traffic.down)}"
+                    updateNotification(exit, text)
+                    delay(result.delayMs)
                 }
             }
         }
+    }
+
+    private fun updateNotification(exit: String, text: String) {
+        if (exit + text == lastText) return
+        try {
+            startForeground(ID, notification(exit, text))
+            lastText = exit + text
+        } catch (e: Exception) { report("notification", e) }
     }
 
     // Badge behavior is fixed when a channel is first registered. Keep the

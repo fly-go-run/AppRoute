@@ -273,7 +273,7 @@ final class UserRuleSetsTests: XCTestCase {
         let config = try added(draft())
         let input = DiagnosticsBundle.Input(
             appVersion: "0.1.0", appBuild: "7", coreVersion: nil, macOSVersion: "Version 26.0", extensionState: .activated,
-            proxyStatus: "运行中", routingPaused: false, runtime: nil, coreCrashLog: nil, rules: config.rules,
+            proxyStatus: "运行中", routingPaused: false, runtime: nil, rules: config.rules,
             profile: config.profile, shareLinks: config.shareLinks, date: Date(timeIntervalSince1970: 1_790_000_000))
         let text = DiagnosticsBundle.entries(for: input).map { String(decoding: $0.data, as: UTF8.self) }.joined(separator: "\n")
         XCTAssertTrue(text.contains("Advertising"), "the set is listed by name")

@@ -1017,7 +1017,7 @@ fn app_profile(
     if !p.is_empty() {
         return Err("unrecognized AppRoute profile setting".into());
     }
-    let probe = "https://www.gstatic.com/generate_204";
+    let probe = crate::defaults::PROBE_URL;
     for g in &mut groups {
         if g["members"].is_null() {
             g["members"] = json!([]);
@@ -1038,14 +1038,16 @@ fn app_profile(
     }
     if names.is_empty() {
         groups.push(
-            json!({"name":"自动选择","members":["REJECT"],"type":"select","initial":"REJECT"}),
+            json!({"name":crate::defaults::AUTO,"members":["REJECT"],"type":"select","initial":"REJECT"}),
         );
     } else {
-        groups.push(json!({"name":"自动选择","type":"url-test","members":names,"url":probe}));
+        groups.push(
+            json!({"name":crate::defaults::AUTO,"type":"url-test","members":names,"url":probe}),
+        );
     }
-    let mut pick = vec!["自动选择", "DIRECT"];
+    let mut pick = vec![crate::defaults::AUTO, "DIRECT"];
     pick.extend(names.iter().map(String::as_str));
-    groups.push(json!({"name":"节点选择","type":"select","members":pick,"initial":"自动选择"}));
+    groups.push(json!({"name":crate::defaults::SELECT,"type":"select","members":pick,"initial":crate::defaults::AUTO}));
     if root.insert("groups".into(), Value::Array(groups)).is_some()
         || root
             .insert("ruleSets".into(), Value::Object(sets))
@@ -1056,7 +1058,7 @@ fn app_profile(
     let rules = root.get_mut("rules").ok_or("missing rules")?;
     let text = rules.as_str().ok_or("invalid rules")?;
     if !text.lines().any(|line| line.trim().starts_with("MATCH,")) {
-        *rules = json!(format!("{text}\nMATCH,节点选择"))
+        *rules = json!(format!("{text}\n{}", crate::defaults::MATCH_GLOBAL))
     }
     Ok(())
 }

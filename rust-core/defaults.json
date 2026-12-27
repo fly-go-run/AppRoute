@@ -1,0 +1,65 @@
+{
+  "selectGroup": "节点选择",
+  "autoGroup": "自动选择",
+  "probeUrl": "https://www.gstatic.com/generate_204",
+  "mixedPort": 7890,
+  "subscriptionChoices": [[21600, "6 小时"], [43200, "12 小时"], [86400, "24 小时"], [-1, "不自动更新"]],
+  "legacySubscriptionInterval": 86400,
+  "ruleInterval": 86400,
+  "subscriptionInterval": 43200,
+  "fakeIPRange": "198.18.0.1/16",
+  "countrySet": "geoip-cn",
+  "countryTimeoutMs": 900,
+  "dns": {
+    "desktop": ["119.29.29.29:53", "180.76.76.76:53"],
+    "tunnelFallback": ["119.29.29.29:53", "223.5.5.5:53", "[2400:3200::1]:53"],
+    "gatewayFallback": ["192.168.1.1:53", "119.29.29.29:53"],
+    "gatewayInstall": ["223.5.5.5:53", "119.29.29.29:53"]
+  },
+  "lan": [
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "224.0.0.0/4", "255.255.255.255/32", "fe80::/10", "fc00::/7", "ff00::/8"
+  ],
+  "tailnet": "fd7a:115c:a1e0::/48",
+  "intranet": ["corp", "home", "internal", "intranet", "lan", "localdomain"],
+  "apple": {
+    "systemDNS": ["+.apple.com", "+.icloud.com"],
+    "captive": ["captive.apple.com", "www.apple.com", "connectivitycheck.gstatic.com",
+                "www.msftconnecttest.com", "detectportal.firefox.com", "nmcheck.gnome.org"],
+    "directSuffixes": ["push.apple.com", "time.apple.com", "time-ios.apple.com", "time-macos.apple.com",
+                       "swscan.apple.com", "swdist.apple.com", "swcdn.apple.com", "updates.cdn-apple.com", "gs-loc.apple.com"],
+    "directProcesses": ["/usr/libexec/apsd", "/usr/libexec/locationd"]
+  },
+  "services": [
+    ["Claude", "其他国外 AI"], ["OpenAI", "其他国外 AI"], ["Gemini", "其他国外 AI"],
+    ["其他国外 AI", "$select"], ["国内 AI", "DIRECT"], ["流媒体", "$select"],
+    ["Telegram", "$select"], ["谷歌服务", "$select"], ["微软服务", "DIRECT"], ["苹果服务", "DIRECT"]
+  ],
+  "sets": [
+    ["geosite-private", "DIRECT", "局域网域名"],
+    ["geosite-ai-cn", "国内 AI", "国内 AI"],
+    ["geosite-anthropic", "Claude", "Claude"],
+    ["geosite-openai", "OpenAI", "OpenAI"],
+    ["geosite-gemini", "Gemini", "Gemini"],
+    ["geosite-ai", "其他国外 AI", "其他国外 AI"],
+    ["geosite-youtube", "流媒体", "YouTube"],
+    ["geosite-netflix", "流媒体", "Netflix"],
+    ["geosite-disney", "流媒体", "Disney+"],
+    ["geosite-hbo", "流媒体", "HBO"],
+    ["geosite-spotify", "流媒体", "Spotify"],
+    ["geosite-telegram", "Telegram", "Telegram 域名"],
+    ["geosite-google", "谷歌服务", "谷歌服务"],
+    ["geosite-github", "$select", "GitHub"],
+    ["geosite-microsoft", "微软服务", "微软服务"],
+    ["geosite-apple", "苹果服务", "苹果服务"],
+    ["geosite-global", "$select", "国外网站"],
+    ["geosite-cn", "DIRECT", "中国大陆域名"],
+    ["geoip-private", "DIRECT", "局域网 IP"],
+    ["geoip-telegram", "Telegram", "Telegram IP"],
+    ["geoip-google", "谷歌服务", "谷歌 IP"],
+    ["geoip-cn", "DIRECT", "中国大陆 IP"]
+  ],
+  "compactPrefix": [".local", ".lan"],
+  "gatewayPrefix": ["geosite-private", "geoip-private", "geosite-apple", "geosite-ai", "geosite-global"],
+  "plainDomestic": [".cn", "geosite-cn"]
+}

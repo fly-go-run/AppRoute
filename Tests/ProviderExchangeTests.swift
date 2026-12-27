@@ -19,14 +19,4 @@ final class ProviderExchangeTests: XCTestCase {
         XCTAssertNotNil(ProviderExchange.interpret(nil).error)
         XCTAssertNotNil(ProviderExchange.interpret(Data("not json".utf8)).error)
     }
-
-    func testPauseRequestIsTheSetRoutingPausedMessage() throws {
-        for paused in [true, false] {
-            let data = try ProviderExchange.pauseRequest(paused)
-            guard case let .setRoutingPaused(value) = try JSONDecoder().decode(ProviderMessage.self, from: data) else {
-                return XCTFail("wrong message")
-            }
-            XCTAssertEqual(value, paused)
-        }
-    }
 }

@@ -801,7 +801,7 @@ impl Remote {
             file: Default::default(),
             interval: interval
                 .filter(|s| *s > 0)
-                .unwrap_or(86400)
+                .unwrap_or(crate::defaults::RULE_INTERVAL)
                 .clamp(60, 31536000),
             next: Default::default(),
             busy: Default::default(),

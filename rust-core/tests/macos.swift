@@ -77,15 +77,26 @@ struct MacCoreSmoke {
         try checkDirectShortcut(app)
         let q = Data([0,1,1,0,0,1,0,0,0,0,0,0,1,97,4,116,101,115,116,0,0,1,0,1])
         precondition(EmbeddedCore.dnsExchange(q)?.suffix(4) == Data([198,18,0,4]))
+        precondition(EmbeddedCore.setSystemDNS(zones: [], resolvers: ["198.18.0.10"]))
+        precondition(EmbeddedCore.dnsExchange(q)?.suffix(4) == Data([198,19,0,4]))
+        precondition(EmbeddedCore.fakeIPClaim(0xc6120004) == true)
+        precondition(EmbeddedCore.fakeIPClaim(0xc612000a) == false)
+        precondition(EmbeddedCore.fakeIPClaim(0xc6130004) == true)
+        precondition(EmbeddedCore.fakeIPClaim(0xc6130005) == false)
         _ = try EmbeddedCore.reload(rules: "MATCH,REJECT")
         let reject = try preview(0)
         precondition(reject == "reject")
+        precondition(EmbeddedCore.dnsExchange(q)?.suffix(4) == Data([198,19,0,4]))
+        precondition(EmbeddedCore.setSystemDNS(zones: [], resolvers: ["198.18.0.10"], occupied: .spare))
+        precondition(EmbeddedCore.dnsExchange(q) == nil)
+        precondition(EmbeddedCore.setSystemDNS(zones: [], resolvers: [], occupied: .spare))
         precondition(EmbeddedCore.dnsExchange(q)?.suffix(4) == Data([198,18,0,4]))
-        precondition(EmbeddedCore.setSplitDNSZones(["*.TEST.", "local", "in-addr.arpa"]))
-        precondition(!EmbeddedCore.setSplitDNSZones(["test"]))
+        let vpnDNS = ["198.18.0.2", "192.168.100.1"]
+        precondition(EmbeddedCore.setSystemDNS(zones: ["*.TEST.", "local", "in-addr.arpa"], resolvers: vpnDNS))
+        precondition(!EmbeddedCore.setSystemDNS(zones: ["test"], resolvers: vpnDNS))
         precondition(EmbeddedCore.dnsExchange(q) == nil)
         try await splitDNS(app)
-        precondition(EmbeddedCore.setSplitDNSZones([]))
+        precondition(EmbeddedCore.setSystemDNS(zones: [], resolvers: []))
         try await capacity(app)
         try await desktopProfile(app)
         let stale = EmbeddedCore.reserveGeneration()
@@ -270,6 +281,17 @@ struct MacCoreSmoke {
         }
         let active = try await client.trafficSummary()
         precondition(active.count == 128)
+        // Repeated VPN takeovers on the same physical LAN. The existing
+        // streams and split DNS must survive resolver and route changes.
+        for i in 0..<30 {
+            let servers = [["192.168.100.1"], ["198.18.0.2"], ["198.19.0.2"]][i % 3]
+            precondition(EmbeddedCore.setSystemDNS(zones: ["test"], resolvers: servers))
+            let moved = ConnectionCounts(summary: EmbeddedCore.networkEvent(.online(.interfaces)))
+            precondition(moved?.closed == 0 && moved?.kept == 128)
+            var sent = UInt8(i)
+            precondition(write(fd, &sent, 1) == 1 && read(peer, &byte, 1) == 1 && byte == sent)
+        }
+        print("PASS 30 simulated VPN and LAN DNS switches with 128 TCP streams")
         let counts = ConnectionCounts(summary: EmbeddedCore.networkEvent(.online(.major)))
         precondition(counts?.closed == 128 && read(fd, &byte, 1) == 0)
         print("macOS 128 simultaneous TCP echo streams and teardown passed")
@@ -464,6 +486,9 @@ extension MacCoreSmoke {
         defer { EmbeddedCore.stop(generation: generation) }
         let restored = try EmbeddedCore.previewRoute(host: "198.18.0.4", port: 80, network: "tcp", identity: app, flags: 0)
         precondition(restored.outcome == "direct")
+        let spare = try EmbeddedCore.previewRoute(host: "198.19.0.4", port: 80, network: "udp", identity: app, flags: 0)
+        precondition(spare.outcome == "direct")
+        print("PASS two Fake-IP journals, dynamic resolver, both busy, reload and restart")
         let client = ControllerClient(port: Int(EmbeddedCore.controllerPort!), secret: settings.controllerSecret)
         let proxies = try await client.proxies()
         precondition(proxies.proxies[CoreDefaults.selectGroup]?.now == "Example")

@@ -18,7 +18,8 @@ final class IOSProxyManager {
     private static var tunnelBundleID: String { AppIdentifiers.iosTunnelBundleID }
     private static let stateFileURL = IOSAppGroup.containerURL.appendingPathComponent("ios-state.json")
     private static let migrationKey = "ios.stateMigration.0.1.2"
-    private static let maxAppLogBytes: UInt64 = 256 * 1024
+    private nonisolated static let logQueue = DispatchQueue(label: "AppRoute.AppLog", qos: .utility)
+    private nonisolated static let maxAppLogBytes: UInt64 = 256 * 1024
 
     struct PersistedState: Codable {
         var modules: [RouteModule] = []
@@ -77,7 +78,12 @@ final class IOSProxyManager {
     var lastError: String? = nil
     /// Why the last node switch failed; 节点 shows it in an alert.
     var selectError: String? = nil
-    var isBusy: Bool = false
+    var isBusy: Bool { intent.preparing != nil }
+    private var transition: IOSVPNTransition?
+    private var transitionTask: Task<Void, Never>?
+    private(set) var transitionIssue: String?
+    var startingVPN: Bool { intent.preparing == .start || transition?.goal == .start }
+    var canRetryStop: Bool { transitionIssue != nil && (isRunning || isTransitioning) }
     var isTestingNodes: Bool = false
     var isLoggingInTailscale: Bool = false
     var refreshingSubscriptionIDs: Set<String> = []
@@ -95,6 +101,10 @@ final class IOSProxyManager {
     var uploadTotal: Int64 = 0
     var downloadTotal: Int64 = 0
     var todayTraffic: TrafficToday? = nil
+    /// Today's traffic as the core last wrote it, read whenever the tunnel is off.
+    var storedToday: TrafficToday? = nil
+    /// What 概览 shows: the core's live value, else the stored one while it is still about today.
+    var todayShown: TrafficToday? { todayTraffic ?? storedToday?.valid() }
 
     // Built-in Tailscale & Mobile Jetsam telemetry
     var tailscaleStatus: TailscaleStatus? = nil
@@ -123,10 +133,9 @@ final class IOSProxyManager {
     private var loadManagerTask: Task<Void, Never>?
     private var applyTask: Task<Void, Never>?
     private var testNodesTask: Task<Void, Never>?
-    private var pendingLiveApply: Bool = false
-    private var pendingApplyOnConnect: Bool = false
+    private var liveConfig = IOSLiveConfigApply()
     private var stateLoadPendingUnlock: Bool = false
-    private var vpnIntentGeneration: UInt64 = 0
+    private var intent = IOSVPNIntent()
     private var statusObserver: NSObjectProtocol?
     private var configChangeObserver: NSObjectProtocol?
     private var protectedDataObserver: NSObjectProtocol?
@@ -143,7 +152,6 @@ final class IOSProxyManager {
     private let clientCache = ControllerClientCache()
     #endif
     private let cloudSync = IOSCloudSyncService()
-    private let logDateFormatter = ISO8601DateFormatter()
 
     init() {
         #if APPROUTE_REVIEW_DEMO
@@ -161,6 +169,8 @@ final class IOSProxyManager {
         ensureDefaultProfileIfNeeded()
         registerSubscriptionNames()
         saveFollowedRenames()
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        appendAppLog("launch build=\(build) wanted=\(state.vpnWantedOn)")
         loadManagerTask = Task { await loadTunnelManager() }
         scheduleCloudSync()
     }
@@ -176,6 +186,7 @@ final class IOSProxyManager {
             NotificationCenter.default.removeObserver(protectedDataObserver)
         }
         pollTask?.cancel()
+        transitionTask?.cancel()
         loadManagerTask?.cancel()
         applyTask?.cancel()
         testNodesTask?.cancel()
@@ -194,7 +205,14 @@ final class IOSProxyManager {
 
     private func appendAppLog(_ line: String) {
         let url = IOSAppGroup.appLogURL
-        let entry = "[\(logDateFormatter.string(from: Date()))] \(line)\n"
+        let time = Date()
+        Self.logQueue.async {
+            let stamp = time.ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))
+            Self.writeAppLog("[\(stamp)] pid=\(getpid()) \(line)\n", to: url)
+        }
+    }
+
+    private nonisolated static func writeAppLog(_ entry: String, to url: URL) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
            let size = attrs[.size] as? UInt64, size > Self.maxAppLogBytes {
@@ -216,12 +234,14 @@ final class IOSProxyManager {
     }
 
     var isTransitioning: Bool {
-        vpnStatus == .connecting || vpnStatus == .disconnecting || vpnStatus == .reasserting
+        transition != nil || vpnStatus == .connecting || vpnStatus == .disconnecting || vpnStatus == .reasserting
     }
 
     var hasNodes: Bool { nodeDocument.hasNodeSource }
 
     var statusLabel: String {
+        if startingVPN && !isRunning { return "正在连接" }
+        if transition?.goal == .stop { return "正在停止" }
         switch vpnStatus {
         case .connected: return "已连接"
         case .connecting: return "正在连接"
@@ -295,7 +315,9 @@ final class IOSProxyManager {
 
     func loadTunnelManager() async {
         do {
-            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            let managers = try await preferenceCall(.loadAll) {
+                try await NETunnelProviderManager.loadAllFromPreferences()
+            }
             if let existing = managers.first(where: {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.tunnelBundleID
             }) {
@@ -328,113 +350,231 @@ final class IOSProxyManager {
             }
         } catch {
             lastError = "无法读取 VPN 配置"
-            appendAppLog("loadTunnelManager error: \(error.localizedDescription)")
+            appendAppLog("loadTunnelManager error: \(Self.errorCode(error))")
         }
+    }
+
+    private enum PreferencePhase: String { case loadAll, load, save, disarm }
+
+    private func preferenceCall<T>(_ phase: PreferencePhase, timeout: Duration = .seconds(6),
+                                   _ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        let start = ContinuousClock.now
+        let id = intent.command
+        appendAppLog("preferences id=\(id) begin \(phase)")
+        do {
+            let value = try await IOSVPNDeadline.run(for: timeout, late: { [weak self] in
+                guard let self else { return }
+                self.appendAppLog("preferences id=\(id) late \(phase)")
+                self.refreshVPNStatus()
+                // A timed-out save can still arm On Demand after the user has stopped.
+                if phase == .save, !self.state.vpnWantedOn, let manager = self.manager {
+                    Task { await self.repairLateSave(manager) }
+                }
+            }, operation: work)
+            appendAppLog("preferences id=\(id) end \(phase) elapsed=\(start.duration(to: .now))")
+            try Task.checkCancellation()
+            return value
+        } catch {
+            let cause = error is IOSVPNTimeout ? "timeout" : Self.errorCode(error)
+            appendAppLog("preferences id=\(id) \(phase) \(cause) elapsed=\(start.duration(to: .now))")
+            throw error
+        }
+    }
+
+    private static func errorCode(_ error: Error) -> String {
+        let ns = error as NSError
+        return "\(ns.domain)(\(ns.code))"
+    }
+
+    private func repairLateSave(_ manager: NETunnelProviderManager) async {
+        guard !state.vpnWantedOn else { return }
+        let cleared = await disableOnDemand(manager, onlyIfOff: true)
+        appendAppLog("late save cleanup onDemandCleared=\(cleared)")
     }
 
     func startVPN() async {
-        guard !isBusy, vpnStatus != .disconnecting else { return }
         #if APPROUTE_REVIEW_DEMO
         if IOSDemo.start(self) { return }
         #endif
-        if !hasNodes && !tailscaleOnly {
-            lastError = "先在「节点」页添加节点或导入配置"
-            return
-        }
-        isBusy = true
-        lastError = nil
-        defer { isBusy = false }
-
-        do {
-            let inFlightApply = applyTask
-            applyTask?.cancel()
-            applyTask = nil
-            pendingLiveApply = false
-            if let inFlightApply {
-                await inFlightApply.value
-            }
-
-            await ensureManagerLoaded()
-            guard let manager else {
-                lastError = "无法初始化 VPN 管理器"
-                return
-            }
-            vpnIntentGeneration &+= 1
-            state.vpnWantedOn = true
-            persistState()
-            try await saveManagerConfiguration(manager, explicitStart: true)
-            appendAppLog("startVPN calling startVPNTunnel")
-            do {
-                try manager.connection.startVPNTunnel()
-            } catch {
-                if manager.isOnDemandEnabled && manager.connection.status == .disconnected {
-                    let cleared = await disableOnDemand(manager)
-                    appendAppLog("startVPN rollback onDemandCleared=\(cleared)")
-                }
-                throw error
-            }
-        } catch {
-            if vpnStatus == .disconnected || vpnStatus == .invalid {
-                state.vpnWantedOn = false
-                persistState()
-            }
-            lastError = error.localizedDescription
-            appendAppLog("startVPN error: \(error.localizedDescription)")
-        }
+        await requestVPN(.start)
     }
 
     func stopVPN() async {
-        guard !isBusy else { return }
         #if APPROUTE_REVIEW_DEMO
         if IOSDemo.stop(self) { return }
         #endif
-        isBusy = true
-        defer { isBusy = false }
+        await requestVPN(.stop)
+    }
 
-        stopPolling()
-        testNodesTask?.cancel()
-        testNodesTask = nil
-        pendingApplyOnConnect = false
-        vpnIntentGeneration &+= 1
-        state.vpnWantedOn = false
-        persistState()
+    private func requestVPN(_ goal: IOSVPNTransition.Goal) async {
+        let start = ContinuousClock.now
+        let action = goal.rawValue
+        appendAppLog("request \(action) status=\(vpnStatus.rawValue) busy=\(isBusy)")
+        refreshVPNStatus()
+        guard !isBusy, goal == .stop || (!isTransitioning && !isRunning) else {
+            appendAppLog("ignored \(action) status=\(vpnStatus.rawValue) busy=\(isBusy)")
+            return
+        }
+        if goal == .start && !hasNodes && !tailscaleOnly {
+            lastError = "先在「节点」页添加节点或导入配置"
+            appendAppLog("ignored start no-route")
+            return
+        }
 
-        // Cancel and drain any in-flight config sync so it cannot race with disabling On-Demand.
-        let inFlightApply = applyTask
-        applyTask?.cancel()
+        lastError = nil
+        clearTransition()
+        let id = intent.begin(goal)
+        appendAppLog("request id=\(id) accepted \(action)")
+        defer {
+            intent.finish(id)
+            syncStatusFromManager()
+            appendAppLog("request id=\(id) \(action) returned status=\(vpnStatus.rawValue) elapsed=\(start.duration(to: .now))")
+        }
+
+        if goal == .stop {
+            stopPolling()
+            testNodesTask?.cancel()
+            testNodesTask = nil
+            state.vpnWantedOn = false
+            persistState()
+        }
+        let apply = applyTask
+        apply?.cancel()
         applyTask = nil
-        pendingLiveApply = false
-        if let inFlightApply {
-            await inFlightApply.value
-        }
+        liveConfig.disconnected(starting: false)
 
-        await ensureManagerLoaded()
-        if let manager {
-            // Clear On-Demand BEFORE stopping so iOS does not immediately relaunch the tunnel ("关就是关").
-            let cleared = await disableOnDemand(manager)
-            if !cleared {
-                lastError = "未能关闭按需连接，VPN 可能会自动重连"
+        // Bound the whole preparation, including the preference queue and any prior apply.
+        // Only this caller may send start/stop, never a late preparation task.
+        do {
+            let cleared = try await IOSVPNDeadline.run(for: goal == .stop ? .seconds(8) : .seconds(20)) { [self] in
+                if let apply {
+                    appendAppLog("request id=\(id) waiting for apply")
+                    await apply.value
+                }
+                try Task.checkCancellation()
+                await ensureManagerLoaded()
+                try Task.checkCancellation()
+                guard let manager else { throw IOSActionError("无法初始化 VPN 管理器") }
+                guard id == intent.command else { throw CancellationError() }
+                if goal == .stop { return await disableOnDemand(manager) }
+                state.vpnWantedOn = true
+                persistState()
+                try await saveManagerConfiguration(manager, explicitStart: true)
+                return true
             }
-            appendAppLog("stopVPN calling stopVPNTunnel (onDemandCleared=\(cleared))")
-            manager.connection.stopVPNTunnel()
+            guard id == intent.command, let manager else {
+                appendAppLog("request id=\(id) superseded")
+                return
+            }
+            if goal == .start {
+                let status = manager.connection.status
+                if status == .disconnecting { throw IOSActionError("VPN 正在停止，请稍后重试") }
+                if status == .disconnected || status == .invalid {
+                    appendAppLog("request id=\(id) startVPNTunnel status=\(status.rawValue)")
+                    try manager.connection.startVPNTunnel()
+                } else {
+                    appendAppLog("request id=\(id) already active status=\(status.rawValue)")
+                }
+                watchTransition(.start)
+            } else {
+                issueStop(manager, cleared: cleared)
+            }
+        } catch {
+            guard id == intent.command else { return }
+            let cause = error is IOSVPNTimeout ? "timeout" : Self.errorCode(error)
+            appendAppLog("request id=\(id) \(action) failed \(cause)")
+            if goal == .stop, let manager {
+                // Don't leave the tunnel running just because clearing On Demand stalled.
+                issueStop(manager, cleared: false)
+                return
+            }
+            lastError = error.localizedDescription
+            if goal == .start {
+                let status = manager?.connection.status ?? .invalid
+                if status == .disconnected || status == .invalid {
+                    state.vpnWantedOn = false
+                    persistState()
+                    if let manager, manager.isOnDemandEnabled {
+                        Task { await self.repairLateSave(manager) }
+                    }
+                }
+            }
         }
+    }
+
+    private func issueStop(_ manager: NETunnelProviderManager, cleared: Bool) {
+        if !cleared {
+            lastError = "未能确认按需连接已关闭，VPN 可能会自动重连"
+            Task { await self.repairLateSave(manager) }
+        }
+        appendAppLog("request id=\(intent.command) stopVPNTunnel onDemandCleared=\(cleared)")
+        manager.connection.stopVPNTunnel()
+        watchTransition(.stop)
         uploadRateBytesPerSec = 0
         downloadRateBytesPerSec = 0
         lastSampleDate = nil
     }
 
-    private func disableOnDemand(_ manager: NETunnelProviderManager) async -> Bool {
+    private func refreshVPNStatus() {
+        if let manager, manager.connection.status != vpnStatus { syncStatusFromManager() }
+    }
+
+    private func clearTransition() {
+        transitionTask?.cancel()
+        transitionTask = nil
+        transition = nil
+        transitionIssue = nil
+    }
+
+    private func watchTransition(_ goal: IOSVPNTransition.Goal) {
+        clearTransition()
+        transition = IOSVPNTransition(goal)
+        appendAppLog("watch id=\(intent.command) \(goal.rawValue)")
+        transitionTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.manager?.connection.status != self.vpnStatus {
+                    self.syncStatusFromManager()
+                } else {
+                    self.checkTransition()
+                }
+            }
+        }
+    }
+
+    private func checkTransition() {
+        guard let goal = transition?.goal, let outcome = transition?.observe(vpnStatus),
+              outcome != .waiting else { return }
+        appendAppLog("watch id=\(intent.command) \(goal.rawValue) \(outcome) status=\(vpnStatus.rawValue)")
+        clearTransition()
+        switch outcome {
+        case .timedOut:
+            // Refresh the OS preferences once, without holding the switch busy.
+            Task { await self.reconcileExternalConfigurationChange() }
+            transitionIssue = goal == .stop ? "系统尚未确认断开，可重试停止" : "连接超时，请停止后重试"
+            if !isTransitioning && !isRunning { transitionIssue = "连接未建立，请重试" }
+        case .failed:
+            transitionIssue = "连接未建立，请重试"
+        default: break
+        }
+    }
+
+    private func disableOnDemand(_ manager: NETunnelProviderManager, onlyIfOff: Bool = false) async -> Bool {
         await preferences.acquire()
         defer { preferences.release() }
+        guard !Task.isCancelled, !onlyIfOff || !state.vpnWantedOn else { return false }
         return await IOSOnDemandPolicy.disable {
-            try await manager.loadFromPreferences()
+            try await preferenceCall(.load) { try await manager.loadFromPreferences() }
             return !manager.isOnDemandEnabled && (manager.onDemandRules?.isEmpty ?? true)
         } clearAndSave: {
+            guard !onlyIfOff || !state.vpnWantedOn else { throw CancellationError() }
+            try Task.checkCancellation()
             manager.isOnDemandEnabled = false
             manager.onDemandRules = []
-            try await manager.saveToPreferences()
+            try await preferenceCall(.disarm) { try await manager.saveToPreferences() }
         } failure: { attempt, error in
-            self.appendAppLog("disableOnDemand attempt \(attempt) error: \(error.localizedDescription)")
+            self.appendAppLog("disableOnDemand attempt \(attempt) error: \(Self.errorCode(error))")
         }
     }
 
@@ -446,13 +586,13 @@ final class IOSProxyManager {
             return
         }
         // Editing the SSID list doesn't supersede an explicit enable still waiting for preferences.
-        if armIfEnabled || !state.automation.onDemandEnabled { vpnIntentGeneration &+= 1 }
-        let intent = vpnIntentGeneration
-        if state.automation.onDemandEnabled {
-            if armIfEnabled {
-                state.vpnWantedOn = true
-            }
-        } else if !isRunning && vpnStatus != .connecting && vpnStatus != .reasserting {
+        let edit = intent.editAutomation(toggle: armIfEnabled || !state.automation.onDemandEnabled)
+        let stopping = intent.preparing == .stop || transition?.goal == .stop || vpnStatus == .disconnecting
+        let arm = armIfEnabled && state.automation.onDemandEnabled && !stopping
+        if arm {
+            state.vpnWantedOn = true
+        } else if !state.automation.onDemandEnabled && !startingVPN && !isRunning &&
+                    vpnStatus != .connecting && vpnStatus != .reasserting {
             // A disconnected tunnel on a trusted Wi-Fi should remain off when automation is disabled.
             state.vpnWantedOn = false
         }
@@ -460,13 +600,13 @@ final class IOSProxyManager {
 
         // Preferences are serialized. Don't cancel a pending live rule update for an SSID edit.
         await ensureManagerLoaded()
-        guard let manager, intent == vpnIntentGeneration else { return }
+        guard let manager, edit == intent.preferences else { return }
         do {
-            try await saveManagerConfiguration(manager, explicitStart: armIfEnabled)
+            try await saveManagerConfiguration(manager, explicitStart: arm)
         } catch {
-            guard intent == vpnIntentGeneration else { return }
+            guard edit == intent.preferences else { return }
             lastError = "保存按需连接规则失败"
-            appendAppLog("saveOnDemandRules error: \(error.localizedDescription)")
+            appendAppLog("saveOnDemandRules error: \(Self.errorCode(error))")
         }
     }
 
@@ -481,7 +621,7 @@ final class IOSProxyManager {
         defer { preferences.release() }
         try Task.checkCancellation()
         if manager.protocolConfiguration != nil {
-            try await manager.loadFromPreferences()
+            try await preferenceCall(.load) { try await manager.loadFromPreferences() }
         }
         try Task.checkCancellation()
         let wasArmed = manager.isOnDemandEnabled && manager.isEnabled
@@ -521,8 +661,8 @@ final class IOSProxyManager {
             manager.onDemandRules = []
         }
 
-        try await manager.saveToPreferences()
-        try await manager.loadFromPreferences()
+        try await preferenceCall(.save, timeout: .seconds(15)) { try await manager.saveToPreferences() }
+        try await preferenceCall(.load) { try await manager.loadFromPreferences() }
     }
 
     func moduleWeb(_ id: Int, _ payload: Data) async throws -> Data {
@@ -553,13 +693,13 @@ final class IOSProxyManager {
         let check = projected(next)
         if let message = check.problem { return message }
         if check.http.contains(where: { !$0.rules.isEmpty }), state.profile?.mixedPort == nil {
-            return "请先在断开连接时开启本机混合代理端口"
+            return "先断开连接，再开启本地代理端口"
         }
         let oldError = lastError
         lastError = nil
         state.modules = next
         guard persistState() else { state.modules = original; return "无法保存模块" }
-        scheduleManagerConfigSync(applyLive: isRunning)
+        scheduleManagerConfigSync(applyLive: true)
         let task = applyTask
         await task?.value
         guard state.modules == next, task?.isCancelled != true else { return "配置已变更，请检查最新状态" }
@@ -869,7 +1009,7 @@ final class IOSProxyManager {
                 }
             }
         }
-        lastError = "未获取到 Tailscale 登录链接，稍后重试"
+        lastError = "没有拿到登录链接，稍后再试"
         return nil
     }
 
@@ -1254,16 +1394,15 @@ final class IOSProxyManager {
                 await self?.syncCloud(.automatic)
             }
         }
-        if vpnStatus == .connecting || vpnStatus == .reasserting {
-            pendingApplyOnConnect = true
-        }
         // Always sync NETunnelProviderManager even when stopped so On-Demand starts with the latest config
         // (e.g. newly added strict destinations while disconnected on trusted home Wi-Fi).
-        scheduleManagerConfigSync(applyLive: isRunning)
+        scheduleManagerConfigSync(applyLive: true)
     }
 
     private func scheduleManagerConfigSync(applyLive: Bool) {
-        pendingLiveApply = pendingLiveApply || applyLive
+        if applyLive && intent.preparing != .stop && transition?.goal != .stop {
+            liveConfig.edit(status: vpnStatus, starting: startingVPN)
+        }
         applyTask?.cancel()
         applyTask = Task {
             await ensureManagerLoaded()
@@ -1274,14 +1413,13 @@ final class IOSProxyManager {
                 } catch {
                     guard !Task.isCancelled else { return }
                     lastError = "未能保存 VPN 配置"
-                    appendAppLog("saveManagerConfiguration error: \(error.localizedDescription)")
+                    appendAppLog("saveManagerConfiguration error: \(Self.errorCode(error))")
                     return
                 }
             }
             guard !Task.isCancelled else { return }
-            let shouldApply = pendingLiveApply
-            pendingLiveApply = false
-            guard shouldApply, isRunning else { return }
+            guard let revision = liveConfig.pending, isRunning else { return }
+            appendAppLog("apply revision=\(revision) begin")
             let projection = runtimeModules
             var profileToSend = projection.profile
             if var ts = profileToSend?.tailscale {
@@ -1298,10 +1436,13 @@ final class IOSProxyManager {
                 strict: state.strictDestinations
             ), timeoutSeconds: 20)
             guard !Task.isCancelled else { return }
+            guard liveConfig.pending == revision else { return }
+            appendAppLog("apply revision=\(revision) ok=\(reply?.ok == true)")
             if let reply {
                 if !reply.ok {
                     lastError = reply.error ?? "应用配置失败"
                 } else {
+                    liveConfig.acknowledge(revision)
                     lastError = nil
                     await refreshAllLive()
                 }
@@ -1346,7 +1487,7 @@ final class IOSProxyManager {
             // Under iOS prewarming before first unlock, Class C protected files cannot be read yet.
             // Defer state writes until protected data becomes available so we never wipe user config.
             stateLoadPendingUnlock = true
-            appendAppLog("loadPersistedState read deferred (protected data locked?): \(error.localizedDescription)")
+            appendAppLog("loadPersistedState read deferred (protected data locked?): \(Self.errorCode(error))")
             return
         }
         do {
@@ -1488,19 +1629,20 @@ final class IOSProxyManager {
     /// or Control Center) and clears `vpnWantedOn` if iOS disabled On-Demand while disconnected.
     private func reconcileExternalConfigurationChange() async {
         guard !isBusy, let manager else { return }
-        let intentGen = vpnIntentGeneration
+        let intentGen = intent.preferences
         await preferences.acquire()
         defer { preferences.release() }
-        guard !isBusy, vpnIntentGeneration == intentGen else { return }
+        guard !isBusy, intent.preferences == intentGen else { return }
         do {
-            try await manager.loadFromPreferences()
+            try await preferenceCall(.load) { try await manager.loadFromPreferences() }
         } catch {
-            appendAppLog("reconcile preferences failed: \(error.localizedDescription)")
+            appendAppLog("reconcile preferences failed: \(Self.errorCode(error))")
             return
         }
-        guard !isBusy, vpnIntentGeneration == intentGen else { return }
+        guard !isBusy, intent.preferences == intentGen else { return }
         let currentStatus = manager.connection.status
-        if (currentStatus == .disconnected || currentStatus == .invalid),
+        refreshVPNStatus()
+        if !startingVPN, (currentStatus == .disconnected || currentStatus == .invalid),
            manager.protocolConfiguration != nil,
            !manager.isOnDemandEnabled,
            state.vpnWantedOn {
@@ -1515,9 +1657,18 @@ final class IOSProxyManager {
         let prevStatus = vpnStatus
         vpnStatus = newStatus
         connectedDate = manager?.connection.connectedDate
+        if prevStatus != newStatus {
+            transitionIssue = nil
+            appendAppLog("status id=\(intent.command) \(prevStatus.rawValue)->\(newStatus.rawValue) wanted=\(state.vpnWantedOn)")
+        }
+        // Include externally initiated transitions and a cold launch in mid-disconnect.
+        if transition == nil && isTransitioning && transitionIssue == nil {
+            watchTransition(newStatus == .disconnecting ? .stop : .start)
+        }
+        checkTransition()
         if newStatus == .connected {
-            lastError = nil
             if prevStatus != .connected {
+                lastError = nil
                 saveFollowedRenames()
                 lastSampleDate = nil
                 lastSampleUpload = 0
@@ -1526,16 +1677,16 @@ final class IOSProxyManager {
                 downloadRateBytesPerSec = 0
                 proxiesResponse = nil
             }
-            if pendingApplyOnConnect {
-                pendingApplyOnConnect = false
-                scheduleManagerConfigSync(applyLive: true)
+            if prevStatus != .connected, liveConfig.pending != nil {
+                // Resume the existing revision, including a direct disconnected -> connected transition.
+                scheduleManagerConfigSync(applyLive: false)
             }
             startPolling()
         } else if newStatus == .disconnected || newStatus == .invalid {
             stopPolling()
             testNodesTask?.cancel()
             testNodesTask = nil
-            pendingApplyOnConnect = false
+            liveConfig.disconnected(starting: startingVPN)
             proxiesResponse = nil
             liveConnections = []
             testedDelays = [:]
@@ -1543,22 +1694,26 @@ final class IOSProxyManager {
             runtimeSnapshot = nil
             ruleProviders = []
             todayTraffic = nil
+            storedToday = TrafficToday.stored(in: IOSAppGroup.coreHomeURL)
             uploadRateBytesPerSec = 0
             downloadRateBytesPerSec = 0
             lastSampleDate = nil
-            if !isBusy && state.vpnWantedOn {
+            if !isBusy && !startingVPN && state.vpnWantedOn {
                 Task { @MainActor in
                     await self.reconcileExternalConfigurationChange()
                 }
             }
+            guard !startingVPN else { return }
+            let generation = intent.command
             manager?.connection.fetchLastDisconnectError { [weak self] error in
                 Task { @MainActor in
-                    guard let self, self.vpnStatus == .disconnected || self.vpnStatus == .invalid else { return }
+                    guard let self, self.intent.command == generation, self.vpnStatus == .disconnected || self.vpnStatus == .invalid else { return }
                     let wasUnexpected = prevStatus == .connected || prevStatus == .connecting || prevStatus == .reasserting
                     if let error {
                         let ns = error as NSError
-                        self.appendAppLog("disconnect status=\(newStatus.rawValue) prev=\(prevStatus.rawValue) \(ns.localizedDescription) (\(ns.domain) \(ns.code))")
+                        self.appendAppLog("disconnect status=\(newStatus.rawValue) prev=\(prevStatus.rawValue) \(Self.errorCode(ns))")
                         if wasUnexpected && self.state.vpnWantedOn {
+                            self.transitionIssue = nil
                             self.lastError = error.localizedDescription
                         }
                     } else if wasUnexpected || prevStatus == .disconnecting {
@@ -1570,6 +1725,7 @@ final class IOSProxyManager {
     }
 
     func setSceneActive(_ active: Bool) {
+        appendAppLog("scene active=\(active) status=\(vpnStatus.rawValue) busy=\(isBusy)")
         isSceneActive = active
         scheduleCloudSync()
         if active {

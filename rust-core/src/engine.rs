@@ -23,6 +23,8 @@ pub(crate) struct State {
     /// The instance's target defaults and host overrides (PL1), fixed at start.
     pub platform: crate::platform::Platform,
     pub network: tokio::sync::watch::Sender<bool>,
+    // Survives watch updates coalescing a path change with a sleep/wake.
+    pub probe_path: std::sync::atomic::AtomicU64,
     pub desktop: Option<crate::desktop::Desktop>,
     /// The host's saved manual choices (PL2-M1), when it gave a store.
     pub(crate) selections: std::sync::OnceLock<crate::selections::Selections>,
@@ -51,11 +53,57 @@ pub(crate) struct State {
     pub(crate) sniff_skips: crate::sniff::Skips,
 }
 
-// (host, address, account, own): `own` marks the flow's own destination
-// address, which IP rules see as given; otherwise the address is a lookup of
-// the name, hidden from no-resolve rules.
-type Decide =
-    Box<dyn Fn(&str, Option<std::net::IpAddr>, bool, bool) -> crate::policy::Route + Send + Sync>;
+// Own the flow metadata across DNS and sniffing. Candidate checks and the
+// eventual route must see the same identity and policy snapshot.
+struct Decision {
+    policy: Arc<Policy>,
+    meters: Arc<crate::metrics::Metrics>,
+    process: String,
+    path: String,
+    user: String,
+    port: u16,
+    udp: bool,
+    source: Option<std::net::SocketAddr>,
+    in_port: Option<u16>,
+    kind: &'static str,
+    in_name: &'static str,
+    strict: bool,
+}
+
+impl Decision {
+    fn flow<'a>(&'a self, host: &'a str) -> Flow<'a> {
+        Flow {
+            host,
+            port: self.port,
+            udp: self.udp,
+            source: self.source,
+            in_port: self.in_port,
+            kind: self.kind,
+            in_name: self.in_name,
+            strict: self.strict,
+            process: &self.process,
+            path: &self.path,
+            user: &self.user,
+        }
+    }
+
+    fn route(&self, host: &str, ip: Option<std::net::IpAddr>, own: bool) -> crate::policy::Route {
+        let flow = self.flow(host);
+        if let Some(reason) = self.policy.gateway_direct(&flow, ip) {
+            return (Exit::Direct, reason.into(), None);
+        }
+        let route = match ip.filter(|_| own) {
+            Some(ip) => self.policy.routed_at(&flow, Some(ip)),
+            None => self.policy.routed(&flow, Some(ip)),
+        };
+        if matches!(route.0, Exit::Reject | Exit::StrictDenied) {
+            self.meters
+                .rejected
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        route
+    }
+}
 
 pub(crate) struct Plan {
     pub trace: crate::control::Trace,
@@ -63,8 +111,8 @@ pub(crate) struct Plan {
     pub automatic: Option<Arc<crate::group::Group>>,
     pub rule: String,
     pub direct_addresses: Vec<std::net::SocketAddr>,
-    decide: Option<Decide>,
-    by_name: Option<Decide>,
+    decide: Option<Box<Decision>>,
+    by_name: Option<Box<Decision>>,
     pub host: String,
     // The address the app opened a sniffed flow with. DIRECT dials it first
     // and resolves host only when it does not connect (SN1).
@@ -109,18 +157,18 @@ impl Plan {
             read = crate::sniff::read(io, (ip, port).into(), skips) => read?,
         };
         match name {
-            Some(name) => self.use_name(decide, &name, ip, false),
+            Some(name) => self.use_name(&decide, &name, ip, false),
             // No SNI on a router flow: the name the router's DNS gave this
             // address decides, as for a port that cannot be sniffed.
             None if self.reverse.is_some() => {
                 let name = self.reverse.take().unwrap_or_default();
-                self.use_name(decide, &name, ip, true);
+                self.use_name(&decide, &name, ip, true);
             }
             // No name: the decision by address stands. Taking it again here
             // counts a block once, whichever way the flow was decided.
             None => {
                 let host = self.host.clone();
-                self.finish_lookup(decide(&host, Some(ip), true, false));
+                self.finish_lookup(decide.route(&host, Some(ip), false));
             }
         }
         Some(data)
@@ -132,9 +180,9 @@ impl Plan {
     // `own`: the name is only a hint for the address (a DNS reverse record),
     // so IP rules, no-resolve ones included, still judge that address. A
     // sniffed name replaces the address as in Go (Meta.IP is cleared).
-    fn use_name(&mut self, decide: Decide, name: &str, ip: std::net::IpAddr, own: bool) {
+    fn use_name(&mut self, decide: &Decision, name: &str, ip: std::net::IpAddr, own: bool) {
         self.trace.set_domain(name);
-        self.finish_lookup(decide(name, Some(ip), true, own));
+        self.finish_lookup(decide.route(name, Some(ip), own));
         self.host = name.to_owned();
         self.app_addr = Some(ip);
     }
@@ -164,8 +212,18 @@ impl Plan {
             self.app_addr = Some(ip);
             return;
         }
+        if self.decide.as_ref().is_some_and(|d| {
+            d.udp
+                && d.port != 53
+                && d.in_name == "native"
+                && d.policy.country_match(&d.flow(&self.host), Some(ip))
+        }) {
+            // Delay a provisional UDP hint until the same check as a TCP lookup.
+            self.app_addr = Some(ip);
+            return;
+        }
         if let Some(decide) = self.decide.take() {
-            self.finish_lookup(decide(&self.host, Some(ip), true, false));
+            self.finish_lookup(decide.route(&self.host, Some(ip), false));
         }
         if matches!(self.exit, Exit::Direct) {
             self.host = ip.to_string();
@@ -173,9 +231,18 @@ impl Plan {
     }
     pub async fn resolve(mut self, port: u16) -> io::Result<Self> {
         if let Some(decide) = self.decide.take() {
-            let addresses = self.dns.real(&self.host, port).await.unwrap_or_default();
+            let flow = Flow {
+                port,
+                ..decide.flow(&self.host)
+            };
+            let addresses = Box::pin(self.dns.route_addresses(
+                &decide.policy,
+                &flow,
+                self.app_addr.take(),
+            ))
+            .await;
             let ip = addresses.first().map(|a| a.ip());
-            self.finish_lookup(decide(&self.host, ip, true, false));
+            self.finish_lookup(decide.route(&self.host, ip, false));
             // Check every alternate against the same policy snapshot. Never
             // send to an unchecked address or perform a second lookup.
             if matches!(self.exit, Exit::Direct) {
@@ -183,13 +250,14 @@ impl Plan {
                     self.trace.fail("dns");
                     return Err(io::ErrorKind::NotFound.into());
                 };
+                let flow = decide.flow(&self.host);
                 self.direct_addresses = addresses
                     .into_iter()
                     .take(16)
                     .filter(|a| {
                         a.ip() == ip
                             || matches!(
-                                decide(&self.host, Some(a.ip()), false, false).0,
+                                decide.policy.recheck(&flow, Some(Some(a.ip()))),
                                 Exit::Direct
                             )
                     })
@@ -382,7 +450,7 @@ impl State {
         } else if forced {
             match policy
                 .groups
-                .get("节点选择")
+                .get(crate::defaults::SELECT)
                 .map(|g| g.exit().choice(f.udp))
             {
                 Some((Exit::Proxy(n), group)) => {
@@ -440,54 +508,20 @@ impl State {
             None
         };
         trace.decide(&exit, entry.as_deref(), &rule);
-        let mut decide: Option<Decide> = if by_name || matches!(exit, Exit::Lookup) {
-            let policy = policy.clone();
-            let (process, path, user) =
-                (f.process.to_owned(), f.path.to_owned(), f.user.to_owned());
-            let Flow {
-                port,
-                udp,
-                source,
-                in_port,
-                kind,
-                in_name,
-                ..
-            } = f;
-            let meters = self.meters.clone();
-            Some(Box::new(move |host, ip, account, own| {
-                let flow = Flow {
-                    host,
-                    port,
-                    udp,
-                    source,
-                    in_port,
-                    kind,
-                    in_name,
-                    strict,
-                    process: &process,
-                    path: &path,
-                    user: &user,
-                };
-                if let Some(reason) = policy.gateway_direct(&flow, ip) {
-                    return (Exit::Direct, reason.into(), None);
-                }
-                if !account {
-                    let exit = match ip.filter(|_| own) {
-                        Some(ip) => policy.recheck_at(&flow, ip),
-                        None => policy.recheck(&flow, Some(ip)),
-                    };
-                    return (exit, String::new(), None);
-                }
-                let (exit, rule, group) = match ip.filter(|_| own) {
-                    Some(ip) => policy.routed_at(&flow, Some(ip)),
-                    None => policy.routed(&flow, Some(ip)),
-                };
-                if matches!(exit, Exit::Reject | Exit::StrictDenied) {
-                    meters
-                        .rejected
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                }
-                (exit, rule, group)
+        let mut decide: Option<Box<Decision>> = if by_name || matches!(exit, Exit::Lookup) {
+            Some(Box::new(Decision {
+                policy: policy.clone(),
+                meters: self.meters.clone(),
+                process: f.process.to_owned(),
+                path: f.path.to_owned(),
+                user: f.user.to_owned(),
+                port: f.port,
+                udp: f.udp,
+                source: f.source,
+                in_port: f.in_port,
+                kind: f.kind,
+                in_name: f.in_name,
+                strict,
             }))
         } else {
             None
@@ -585,6 +619,7 @@ impl Core {
         let state = Arc::new(State {
             platform: policy.platform,
             network: tokio::sync::watch::channel(true).0,
+            probe_path: 0.into(),
             desktop,
             selections: Default::default(),
             probes: Default::default(),
@@ -937,10 +972,9 @@ impl Core {
         let ip = self.inspect(async {
             timeout(
                 Duration::from_secs(4),
-                policy.dns.real(flow.host, flow.port),
+                policy.dns.route_addresses(&policy, &flow, None),
             )
             .await
-            .ok()?
             .ok()?
             .first()
             .map(|a| a.ip())

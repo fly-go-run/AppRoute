@@ -12,28 +12,19 @@ struct ModulePanels: View {
     @State private var failed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if failed { Text("无法读取任务状态，请检查内核连接").foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 12) {
+            if failed { Text("无法读取任务").foregroundStyle(.secondary) }
             ForEach(panels) { panel in
-                HStack {
-                    let output = results[panel.id]
-                    let date = dates[panel.id]
-                    let title = output?.title ?? panel.title
-                    let content = output?.content ?? panel.content
+                let title = results[panel.id]?.title ?? panel.title
+                let content = panel.failed ? "失败" : results[panel.id]?.content ?? panel.content
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title.isEmpty ? panel.name : title).font(.headline)
-                        if !content.isEmpty { Text(content).textSelection(.enabled) }
-                        HStack {
-                            Text(panel.scheduled ? "定时" : "手动")
-                            if panel.failed { Text("执行失败").foregroundStyle(.orange) }
-                            if panel.webKey != nil { Text("WebView") }
-                            if let date { Text(date, style: .relative) }
-                            else if panel.updated > 0 { Text(Date(timeIntervalSince1970: panel.updated), style: .relative) }
-                        }.font(.caption).foregroundStyle(.secondary)
+                        Text(title.isEmpty ? panel.name : title)
+                        if !content.isEmpty { Text(content).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
                     }
                     Spacer()
                     Button(panel.running ? "运行中" : "运行") { Task { await reload(panel.id) } }
-                        .buttonStyle(.bordered).disabled(panel.running || busy)
+                        .buttonStyle(.bordered).controlSize(.small).disabled(panel.running || busy)
                 }
             }
         }.task(id: phase) {
@@ -75,54 +66,161 @@ struct ModulePanels: View {
     }
 }
 
-struct ModuleScriptReview: View {
+/// What a module's source says, as sections of the editor's `Form` on the Mac and the iPhone.
+struct ModuleDetails: View {
+    @Binding var draft: RouteModule
+    let parsed: RouteModule.Parsed
+    /// The module as it was saved: an unchanged, approved one is not asked about again.
+    let saved: RouteModule
+    let groups: [String]
+    var overlaps = 0
+    @Binding var busy: Bool
+
+    var body: some View {
+        if !parsed.scriptURLs.isEmpty { ModuleScriptReview(draft: $draft, addresses: parsed.scriptURLs, busy: $busy) }
+        if !draft.text.isEmpty, parsed.problems.isEmpty {
+            if !parsed.detail.isEmpty || !parsed.version.isEmpty || !parsed.rules.isEmpty {
+                Section(parsed.name) {
+                    if !parsed.detail.isEmpty { Text(parsed.detail).foregroundStyle(.secondary) }
+                    if !parsed.version.isEmpty { LabeledContent("版本", value: parsed.version) }
+                    if !parsed.rules.isEmpty { LabeledContent("规则", value: "\(parsed.rules.count)") }
+                    if overlaps > 0 { LabeledContent("重复", value: "\(overlaps)").help("匹配条件与已有规则相同，排在前面的生效") }
+                    ForEach(parsed.dependencies, id: \.self) { url in LabeledContent("远程规则集", value: URL(string: url)?.host ?? "") }
+                }
+            }
+            if let web = parsed.http {
+                Section("访问范围") {
+                    Text(web.summary).textSelection(.enabled)
+                    if draft.enabled, saved.httpDigest != draft.httpDigest || draft.approvedHTTPDigest != draft.httpDigest {
+                        Toggle("允许此版本的脚本与访问范围", isOn: Binding(
+                            get: { draft.approvedHTTPDigest == draft.httpDigest },
+                            set: { draft.approvedHTTPDigest = $0 ? draft.httpDigest : nil }))
+                    }
+                }
+            }
+        }
+        if !parsed.defaults.isEmpty { ModuleArguments(draft: $draft, parsed: parsed) }
+        if parsed.problems.isEmpty, !parsed.targets.isEmpty {
+            Section("策略组") {
+                ForEach(parsed.targets, id: \.self) { target in
+                    Picker(target, selection: Binding(
+                        get: { draft.bindings[target] ?? (groups.contains(target) ? target : "") },
+                        set: { draft.bindings[target] = $0 })) {
+                        Text("未选择").tag("")
+                        ForEach(groups, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ModuleScriptReview: View {
     @Binding var draft: RouteModule
     let addresses: [String]
     @Binding var busy: Bool
     @State private var failure = false
 
     var body: some View {
-        ForEach(addresses, id: \.self) { address in
-            DisclosureGroup(URL(string: address)?.host ?? "脚本") {
-                Text(draft.scripts?[address] ?? "尚未下载")
-                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        Section("脚本") {
+            ForEach(addresses, id: \.self) { address in
+                let host = URL(string: address)?.host ?? "脚本"
+                if let code = draft.scripts?[address] {
+                    DisclosureGroup(host) {
+                        Text(code).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
+                } else {
+                    LabeledContent(host, value: "未下载")
+                }
             }
+            Button(busy ? "正在下载…" : addresses.contains { draft.scripts?[$0] == nil } ? "下载脚本" : "更新脚本", action: download)
+                .disabled(busy || addresses.count > 8)
+            if failure { Text("无法下载脚本").foregroundStyle(.secondary) }
         }
-        Button(busy ? "正在下载…" : "下载或更新脚本并审阅") {
-            busy = true
-            failure = false
-            Task {
-                defer { busy = false }
-                do {
-                    let scripts = try await ModuleDownload.scripts(addresses)
-                    if draft.parsed.scriptURLs == addresses { draft.scripts = scripts }
-                } catch { failure = true }
-            }
-        }.disabled(busy || addresses.count > 8)
-        if failure { Text("脚本下载失败，已保留原版").foregroundStyle(.orange) }
-        Text("联网仅限已授权的 HTTPS 域名。WebView 面板只在模块页打开时运行。").font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func download() {
+        busy = true
+        failure = false
+        Task {
+            defer { busy = false }
+            do {
+                let scripts = try await ModuleDownload.scripts(addresses)
+                if draft.parsed.scriptURLs == addresses { draft.scripts = scripts }
+            } catch { failure = true }
+        }
     }
 }
 
-struct ModuleArguments: View {
+private struct ModuleArguments: View {
     @Binding var draft: RouteModule
     let parsed: RouteModule.Parsed
 
     var body: some View {
-        if !parsed.argumentHelp.isEmpty { Text(parsed.argumentHelp).font(.caption) }
-        ForEach(parsed.defaults.keys.sorted(), id: \.self) { key in
-            VStack(alignment: .leading) {
-                Text(key).font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    TextField(key, text: Binding(get: { draft.overrides?[key] ?? parsed.defaults[key] ?? "" },
-                        set: { value in
-                            if draft.overrides == nil { draft.overrides = [:] }
-                            draft.overrides?[key] = value
-                        })).autocorrectionDisabled().textFieldStyle(.roundedBorder)
-                    Button("重置") { draft.overrides?[key] = nil }
-                        .buttonStyle(.borderless).disabled(draft.overrides?[key] == nil)
+        Section("参数") {
+            if !parsed.argumentHelp.isEmpty { Text(parsed.argumentHelp).foregroundStyle(.secondary) }
+            ForEach(parsed.defaults.keys.sorted(), id: \.self) { key in
+                LabeledContent(key) {
+                    HStack {
+                        TextField(key, text: Binding(get: { draft.overrides?[key] ?? parsed.defaults[key] ?? "" },
+                            set: { value in
+                                if draft.overrides == nil { draft.overrides = [:] }
+                                draft.overrides?[key] = value
+                            })).labelsHidden().autocorrectionDisabled().multilineTextAlignment(.trailing)
+                        if draft.overrides?[key] != nil {
+                            Button("重置") { draft.overrides?[key] = nil }.buttonStyle(.borderless)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+extension RouteModule.Parsed {
+    /// What a module does, in one count.
+    var fact: String {
+        if !rules.isEmpty { return "\(rules.count) 条规则" }
+        if let http, !http.rules.isEmpty { return "\(http.rules.count) 条 HTTP 操作" }
+        return "\(http?.jobs.count ?? 0) 个任务"
+    }
+}
+
+extension RouteModule {
+    /// The design review's modules (the Mac's fixture and the iPhone's demo).
+    static var samples: [RouteModule] {
+        [RouteModule(enabled: true, text: """
+            #!name=测试环境分流
+            #!desc=用保留域名验证模块顺序和策略组绑定
+            #!version=1.0
+
+            [Rule]
+            DOMAIN,dev.example.test,DIRECT
+            DOMAIN,metrics.example.test,REJECT
+            DOMAIN-SUFFIX,example.test,PROXY
+            """, bindings: ["PROXY": CoreDefaults.selectGroup]),
+         RouteModule(text: """
+            #!name=本机任务与面板
+            #!version=1.0
+            #!arguments=label:已执行
+
+            [Script]
+            report = type=generic, argument="{{{label}}}", script-path=inline:show
+
+            [Panel]
+            stats = script-name=report, title="本机计数", update-interval=60
+
+            [Script Source]
+            show = $done({content:$argument})
+            """),
+         RouteModule(text: #"""
+            #!name=本机调试
+
+            [AppRoute]
+            http-hosts = demo.example.test
+
+            [Map Local]
+            ^http://demo\.example\.test/hello$ data-type=text data="Hello" status-code=200
+            """#)]
     }
 }

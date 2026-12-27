@@ -114,24 +114,6 @@ struct AppPolicyIndex: Equatable, Sendable {
         if restrictiveBundles, identity?.user.isEmpty ?? true { return .unidentified }
         return .none
     }
-
-    /// The 代理 policies whose target the core reports as missing (R1), in policy order. `strict` says what the app gets: closed
-    /// (strict) or the fallback order, 自动选择 then DIRECT (non-strict). Data for the problem report (ST1); no flow decision
-    /// reads the list, `Snapshot.decide` reads the strict ones through `FlowDecision`'s `targetMissing`.
-    func targetGone(missingTargets: Set<String>) -> [TargetGone] {
-        policies.compactMap { policy in
-            guard case let .proxy(target) = policy.action, missingTargets.contains(target) else { return nil }
-            return TargetGone(policy: policy, target: target)
-        }
-    }
-}
-
-/// An app policy whose target no longer exists.
-struct TargetGone: Equatable, Sendable {
-    var policy: AppPolicy
-    var target: String
-    /// Strict apps stay closed; a non-strict one has moved to 自动选择 (then DIRECT).
-    var blocksTraffic: Bool { policy.strict }
 }
 
 /// Everything the extension knows about how to treat new flows; shared between the flow callbacks and the app
@@ -174,9 +156,6 @@ final class RoutingState: @unchecked Sendable {
             if case let .policy(found) = index.resolve(identity) { return found }
             return nil
         }
-
-        /// The policies whose target is gone (R1): strict ones are closed, non-strict ones follow the fallback order.
-        var targetGone: [TargetGone] { index.targetGone(missingTargets: missingTargets) }
 
         /// The decision for one flow under this snapshot, or under `routing` when the caller knows better (the core
         /// refused the flow, so decide again as if it were unavailable).

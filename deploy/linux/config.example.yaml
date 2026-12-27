@@ -22,6 +22,8 @@ dns:
   # LAN port 53 is redirected here. Restrict access to trusted networks.
   listen: ":1053"
   mode: "real-ip" # "real-ip" or "fake-ip"
+  # Default for real-ip mode. Set to "" to skip domestic DNS probes for unclassified names.
+  cn_ip_fallback: "geoip-cn"
   direct_servers:
     - "223.5.5.5:53"
     - "119.29.29.29:53"

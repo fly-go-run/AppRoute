@@ -7,7 +7,7 @@ import Network
 /// boundary. `rust-core/src/builtin.rs` has the same lists and rules; a test reads that file.
 enum IntranetDomains {
     /// Habitual internal suffixes public DNS does not answer. Only `internal` is reserved for private use (ICANN, 2024).
-    static let builtin = ["corp", "home", "internal", "intranet", "lan", "localdomain"]
+    static let builtin = ProxyDefaults.intranet
 
     static let header = "# 内网域名（由 AppRoute 内置）"
     static let footer = "# 内网域名结束"

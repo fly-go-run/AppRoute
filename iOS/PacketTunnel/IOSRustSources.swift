@@ -6,7 +6,7 @@ extension RustInput {
     func iosConfiguration(dns: [String: Any], strict: IOSStrictDestinations, platform: [String: Any] = [:]) throws -> String {
         if try IOSRustProfile.tailnet(profile)?.only == true {
             // No subscription, proxy, or proxy probes in this mode.
-            var object: [String: Any] = ["version": 1, "rules": "MATCH,DIRECT", "dns": dns,
+            var object: [String: Any] = ["version": 1, "rules": ProxyDefaults.matchDirect, "dns": dns,
                 "strictDestinations": ["domains": strict.domains, "cidrs": strict.cidrs], "timeZone": RustTraffic.timeZone]
             if !platform.isEmpty { object["platform"] = platform }
             return String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)

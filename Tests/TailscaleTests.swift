@@ -166,31 +166,29 @@ final class TailscaleTests: XCTestCase {
 
     func testReconnectIsOfferedToAStuckNode() {
         for state in [TailscaleStatus.State.running, .needsApproval, .starting, .stopped] {
-            XCTAssertTrue(TailscaleText.canReconnect(TailscaleStatus(state: state)), "\(state)")
+            XCTAssertTrue(TailscaleStatus(state: state).canReconnect, "\(state)")
         }
-        for state in [TailscaleStatus.State.needsLogin, .expired] { XCTAssertFalse(TailscaleText.canReconnect(TailscaleStatus(state: state))) }
-        XCTAssertFalse(TailscaleText.canReconnect(nil))
+        for state in [TailscaleStatus.State.needsLogin, .expired] { XCTAssertFalse(TailscaleStatus(state: state).canReconnect) }
     }
 
     func testDeviceCopyMenu() {
         let both = TailscaleStatus.Peer(name: "nas", ips: ["100.101.1.5", "fd7a:115c:a1e0::5"], online: true)
-        XCTAssertEqual(TailscaleText.copyItems(for: both).map(\.title), ["拷贝名称", "拷贝地址", "拷贝 IPv6 地址"])
-        XCTAssertEqual(TailscaleText.copyItems(for: both).map(\.value), ["nas", "100.101.1.5", "fd7a:115c:a1e0::5"])
+        XCTAssertEqual(both.copyItems.map(\.title), ["拷贝名称", "拷贝地址", "拷贝 IPv6 地址"])
+        XCTAssertEqual(both.copyItems.map(\.value), ["nas", "100.101.1.5", "fd7a:115c:a1e0::5"])
         let v4 = TailscaleStatus.Peer(name: "air", ips: ["100.101.1.9"], online: false)
-        XCTAssertEqual(TailscaleText.copyItems(for: v4).map(\.title), ["拷贝名称", "拷贝地址"])
+        XCTAssertEqual(v4.copyItems.map(\.title), ["拷贝名称", "拷贝地址"])
         let v6only = TailscaleStatus.Peer(name: "x", ips: ["fd7a:115c:a1e0::9"], online: true)
-        XCTAssertEqual(TailscaleText.copyItems(for: v6only).map(\.title), ["拷贝名称", "拷贝地址"])
-        XCTAssertEqual(TailscaleText.copyItems(for: .init(name: "none", ips: [], online: true)).map(\.title), ["拷贝名称"])
+        XCTAssertEqual(v6only.copyItems.map(\.title), ["拷贝名称", "拷贝地址"])
+        XCTAssertEqual(TailscaleStatus.Peer(name: "none", ips: [], online: true).copyItems.map(\.title), ["拷贝名称"])
     }
 
     func testWhichActionsAreOffered() {
-        XCTAssertTrue(TailscaleText.canLogin(TailscaleStatus(state: .needsLogin)))
-        XCTAssertTrue(TailscaleText.canLogin(TailscaleStatus(state: .expired)))
-        XCTAssertFalse(TailscaleText.canLogin(TailscaleStatus(state: .running)))
-        XCTAssertFalse(TailscaleText.canLogin(nil))
-        XCTAssertTrue(TailscaleText.canLogout(TailscaleStatus(state: .running)))
-        XCTAssertTrue(TailscaleText.canLogout(TailscaleStatus(state: .needsApproval)))
-        XCTAssertFalse(TailscaleText.canLogout(TailscaleStatus(state: .needsLogin)))
+        XCTAssertTrue(TailscaleStatus(state: .needsLogin).canLogin)
+        XCTAssertTrue(TailscaleStatus(state: .expired).canLogin)
+        XCTAssertFalse(TailscaleStatus(state: .running).canLogin)
+        XCTAssertTrue(TailscaleStatus(state: .running).canLogout)
+        XCTAssertTrue(TailscaleStatus(state: .needsApproval).canLogout)
+        XCTAssertFalse(TailscaleStatus(state: .needsLogin).canLogout)
     }
 
     // MARK: Inspector

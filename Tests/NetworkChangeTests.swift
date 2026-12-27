@@ -159,6 +159,29 @@ final class NetworkChangeTests: XCTestCase {
         XCTAssertNil(decider.settled(fingerprint()))
     }
 
+    func testVPNHandoverWithReusedTunnelAndDNS() {
+        func tunnel(_ service: String) -> NetworkFingerprint {
+            NetworkFingerprint(satisfied: true, primaryInterface: "en0", hasIPv4: true,
+                               ipv4Addresses: ["192.168.100.20"], hasIPv6: false,
+                               gateways: ["192.168.100.1"], dnsServers: ["198.18.0.2"],
+                               routeIPv4: "utun6", serviceIPv4: service)
+        }
+        var decider = NetworkChangeDecider()
+        XCTAssertNil(decider.settled(tunnel("vpn-a")))
+        XCTAssertEqual(decider.settled(tunnel("vpn-b")), .online(.interfaces))
+        XCTAssertNil(decider.settled(tunnel("vpn-b")))
+    }
+
+    func testSecondVPNSwitchDuringWakeGraceResetsTheNewPath() {
+        for settled in [fingerprint(), fingerprint(route: "utun8")] {
+            var decider = onlineDecider()
+            _ = decider.willSleep()
+            XCTAssertEqual(decider.didWake(current: fingerprint(route: "utun6")), .online(.interfaces))
+            XCTAssertEqual(decider.settled(settled), .online(.interfaces))
+            XCTAssertNil(decider.settled(settled))
+        }
+    }
+
     func testVirtualInterfacesAreNotPhysical() {
         for name in ["utun0", "utun12", "ipsec0", "awdl0", "llw0", "bridge100", "ap1", "lo0", "gif0", "stf0", "anpi0", "ppp0"] {
             XCTAssertTrue(NetworkFingerprint.isVirtualInterface(name), name)
@@ -386,44 +409,12 @@ final class NetworkChangeTests: XCTestCase {
     }
 }
 
-final class NetworkConnectivityRelayTests: XCTestCase {
-    // Acceptance 4: a core that starts while the Mac is offline or asleep is told before its providers run, and a restart or
-    // retry tells it again
-    func testStartReceivesTheRememberedConnectivity() {
-        let relay = NetworkConnectivityRelay()
-        var told: [NetworkConnectivity] = []
-        relay.replay { told.append($0) }
-        XCTAssertEqual(told, [.online]) // nothing reported yet
-
-        _ = relay.send(.offline) { _ in "kept 0 connections" }
-        relay.replay { told.append($0) }
-        _ = relay.send(.asleep) { _ in nil }
-        relay.replay { told.append($0) } // restart
-        relay.replay { told.append($0) } // retry
-        _ = relay.send(.online(.same)) { _ in nil }
-        relay.replay { told.append($0) }
-        XCTAssertEqual(told, [.online, .offline, .asleep, .asleep, .online])
-        XCTAssertEqual(relay.current, .online)
-    }
-
-    func testSendReturnsTheCoresSummary() {
-        let relay = NetworkConnectivityRelay()
-        XCTAssertEqual(relay.send(.online(.major)) { _ in "kept 3 connections" }, "kept 3 connections")
-    }
-}
-
 final class NetworkStatusReportTests: XCTestCase {
-    // Acceptance 10 (Swift side): the core's network state reaches the extension's runtime status; an unknown value is dropped
-    func testNetworkStateReachesTheStatus() throws {
-        for state in ["online", "offline", "asleep", "checking", "noInternet", "needsLogin"] {
-            let report = try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true,"network":"\#(state)"}"#.utf8))
-            XCTAssertEqual(report.network?.rawValue, state)
-            XCTAssertEqual(ProviderMessageHandler.status(of: RoutingState(), core: report).network?.rawValue, state)
+    func testNetworkStateReachesTheStatus() {
+        for network in [ExtensionNetworkState.online, .offline, .asleep, .checking, .noInternet, .needsLogin] {
+            let report = CoreStatusReport(running: true, network: network)
+            XCTAssertEqual(ProviderMessageHandler.status(of: RoutingState(), core: report).network, network)
         }
-        let unknown = try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true,"network":"somethingNew"}"#.utf8))
-        XCTAssertNil(unknown.network)
-        let absent = try JSONDecoder().decode(CoreStatusReport.self, from: Data(#"{"running":true}"#.utf8))
-        XCTAssertNil(absent.network)
         XCTAssertNil(ProviderMessageHandler.status(of: RoutingState(), core: nil).network)
     }
 

@@ -4,6 +4,7 @@
 # android: libapproute_tailnet.so, which the JNI bridge opens on the first VPN start with Tailscale on.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 scripts/sync-defaults.py --check
 out="${APPROUTE_CORE_OUTPUT:?missing output directory}"
 case "$1" in
   mac|ios)

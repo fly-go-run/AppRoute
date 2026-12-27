@@ -4,8 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal const val SELECT = "节点选择"
-internal const val AUTO = "自动选择"
+internal const val SELECT = ProxyDefaults.SELECT
+internal const val AUTO = ProxyDefaults.AUTO
 internal const val DIRECT = "DIRECT"
 
 internal data class Choice(val name: String, val type: String, val now: String, val all: List<String>)
@@ -58,6 +58,9 @@ internal data class Snapshot(
         }
     }
 }
+
+/** Today's bytes as the core counts them, past connections included. */
+internal data class Today(val proxy: Long, val direct: Long)
 
 internal enum class Held { OK, EMPTY, FAILED }
 

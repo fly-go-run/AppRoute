@@ -14,7 +14,7 @@ final class FlowDecisionTests: XCTestCase {
     private let direct = V(action: .direct, handling: .direct)
     private let core = V(action: .core, handling: .core)
 
-    // MARK: TCP
+    // MARK: TCP and UDP
 
     func testOwnFlowsAreAlwaysDirect() {
         for policy in [nil, .direct, .block, .proxy(target: "HK")] as [AppPolicy.Action?] {
@@ -44,11 +44,15 @@ final class FlowDecisionTests: XCTestCase {
         }
     }
 
-    func testStrictProxyTCP() {
+    func testStrictProxyUsesTheCoreOrCloses() {
         let proxy = AppPolicy.Action.proxy(target: "HK")
-        XCTAssertEqual(decide(proxy, strict: true, .active), V(action: .core, handling: .core, strictExit: true))
-        XCTAssertEqual(decide(proxy, strict: true, .paused), V(action: .close, handling: .rejected, reason: "strict"))
-        XCTAssertEqual(decide(proxy, strict: true, .coreUnavailable), V(action: .close, handling: .failed, reason: "strict"))
+        for transport in [FlowDecision.Transport.tcp, .udp] {
+            let active = decide(proxy, strict: true, .active, transport)
+            XCTAssertEqual(active, V(action: .core, handling: .core, strictExit: true))
+            XCTAssertEqual(active.coreFlags, FlowDecision.CoreFlowFlags.strict)
+            XCTAssertEqual(decide(proxy, strict: true, .paused, transport), V(action: .close, handling: .rejected, reason: "strict"))
+            XCTAssertEqual(decide(proxy, strict: true, .coreUnavailable, transport), V(action: .close, handling: .failed, reason: "strict"))
+        }
     }
 
     /// The strict flag goes to the core exactly for the flows `FlowDecision` treats as strict core flows.
@@ -70,24 +74,24 @@ final class FlowDecisionTests: XCTestCase {
         XCTAssertEqual(decide(proxy, strict: true, .active, own: true).coreFlags, 0)
     }
 
-    func testNonStrictProxyAndNoPolicyTCP() {
-        for policy in [.proxy(target: "HK"), nil] as [AppPolicy.Action?] {
-            XCTAssertEqual(decide(policy, .active), core)
-            XCTAssertEqual(decide(policy, .paused), V(action: .direct, handling: .direct, reason: "paused"))
-            XCTAssertEqual(decide(policy, .coreUnavailable), V(action: .direct, handling: .direct, reason: "core-unavailable"))
+    func testNonStrictProxyAndNoPolicyUseDirectOnlyWhileInactive() {
+        for transport in [FlowDecision.Transport.tcp, .udp] {
+            for policy in [.proxy(target: "HK"), nil] as [AppPolicy.Action?] {
+                XCTAssertEqual(decide(policy, .active, transport), core)
+                XCTAssertEqual(decide(policy, .paused, transport), V(action: .direct, handling: .direct, reason: "paused"))
+                XCTAssertEqual(decide(policy, .coreUnavailable, transport), V(action: .direct, handling: .direct, reason: "core-unavailable"))
+            }
         }
     }
 
-    func testTCPIsNeverDirectForBlockedOrStrictApps() {
+    func testBlockedAndStrictAppsNeverGoDirect() {
         for routing in routings {
-            XCTAssertNotEqual(decide(.block, routing).action, .direct)
-            XCTAssertNotEqual(decide(.proxy(target: "HK"), strict: true, routing).action, .direct)
+            for transport in [FlowDecision.Transport.tcp, .udp] {
+                XCTAssertNotEqual(decide(.block, routing, transport).action, .direct)
+                XCTAssertNotEqual(decide(.proxy(target: "HK"), strict: true, routing, transport).action, .direct)
+            }
         }
     }
-
-    // MARK: UDP (U1)
-
-    // UDP is decided for the whole flow exactly like TCP. Destinations are decided later, per datagram, by the core.
 
     func testUDPRowsAreTheTCPRows() {
         let proxy = AppPolicy.Action.proxy(target: "HK")
@@ -98,36 +102,6 @@ final class FlowDecisionTests: XCTestCase {
                                    "\(String(describing: policy)) strict=\(strict) \(routing)")
                 }
             }
-        }
-    }
-
-    func testStrictProxyUDPGoesToTheCoreWithTheStrictFlag() {
-        let proxy = AppPolicy.Action.proxy(target: "HK")
-        XCTAssertEqual(decide(proxy, strict: true, .active, .udp), V(action: .core, handling: .core, strictExit: true))
-        XCTAssertEqual(decide(proxy, strict: true, .active, .udp).coreFlags, FlowDecision.CoreFlowFlags.strict)
-        XCTAssertEqual(decide(proxy, strict: true, .paused, .udp), V(action: .close, handling: .rejected, reason: "strict"))
-        XCTAssertEqual(decide(proxy, strict: true, .coreUnavailable, .udp), V(action: .close, handling: .failed, reason: "strict"))
-    }
-
-    func testNonStrictUDPGoesToTheCoreWhileActiveNoMatterThePort() {
-        // QUIC is no longer special-cased here: the core closes UDP/443 only when the destination's policy is a proxy.
-        for policy in [.proxy(target: "HK"), nil] as [AppPolicy.Action?] {
-            XCTAssertEqual(decide(policy, .active, .udp), core)
-        }
-    }
-
-    func testPausedOrCoreDownUDPFromNonStrictAppsIsDirect() {
-        for policy in [.proxy(target: "HK"), nil] as [AppPolicy.Action?] {
-            XCTAssertEqual(decide(policy, .paused, .udp), V(action: .direct, handling: .direct, reason: "paused"))
-            XCTAssertEqual(decide(policy, .coreUnavailable, .udp), V(action: .direct, handling: .direct, reason: "core-unavailable"))
-        }
-    }
-
-    /// Whatever a rule or a node decides later, a UDP flow is handed back to the system only in the whole-flow cases.
-    func testUDPIsNeverDirectForBlockedOrStrictApps() {
-        for routing in routings {
-            XCTAssertNotEqual(decide(.block, routing, .udp).action, .direct)
-            XCTAssertNotEqual(decide(.proxy(target: "HK"), strict: true, routing, .udp).action, .direct)
         }
     }
 

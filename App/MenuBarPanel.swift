@@ -278,7 +278,7 @@ struct MenuBarPanel: View {
                 // The panel uses the window's sizes (13 / 12 / 11 pt), no half sizes.
                 fontSize: 12
             )
-            .disabled(!controller.isRoutingOn || !controller.isExtensionReady || !controller.canEditPolicies || !controller.isCoreServing)
+            .disabled(!controller.canSwitchMode)
             .help(OutboundMode.controlHelp)
             if let modeError {
                 Text(modeError).font(.caption).foregroundStyle(.secondary).lineLimit(3)
@@ -332,8 +332,8 @@ struct MenuBarPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(exitTitle(exit))
                     .font(.system(size: 17, weight: .semibold))
-                    // Grey while it carries no traffic (off, starting, the core down): the header's status word says why.
-                    .foregroundStyle(exitCarriesTraffic ? .primary : .secondary)
+                    // Never grey, also while off: the node can still be changed, and the header's status word says it is off.
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)

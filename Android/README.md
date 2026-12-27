@@ -4,7 +4,7 @@
 
 ## 安装正式版
 
-[下载 Android 0.3.7（ARM64）](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk.sha256)
+[下载 Android 0.3.8（ARM64）](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk.sha256)
 
 已安装调试版或其他签名的自编译版时，请先从右上角选择「导出配置…」，包含节点和订阅并设置密码。确认文件保存在应用外且记得密码后，卸载旧包，再安装正式版并导入。卸载会清除应用数据，Tailscale 需要重新登录。
 
@@ -22,7 +22,7 @@
 
 ## 自定义模块
 
-添加节点后，点首页「自定义模块」。可导入、绑定和排序分流模块，并运行脚本、改写、定时任务和面板。详见[使用说明与示例](../docs/route-modules.md)。
+添加节点后，在概览右上角 ⋮ 选择「设置」，点「自定义模块」。可导入、绑定和排序分流模块，并运行脚本、改写、定时任务和面板。详见[使用说明与示例](../docs/route-modules.md)。
 
 构建调试包后，在仓库根目录执行 `bash scripts/test-android-modules.sh emulator-5554`，可在指定的 ARM64 模拟器上用调试 APK 验证解析、路由配置、热更新及脚本执行。将序列号替换为实际的模拟器编号。
 
@@ -32,7 +32,7 @@
 
 ### 内置 Tailscale
 
-Rust 版导入代理配置后，断开 VPN，在首页「Tailscale」启用并设置设备名。连接 AppRoute 后回到该页，选择登录并在浏览器完成授权。状态页显示本机地址、MagicDNS 后缀和设备列表。可通过设备 IP 或完整域名（如 `nas.example.ts.net`）访问同一网络内的服务。指定为「直连」的应用不经过 VPN，使用外部加密 DNS 的应用可能需要直接用设备 IP。
+Rust 版导入代理配置后，断开 VPN，在概览右上角 ⋮ 选择「设置」，进入「Tailscale」启用并设置设备名。连接 AppRoute 后回到该页，选择登录并在浏览器完成授权。状态页显示本机地址、MagicDNS 后缀和设备列表。可通过设备 IP 或完整域名（如 `nas.example.ts.net`）访问同一网络内的服务。指定为「直连」的应用不经过 VPN，使用外部加密 DNS 的应用可能需要直接用设备 IP。
 
 首次启用时加载 Tailscale 库，断开 VPN 后停止节点。身份保存在 `noBackupFilesDir/tailscale-rust`（Go 版为 `noBackupFilesDir/tailscale`，两者互不读写），不随配置导出。需要注销时在连接中选择「退出登录」。Android 暂不提供独立的仅 Tailscale 模式、入站端口转发、子网路由或出口节点。
 
@@ -40,15 +40,24 @@ Rust 版导入代理配置后，断开 VPN，在首页「Tailscale」启用并�
 
 旧版本地节点在内存中适配，保留原始配置。Hysteria2 的重叠跳端口范围会合并，沿用单个节点明确设置的证书校验例外。AnyTLS 会验证证书指纹。VLESS REALITY 使用内核自身的 TLS 握手，读取旧版的客户端指纹预设时不模拟浏览器。首页会显示跳过的不兼容或重复条目数量。全部不可用时不自动切到直连。
 
+从 0.3.8 起，默认规则对未命中域名规则的 Fake-IP 连接恢复域名并按真实 IP 判断。当前网络的 DNS 返回境外地址且规则将走兜底代理时，可向国内 DNS 补查 A 记录，最多等 900 毫秒。补查会向该解析服务提供域名。只有整组地址均命中国内 IP 直连规则时才采用，失败则沿用原分流。安卓私人 DNS 生效或没有可用上游时跳过新增查询。旧版完整默认规则在运行时自动兼容，不改写保存的文档。自定义规则保留 `no-resolve` 时仍然不会主动解析。
+
 Rust 版本按实际网络的 DNS 列表选择上游，切网时清理旧解析、UDP 路由和 QUIC 路径，断网期间暂停自动测速。如果开启 Android 私人 DNS 或没有可用的网络 DNS，不设置明文上游。此时隧道本地无法回答的查询会返回拒绝，不会自动改用公共 DNS。分应用策略开启时，只有发往隧道内置 DNS 的查询可以在无法确定应用身份时继续处理，已明确拦截的应用仍会被拒绝。
 
 订阅和外部规则集由 Rust 内核下载、缓存和刷新：缓存放在应用私有目录，订阅正文用一把随机密钥加密，这把密钥再由 Android Keystore 保护。冷启动直接用缓存，没有缓存时才下载；VPN 运行时，每个订阅按自己的刷新间隔在后台更新，设为手动的只在手动刷新时更新。下载失败按 5 分钟起、最长 6 小时退避，手动刷新会立即重试，失败时保留上次生效的内容。修改来源地址后，旧缓存不再适用。旧版的订阅缓存、手动选择和今日代理记录在并入内核并写入后删除。
 
-编译调试版 Kotlin 后，在 Android 目录用 bash 运行以下主机测试，检查 Tailscale 登录链接和 DNS 策略。订阅缓存由内核负责，由 `scripts/test-rust-jni.sh` 检查。
+### 后台运行
+
+亮屏时有界面订阅状态，服务每秒读取一次流量和当前出口。切到后台且没有订阅者时，间隔延长到 5 秒。息屏后停止读取展示统计，每 30 秒检查一次隧道存活和时区。屏幕或订阅状态变化会立即调整频率。系统调度可能延迟执行。
+
+统计读取失败时保留上一次成功的通知，首次记录错误类别，重试间隔最多 30 秒。确认隧道工作任务已经结束时，服务报告断开。打开界面后，节点列表和订阅详情由界面按需获取。
+
+编译调试版 Kotlin 后，在 Android 目录用 bash 运行以下主机测试，检查 Tailscale 登录链接、DNS 策略、后台采样和错误恢复。可在仓库根目录运行 `scripts/test-rust-jni.sh` 验证内核、通知数据和订阅缓存。
 
 ```bash
 stdlib=("$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.1.21/*/kotlin-stdlib-2.1.21.jar)
 "$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:${stdlib[0]}" tests/RustHostSmoke.java
+"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:${stdlib[0]}" tests/TrafficPollingSmoke.java
 ```
 
 ## 构建

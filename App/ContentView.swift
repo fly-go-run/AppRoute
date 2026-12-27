@@ -468,7 +468,6 @@ private struct Sidebar: View {
                 }
             }
             OutboundModePicker()
-                .disabled(!controller.isRoutingOn || !controller.isExtensionReady)
             if statusLine != nil || statusNote != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if let line = statusLine {

@@ -105,7 +105,7 @@ final class NodeLineTests: XCTestCase {
 
     // MARK: The store
 
-    private final class Lines: ControllerAPI, @unchecked Sendable {
+    private final class Lines: TestController, @unchecked Sendable {
         let lock = NSLock()
         private(set) var asked: [(String, Bool)] = []
         var answers: [String: NodeLine] = [:]
@@ -115,11 +115,8 @@ final class NodeLineTests: XCTestCase {
             let json = #"{"proxies":{"S":{"name":"S","type":"Selector","now":"a","all":["a","b","DIRECT"],"history":[]},"a":{"name":"a","type":"Vless","history":[]},"b":{"name":"b","type":"Vless","history":[]},"DIRECT":{"name":"DIRECT","type":"Direct","history":[]}}}"#
             return try JSONDecoder().decode(ProxiesResponse.self, from: Data(json.utf8))
         }
-        func select(group: String, node: String) async throws {}
-        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
         func connections() async throws -> ConnectionsResponse { ConnectionsResponse(connections: [], uploadTotal: 0, downloadTotal: 0) }
         func ruleProviders() async throws -> RuleProvidersResponse { throw URLError(.cancelled) }
-        func updateRuleProvider(name: String) async throws {}
         func line(of node: String, refresh: Bool) async throws -> NodeLine? {
             lock.withLock { asked.append((node, refresh)) }
             if fails { throw ControllerError.unexpectedStatus(503) }
@@ -145,15 +142,12 @@ final class NodeLineTests: XCTestCase {
     }
 
     /// An answer for a request made before a network change.
-    private final class Gated: ControllerAPI, @unchecked Sendable {
+    private final class Gated: TestController, @unchecked Sendable {
         let inner = Lines()
         let gate = AsyncStream<Void>.makeStream()
         func proxies() async throws -> ProxiesResponse { try await inner.proxies() }
-        func select(group: String, node: String) async throws {}
-        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
         func connections() async throws -> ConnectionsResponse { try await inner.connections() }
         func ruleProviders() async throws -> RuleProvidersResponse { throw URLError(.cancelled) }
-        func updateRuleProvider(name: String) async throws {}
         func line(of node: String, refresh: Bool) async throws -> NodeLine? {
             for await _ in gate.stream { break }
             return try await inner.line(of: node, refresh: refresh)

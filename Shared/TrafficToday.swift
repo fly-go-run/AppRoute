@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Today's bytes through the core (OV1b): `proxy` for connections that end at a node, `direct` for DIRECT inside the core. Apps set
@@ -49,6 +50,24 @@ struct TrafficToday: Codable, Sendable, Equatable {
     static func dayName(of date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// Today's row of the core's own ledger in `home` (`traffic.v1.json`, rust-core/src/traffic.rs: a sha256 of the body, then the
+    /// body), which a stopping core writes last: what the iPhone shows while off. Nil for no traffic today or a file that does
+    /// not check out. Android's is sealed.
+    static func stored(in home: URL, on date: Date = Date(), calendar: Calendar = .current) -> TrafficToday? {
+        struct Ledger: Decodable {
+            struct Day: Decodable { var direct: Int64; var proxy: Int64 }
+            var version: Int
+            var days: [String: Day]
+        }
+        guard let bytes = try? Data(contentsOf: home.appendingPathComponent("traffic.v1.json")), bytes.count > 32 else { return nil }
+        let body = Data(bytes.dropFirst(32))
+        let today = dayName(of: date, calendar: calendar)
+        guard SHA256.hash(data: body).elementsEqual(bytes.prefix(32)),
+              let ledger = try? JSONDecoder().decode(Ledger.self, from: body), ledger.version == 1, let row = ledger.days[today],
+              let value = TrafficToday(day: today, proxy: row.proxy, direct: row.direct), value.total > 0 else { return nil }
+        return value
     }
 
     private static func isDay(_ text: String) -> Bool {

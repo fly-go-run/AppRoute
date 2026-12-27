@@ -139,30 +139,8 @@ fn prefix(s: &str) -> Result<IpNet, String> {
         .map_err(|_| "invalid device or strict destination CIDR".into())
 }
 
-const DEFAULT_RULES: &str = "RULE-SET,geosite-private,DIRECT
-RULE-SET,geoip-private,DIRECT,no-resolve
-RULE-SET,geosite-apple,DIRECT
-RULE-SET,geosite-ai,节点选择
-RULE-SET,geosite-global,节点选择
-DOMAIN-SUFFIX,cn,DIRECT
-RULE-SET,geosite-cn,DIRECT
-RULE-SET,geoip-cn,DIRECT
-MATCH,节点选择";
-
 fn defaults() -> Vec<Value> {
-    [
-        ("geosite-private","geosite/private"),
-        ("geoip-private","geoip/private"),
-        ("geosite-apple","geosite/apple"),
-        ("geosite-ai","geosite/category-ai-!cn"),
-        ("geosite-global","geosite/geolocation-!cn"),
-        ("geosite-cn","geosite/cn"),
-        ("geoip-cn","geoip/cn"),
-    ].into_iter().map(|(name,path)| json!({
-        "name":name,"url":format!("https://github.com/fly-go-run/approute-rules/raw/release/{path}.txt"),
-        "behavior":if path.starts_with("geoip/") {"ipcidr"} else {"domain"},
-        "format":"text","interval":86400
-    })).collect()
+    crate::defaults::GATEWAY.sets()
 }
 
 fn ttl(raw: &str) -> Result<u32, String> {
@@ -250,13 +228,10 @@ impl Config {
             d.listen = ":1053".into()
         }
         if d.fake_ip_range.is_empty() {
-            d.fake_ip_range = "198.18.0.1/16".into()
+            d.fake_ip_range = crate::defaults::FAKE_IP_RANGE.into()
         }
         if d.direct_servers.is_empty() {
-            d.direct_servers = vec![
-                "192.168.1.1:53".parse().unwrap(),
-                "119.29.29.29:53".parse().unwrap(),
-            ]
+            d.direct_servers = crate::defaults::GATEWAY_DNS.to_vec()
         }
         let local = super::tproxy::interfaces().map_err(|_| "cannot read local addresses")?;
         if d.direct_servers.len() > 4
@@ -352,7 +327,7 @@ impl Config {
         }
         let strict = &self.strict_destinations;
         let target = if strict.target.trim().is_empty() {
-            "节点选择"
+            crate::defaults::SELECT
         } else {
             strict.target.trim()
         };
@@ -372,8 +347,8 @@ impl Config {
             }
         }
         match mode {
-            "global" => lines.push("MATCH,节点选择".into()),
-            "direct" => lines.push("MATCH,DIRECT".into()),
+            "global" => lines.push(crate::defaults::MATCH_GLOBAL.into()),
+            "direct" => lines.push(crate::defaults::MATCH_DIRECT.into()),
             _ => {
                 for r in self.rules.iter().flatten() {
                     if !r.trim().is_empty() {
@@ -391,12 +366,12 @@ impl Config {
                     );
                 }
                 if self.use_default_rules.unwrap_or(true) {
-                    lines.push(DEFAULT_RULES.into())
+                    lines.push(crate::defaults::GATEWAY.rules.into())
                 }
             }
         }
         if lines.is_empty() {
-            lines.push("MATCH,节点选择".into())
+            lines.push(crate::defaults::MATCH_GLOBAL.into())
         }
         Ok((table, lines.join("\n")))
     }
@@ -498,7 +473,7 @@ impl Config {
         let mut profile = cfg.profile()?;
         // Go inserts the intranet block after rendering the host's rule text.
         // Keep the YAML comparison fixture separate from the effective rules.
-        let mut intranet = vec!["corp", "home", "internal", "intranet", "lan", "localdomain"];
+        let mut intranet = crate::defaults::INTRANET.to_vec();
         for d in profile["intranetDomains"].as_array().into_iter().flatten() {
             let name = d
                 .as_str()
@@ -521,9 +496,8 @@ impl Config {
         }
         let mut effective = String::new();
         for suffix in &intranet {
-            effective.push_str(&format!(
-                "AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,approute)),DIRECT\n"
-            ));
+            effective.push_str(&crate::builtin::intranet_rule(suffix));
+            effective.push('\n');
         }
         effective.push_str(&rules);
         let rules = effective;
@@ -543,7 +517,7 @@ impl Config {
         // The resolver answers LAN clients as a gateway (RR2).
         let mut resolver = json!({"mobileDNS":true,"upstreams":dns.direct_servers,"hosts":dns.hosts,
             "filterAAAA":dns.filter_aaaa.unwrap_or(!cfg.inbound.ipv6),
-            "countrySet":dns.cn_ip_fallback.as_deref().unwrap_or("geoip-cn"),
+            "countrySet":dns.cn_ip_fallback.as_deref().unwrap_or(crate::defaults::COUNTRY_SET),
             "gateway":{"listen":listen,"blockHttpsSvcb":dns.block_https_svcb.unwrap_or(true),"remoteDoh":dns.remote_doh}});
         if dns.mode == "fake-ip" {
             resolver["fakeIpRange"] = json!(dns.fake_ip_range)
@@ -630,10 +604,10 @@ impl Config {
             .collect();
         json!({"shadow":self.shadow,"redirPort":i.redir_port,"tproxyPort":i.tproxy_port,"socksListen":i.socks_listen,"fwmark":format!("0x{:x}",i.fwmark),
            "ipv6":i.ipv6,"dnsListen":d.listen,"dnsMode":d.mode,"blockHTTPSSVCB":d.block_https_svcb.unwrap_or(true),
-           "filterAAAA":d.filter_aaaa.unwrap_or(!i.ipv6),"cnIPFallback":d.cn_ip_fallback.as_deref().unwrap_or("geoip-cn"),
+           "filterAAAA":d.filter_aaaa.unwrap_or(!i.ipv6),"cnIPFallback":d.cn_ip_fallback.as_deref().unwrap_or(crate::defaults::COUNTRY_SET),
            "directServers":d.direct_servers,"remoteDoH":remote,"controllerListen":self.controller.listen,
            "nodeCount":self.nodes.as_ref().map_or(0,Vec::len),"devices":devices,"strictDomains":s.domains,"strictCIDRs":s.cidrs,
-           "strictTarget":if s.target.is_empty(){"节点选择"}else{&s.target},"outboundMode":self.mode,"restartRequired":self.pending})
+           "strictTarget":if s.target.is_empty(){crate::defaults::SELECT}else{&s.target},"outboundMode":self.mode,"restartRequired":self.pending})
     }
 
     pub fn pin(&mut self, old: &Config) {
@@ -758,6 +732,24 @@ mod tests {
                 .unwrap()
                 .strict
         );
+    }
+
+    #[test]
+    fn country_default_and_explicit_opt_out_agree_with_live_policy() {
+        for (setting, expected) in [
+            (None, "geoip-cn"),
+            (Some(""), ""),
+            (Some("custom"), "custom"),
+        ] {
+            let mut cfg: Config = serde_yaml_ng::from_str(YAML).unwrap();
+            cfg.dns.cn_ip_fallback = setting.map(str::to_owned);
+            cfg.normalize().unwrap();
+            assert_eq!(cfg.redacted()["cnIPFallback"], expected);
+            // No provider named "custom" in this fixture. A missing provider
+            // must not silently enable the built-in one.
+            let loaded = cfg.compile("rule").unwrap();
+            assert_eq!(loaded.policy.country.is_some(), setting.is_none());
+        }
     }
 
     #[test]

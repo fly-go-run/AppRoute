@@ -17,6 +17,7 @@ use tokio::sync::watch;
 const HISTORY: usize = 256;
 mod diagnostics;
 mod network;
+pub(crate) use network::NetworkChange;
 #[derive(Default)]
 struct Records {
     minute: Minute,
@@ -357,7 +358,36 @@ impl Core {
                 }
                 json!({"ok":true})
             }
-            "counters" => self.state.meters.snapshot(),
+            // The mobile notification needs two group choices and byte
+            // totals, never the full policy, subscriptions or day history.
+            "trafficSample" => {
+                let meters = &self.state.meters;
+                let mut up = 0;
+                let mut down = 0;
+                for t in [&meters.direct, &meters.proxy] {
+                    up += t.tcp_up.load(Ordering::Relaxed) + t.udp_up.load(Ordering::Relaxed);
+                    down += t.tcp_down.load(Ordering::Relaxed) + t.udp_down.load(Ordering::Relaxed);
+                }
+                let today = self
+                    .state
+                    .traffic
+                    .get()
+                    .map_or_else(Default::default, |ledger| {
+                        ledger.today_with(|| {
+                            let (direct, proxy) = meters.totals();
+                            (now(), direct, proxy)
+                        })
+                    });
+                let p = self.state.policy.read().map_err(|_| "lock unavailable")?;
+                let choice = |key: &str| {
+                    req[key]
+                        .as_str()
+                        .and_then(|name| p.groups.get(name))
+                        .map(|g| g.selected_name())
+                };
+                json!({"up":up,"down":down,"today":today.proxy,"todayDirect":today.direct,
+                    "selected":choice("group"),"auto":choice("auto")})
+            }
             // PL2-M3: each subscription's state, for the host's UI.
             "sources" => self
                 .state
@@ -403,10 +433,24 @@ impl Core {
             "splitZones" => {
                 let zones: Vec<String> = serde_json::from_value(req["zones"].clone())
                     .map_err(|_| "invalid split DNS zones")?;
-                self.state
-                    .resolver()
-                    .map_err(|_| "offline")?
-                    .update_zones(zones)?;
+                let servers = req
+                    .get("systemResolvers")
+                    .map(|v| serde_json::from_value(v.clone()))
+                    .transpose()
+                    .map_err(|_| "invalid system resolvers")?;
+                let occupied = match req.get("occupiedFakePools") {
+                    None => 0,
+                    Some(value) => value
+                        .as_u64()
+                        .filter(|n| *n <= 3 && servers.is_some())
+                        .ok_or("invalid occupied fake pools")?
+                        as u8,
+                };
+                let policy = self.state.policy.read().map_err(|_| "offline")?;
+                policy.dns.update_zones(zones)?;
+                if let Some(servers) = servers {
+                    policy.dns.set_system_resolvers(servers, occupied);
+                }
                 json!({"ok":true})
             }
             // PL2 M4: the contract is documented in control/network.rs.

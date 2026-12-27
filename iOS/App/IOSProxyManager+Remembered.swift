@@ -19,7 +19,7 @@ extension IOSProxyManager {
 
     /// Whether a tile of a remembered select group can be tapped: only while off (not while connecting or stopping).
     var canChooseRemembered: Bool {
-        remembered.canChoose && !isBusy && (vpnStatus == .disconnected || vpnStatus == .invalid)
+        remembered.canChoose && !isBusy && !isTransitioning && (vpnStatus == .disconnected || vpnStatus == .invalid)
     }
 
     /// 概览's exit tile while off: what 节点选择 will use at the next start.

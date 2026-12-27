@@ -55,7 +55,7 @@ struct HTTPModule: Codable, Equatable, Sendable {
 
     var scriptCount: Int { rules.filter { $0.action == "script" }.count }
     var summary: String {
-        var lines = rules.isEmpty ? [String]() : ["本机混合代理 · \(rules.count) 条 HTTP 操作"]
+        var lines = rules.isEmpty ? [String]() : ["\(rules.count) 条 HTTP 操作，经本地代理端口"]
         if !http.isEmpty { lines.append("HTTP  \(http.joined(separator: ", "))") }
         if !https.isEmpty { lines.append("HTTPS 调试  \(https.joined(separator: ", "))") }
         if scriptCount > 0 { lines.append("\(scriptCount) 个脚本可读取并修改匹配的内容") }

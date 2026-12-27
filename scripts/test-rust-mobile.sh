@@ -44,11 +44,14 @@ case "${1:-}" in
     id="${2:?pass an iOS Simulator UDID}"
     [[ "$id" =~ ^[A-Fa-f0-9-]{36}$ ]]
     out=target/aarch64-apple-ios-sim/release
+    # Keep native C dependencies on the extension's deployment target too.
+    export IPHONEOS_DEPLOYMENT_TARGET=18.0
     export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
     export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="-isysroot $(xcrun --sdk iphonesimulator --show-sdk-path)"
     cargo rustc --locked --release --lib --target aarch64-apple-ios-sim --crate-type staticlib
     xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -Iinclude \
-        -Wall -Werror -O2 "$source_file" "$out/libapproute_rust.a" -lresolv -o "$out/mobile-test"
+        -Wall -Werror -O2 "$source_file" "$out/libapproute_rust.a" -lresolv -framework Security -framework CoreFoundation \
+        -o "$out/mobile-test"
     if xcrun simctl list devices | grep -F "($id) (Shutdown)" >/dev/null; then
         xcrun simctl boot "$id"
         trap 'xcrun simctl shutdown "$id"' EXIT

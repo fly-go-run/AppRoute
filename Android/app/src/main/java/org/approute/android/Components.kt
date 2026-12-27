@@ -2,11 +2,16 @@ package org.approute.android
 
 import android.os.SystemClock
 import android.text.format.DateUtils
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -16,13 +21,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -33,13 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import java.util.Locale
 
 internal val Numbers = TextStyle(fontFeatureSettings = "tnum")
 internal val CardRadius = 26.dp
@@ -51,9 +62,9 @@ private val TitleHeight = 64.dp
 private val BarHeight = 60.dp
 private val TitleFade = 16.dp
 
-private val PageTitle = TextStyle(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
-private val BarTitle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
-internal val CardTitleStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+private val PageTitle = TextStyle(fontFamily = SystemFont, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+private val BarTitle = TextStyle(fontFamily = SystemFont, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+internal val CardTitleStyle = TextStyle(fontFamily = SystemFont, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
 
 /**
  * One page: a large title that fades as it scrolls away and comes back as a small bar of the page's own colour.
@@ -146,12 +157,36 @@ internal fun CardTitle(title: String) {
 /** One fact per row: the name leading, the value trailing in grey. */
 @Composable
 internal fun CardRow(name: String, value: String?, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    Box(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .heightIn(min = RowHeight).padding(horizontal = CardInset, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (value != null) Text(value, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge.merge(Numbers),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        contentAlignment = Alignment.CenterStart) {
+        // On one baseline: a Latin name and a Chinese value have different heights, so centring each sets them apart.
+        Row {
+            Text(name, Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (value != null) Text(value, Modifier.padding(start = 16.dp).alignByBaseline(), style = MaterialTheme.typography.bodyLarge.merge(Numbers),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+/** One UI's switch: a flat track, 8 by 5, with a white thumb a tenth of the height inside it.
+ *  change: null where the whole row is the switch and answers the touch. */
+@Composable
+internal fun Toggle(checked: Boolean, change: ((Boolean) -> Unit)?, enabled: Boolean = true, height: Dp = 20.dp) {
+    val at by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 1f, stiffness = 900f), label = "thumb")
+    val on = switchOn
+    val off = switchOff
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val touch = if (change == null) Modifier else Modifier.minimumInteractiveComponentSize()
+        .toggleable(checked, remember { MutableInteractionSource() }, indication = ripple(bounded = false, radius = 24.dp),
+            enabled = enabled, role = Role.Switch, onValueChange = change)
+    Box(touch, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(height * 1.6f, height).alpha(if (enabled) 1f else 0.4f)) {
+            drawRoundRect(lerp(off, on, at), cornerRadius = CornerRadius(size.height / 2))
+            val travel = size.width - size.height
+            val x = size.height / 2 + travel * if (rtl) 1 - at else at
+            drawCircle(Color(0xfffcfcff), radius = size.height * 0.4f, center = Offset(x, size.height / 2))
+        }
     }
 }
 
@@ -168,23 +203,14 @@ internal fun PillButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 /** A value with its unit small, as a tile shows it: "424 MB", "↓ 1.8 MB/s". */
-internal fun amount(text: String, arrow: String? = null, suffix: String = "", arrowStyle: SpanStyle, unitStyle: SpanStyle): AnnotatedString {
+internal fun amount(text: String, arrow: String? = null, arrowStyle: SpanStyle, unitStyle: SpanStyle): AnnotatedString {
     val number = text.substringBefore('\u00A0')
     val unit = text.substringAfter('\u00A0', "")
     return buildAnnotatedString {
         if (arrow != null) withStyle(arrowStyle) { append("$arrow\u00A0") }
         append(number)
-        if (unit.isNotEmpty() || suffix.isNotEmpty()) withStyle(unitStyle) { append(" $unit$suffix") }
+        if (unit.isNotEmpty()) withStyle(unitStyle) { append(" $unit") }
     }
-}
-
-internal fun bytes(count: Long): String {
-    var n = count.toDouble()
-    var u = 0
-    val units = listOf("B", "KB", "MB", "GB", "TB")
-    while (n >= 1024 && u < units.lastIndex) { n /= 1024; u++ }
-    val value = if (u == 0 || n >= 100) n.toInt().toString() else "%.1f".format(Locale.ROOT, n)
-    return "$value\u00A0${units[u]}"
 }
 
 /** A probe result: -2 unsupported, -1 timed out, 0 failed, else milliseconds. */
@@ -236,7 +262,7 @@ internal fun Jump(name: String, modifier: Modifier, go: () -> Unit) {
 }
 
 internal val FieldShape = RoundedCornerShape(12.dp)
-private val DialogTitle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+private val DialogTitle = TextStyle(fontFamily = SystemFont, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
 
 /** Every dialog: raised like the menus, the cards' radius, one title size. */
 @Composable

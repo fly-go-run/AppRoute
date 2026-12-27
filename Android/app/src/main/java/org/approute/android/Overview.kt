@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val TileLabel = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-private val TileValue = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, lineBreak = LineBreak.Heading)
-private val TileFooter = TextStyle(fontSize = 14.sp, lineHeight = 18.sp)
+private val TileLabel = TextStyle(fontFamily = SystemFont, fontSize = 13.sp, lineHeight = 18.sp)
+private val TileValue = TextStyle(fontFamily = SystemFont, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, lineBreak = LineBreak.Heading)
+private val TileFooter = TextStyle(fontFamily = SystemFont, fontSize = 14.sp, lineHeight = 18.sp)
 
 /** What the import and add entries do; the overview's overflow, its first-run buttons and the 节点 page's 添加 menu share them.
  *  [pasteLinks] is 粘贴链接…, [addNode] the form of 添加节点…. */
@@ -39,7 +39,7 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
     val active = state.phase == Phase.ON
     val ready = (active || state.phase == Phase.OFF) && !vm.busy
     val snapshot = vm.snapshot
-    Screen("概览", bottom, actions = { More(!vm.busy && !vm.testing, vm.hasConfig, imports) }) {
+    Screen("概览", bottom, actions = { More(!vm.busy && !vm.testing, vm.hasConfig, imports) { open(Detail.SETTINGS) } }) {
         if (!vm.hasConfig || vm.empty) {
             item("setup") {
                 val label = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
@@ -60,30 +60,26 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
                 Modes(vm.mode, ready, vm::changeMode)
             }
         }
-        if (snapshot != null) item("exit") { Exit(vm, snapshot, active) { go(Section.NODES) } }
-        val traffic = state.traffic
-        val rate = traffic?.takeIf { active }
-        if (traffic != null) item("numbers") {
+        if (snapshot != null) item("exit") { Exit(vm, snapshot) { go(Section.NODES) } }
+        // The rate only while connected; today's traffic stays when the VPN goes off.
+        val live = state.traffic?.takeIf { active }
+        val today = live?.let { Today(it.today, it.direct) } ?: vm.today
+        if (today != null) item("numbers") {
             val colors = MaterialTheme.colorScheme
             val arrow = SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
             val unit = SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.padding(top = CardGap).fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(CardGap)) {
-                if (rate != null) Tile("速率", Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
-                    footer = { Text("↑\u00A0${bytes(rate.up)}/s", style = TileFooter.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1) }) {
-                    Text(amount(bytes(rate.down), "↓", "/s", arrow, unit), style = TileValue.merge(Numbers), maxLines = 1)
+                if (live != null) Tile("速率", Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
+                    footer = { Text("↑\u00A0${rate(live.up)}", style = TileFooter.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1) }) {
+                    Text(amount(rate(live.down), "↓", arrow, unit), style = TileValue.merge(Numbers), maxLines = 1)
                 }
-                Tile("今日代理", Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) }) {
-                    Text(amount(bytes(traffic.today), arrowStyle = arrow, unitStyle = unit), style = TileValue.merge(Numbers), maxLines = 1)
+                Tile("今日代理", Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
+                    footer = if (today.direct == 0L) null else { {
+                        Text("直连 ${bytes(today.direct)}", style = TileFooter.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1)
+                    } }) {
+                    Text(amount(bytes(today.proxy), arrowStyle = arrow, unitStyle = unit), style = TileValue.merge(Numbers), maxLines = 1)
                 }
-            }
-        }
-        item("tools") {
-            Panel {
-                CardRow("自定义模块", "管理") { if (ready && !vm.testing) open(Detail.MODULES) }
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val enabled = remember(context) { Settings(context).tailnet }
-                CardRow("Tailscale", if (enabled) "已启用" else "关闭") { open(Detail.TAILNET) }
             }
         }
         val subs = snapshot?.subscriptions.orEmpty()
@@ -97,10 +93,9 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
     }
 }
 
-/** The exit: what 节点选择 resolves to, its latency below when one was measured. */
+/** The exit: what 节点选择 resolves to, its latency below when one was measured. Not grey while off: it can still be changed. */
 @Composable
-private fun Exit(vm: HomeViewModel, snapshot: Snapshot, active: Boolean, open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+private fun Exit(vm: HomeViewModel, snapshot: Snapshot, open: () -> Unit) {
     val chosen = snapshot.select.now
     val direct = vm.mode == Mode.DIRECT
     val auto = !direct && chosen == AUTO
@@ -118,7 +113,7 @@ private fun Exit(vm: HomeViewModel, snapshot: Snapshot, active: Boolean, open: (
     val ms = node?.let { vm.delays[it] }
     Tile(if (auto) AUTO else SELECT, Modifier.fillMaxWidth().padding(top = CardGap), open,
         footer = ms?.let { { Text(delayLabel(it), style = TileFooter.merge(Numbers), color = delayColor(it), maxLines = 1) } }) {
-        Text(value, style = TileValue, color = if (active) colors.onSurface else colors.onSurfaceVariant,
+        Text(value, style = TileValue, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -128,7 +123,7 @@ private fun Exit(vm: HomeViewModel, snapshot: Snapshot, active: Boolean, open: (
 private fun Tile(label: String, modifier: Modifier, onClick: () -> Unit, footer: (@Composable () -> Unit)? = null,
                  value: @Composable () -> Unit) {
     Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(CardRadius), color = cardFill) {
-        Column(Modifier.fillMaxHeight().heightIn(min = 98.dp).padding(start = CardInset, end = CardInset, top = 14.dp, bottom = 13.dp),
+        Column(Modifier.fillMaxHeight().padding(start = CardInset, end = CardInset, top = 14.dp, bottom = 13.dp),
             verticalArrangement = Arrangement.SpaceBetween) {
             Column {
                 Text(label, style = TileLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -153,11 +148,11 @@ private fun Status(state: VpnState, enabled: Boolean, toggle: () -> Unit) {
         .heightIn(min = 64.dp).padding(horizontal = CardInset, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+            Text(label, style = TextStyle(fontFamily = SystemFont, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
             if (state.phase == Phase.ON) Timer(state.since)
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked, onCheckedChange = null, enabled = enabled)
+        Toggle(checked, null, enabled = enabled, height = 28.dp)
     }
 }
 
@@ -183,10 +178,10 @@ private fun Modes(mode: Mode, enabled: Boolean, change: (Mode) -> Unit) {
     }
 }
 
-/** Low-frequency actions live behind the overflow, so the page keeps one accent: the configuration file in and out (adding nodes
- *  and subscriptions is the 节点 page's 添加 menu). Before there is a configuration only 从文件导入… is there. */
+/** Low-frequency actions live behind the overflow, so the page keeps one accent: the configuration file in and out, and 设置 last,
+ *  where Samsung's own apps have it (adding nodes and subscriptions is the 节点 page's 添加 menu). Before there is a configuration only 从文件导入… is there. */
 @Composable
-private fun More(enabled: Boolean, exportable: Boolean, imports: Imports) {
+private fun More(enabled: Boolean, configured: Boolean, imports: Imports, settings: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, colors = IconButtonDefaults.iconButtonColors(containerColor = cardFill)) {
@@ -195,7 +190,10 @@ private fun More(enabled: Boolean, exportable: Boolean, imports: Imports) {
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill,
             border = raisedBorder) {
             DropdownMenuItem(text = { Text("从文件导入…") }, enabled = enabled, onClick = { open = false; imports.file() })
-            if (exportable) DropdownMenuItem(text = { Text("导出配置…") }, enabled = enabled, onClick = { open = false; imports.export() })
+            if (configured) {
+                DropdownMenuItem(text = { Text("导出配置…") }, enabled = enabled, onClick = { open = false; imports.export() })
+                DropdownMenuItem(text = { Text("设置") }, onClick = { open = false; settings() })
+            }
         }
     }
 }

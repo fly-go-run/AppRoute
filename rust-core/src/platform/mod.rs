@@ -19,6 +19,59 @@ pub(crate) mod lan_udp;
 pub(crate) mod sys;
 
 pub use defaults::Target;
+
+/// Where the host permits a second public lookup for unclassified names.
+/// A gateway already queries its configured LAN upstream, never a client resolver.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CountryLookup {
+    ConfiguredOnly,
+    Client,
+    TunnelUpstream,
+}
+
+impl Target {
+    pub(crate) const fn country_lookup(self) -> CountryLookup {
+        match self {
+            Self::Macos | Self::Ios => CountryLookup::Client,
+            Self::Android => CountryLookup::TunnelUpstream,
+            Self::Router | Self::Linux => CountryLookup::ConfiguredOnly,
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) const fn drop_blocked_udp_reply(self) -> bool {
+        matches!(self, Self::Macos)
+    }
+
+    /// The Mac's UDP pump and the core share one idle deadline, refreshed by either direction.
+    #[cfg(unix)]
+    pub(crate) const fn shares_udp_idle_deadline(self) -> bool {
+        matches!(self, Self::Macos)
+    }
+}
+
+/// Access the production inputs even on hosts without the Linux adapter.
+#[doc(hidden)]
+pub struct GatewayPreset {
+    pub rules: &'static str,
+    pub sets: Vec<serde_json::Value>,
+    pub intranet: &'static [&'static str],
+    pub fake_ip_range: &'static str,
+    pub upstreams: &'static [std::net::SocketAddr],
+}
+
+#[doc(hidden)]
+pub fn gateway_preset() -> GatewayPreset {
+    use crate::defaults::{FAKE_IP_RANGE, GATEWAY, GATEWAY_DNS, INTRANET};
+    GatewayPreset {
+        rules: GATEWAY.rules,
+        sets: GATEWAY.sets(),
+        intranet: &INTRANET,
+        fake_ip_range: FAKE_IP_RANGE,
+        upstreams: &GATEWAY_DNS,
+    }
+}
+
 pub use host::MemorySource;
 pub(crate) use host::{HostCaps, Memory, SocketPrep};
 use serde::Deserialize;
@@ -99,6 +152,14 @@ impl Platform {
     /// The defaults of the target this build was compiled for.
     pub const fn current() -> Self {
         Self::for_target(Target::current())
+    }
+
+    /// Limit repeat full-group probes on short phone sleep/wake cycles.
+    pub(crate) const fn wake_probe_reuse(&self) -> Duration {
+        match self.target {
+            Target::Ios | Target::Android => Duration::from_secs(60),
+            _ => Duration::ZERO,
+        }
     }
 
     /// Where TUN admission reads memory pressure: iOS also samples the

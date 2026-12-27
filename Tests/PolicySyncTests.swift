@@ -22,11 +22,6 @@ private final class Recorder {
     var saves: [[AppPolicy]] = []
     /// The pause state each save was asked to write.
     var savedPaused: [Bool] = []
-    var pauseSends: [Bool] = []
-    var pauseRollbacks: [Bool] = []
-    var pauseReply: Data? = try? JSONEncoder().encode(ProviderReply(ok: true, error: nil, missingTargets: []))
-    /// Every save, send and report in call order, to check cross-kind ordering.
-    var log: [String] = []
     var sends: [(policies: [AppPolicy], rules: String)] = []
     var rollbacks: [[AppPolicy]] = []
     var applied: [[String]] = []
@@ -45,7 +40,6 @@ private final class Recorder {
             save: { [self] policies, paused in
                 saves.append(policies)
                 savedPaused.append(paused)
-                log.append("save policies=\(policies.count) paused=\(paused)")
                 let number = saves.count
                 await beforeSave(number)
                 if failSaves.contains(number) { throw SaveFailure() }
@@ -55,16 +49,9 @@ private final class Recorder {
             currentRules: { [self] in rules },
             send: { [self] policies, rules in
                 sends.append((policies, rules))
-                log.append("send policies=\(policies.count)")
                 return reply
             },
-            sendPaused: { [self] paused in
-                pauseSends.append(paused)
-                log.append("send paused=\(paused)")
-                return pauseReply
-            },
             rollback: { [self] in rollbacks.append($0) },
-            rollbackPaused: { [self] in pauseRollbacks.append($0) },
             applied: { [self] in applied.append($0) },
             report: { [self] in reports.append($0) })
     }
@@ -219,118 +206,18 @@ final class PolicySyncTests: XCTestCase {
         XCTAssertFalse(sync.unsent)
     }
 
-    func testRejectedPauseRetriesAfterReadinessAndKeepsTheSavedChoice() async {
+    func testPolicyEditsPreserveTheStoredPauseFlagUntilStartClearsIt() async {
         let recorder = Recorder()
-        recorder.pauseReply = nil
-        let sync = PolicySync(hooks: recorder.hooks())
-        sync.submitPaused(true)
+        let sync = PolicySync(persistedPaused: true, hooks: recorder.hooks())
+        let first = [policy("a", .direct)]
+        sync.submit(first)
         await sync.waitUntilIdle()
-        XCTAssertTrue(sync.unsentPaused)
-        recorder.delivery = .later
-        sync.connected()
+        sync.resetPersistedPaused(false)
+        sync.submit([])
         await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.pauseSends, [true])
-        recorder.pauseReply = try? JSONEncoder().encode(ProviderReply(ok: true, error: nil))
-        recorder.delivery = .now
-        sync.connected()
-        await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.pauseSends, [true, true])
-        XCTAssertFalse(sync.unsentPaused)
-        XCTAssertTrue(sync.persistedPaused)
-    }
-
-    // MARK: Pause and resume
-
-    func testPauseAndPolicyEditsReachTheExtensionInTheOwnersOrder() async {
-        let recorder = Recorder()
-        let gate = Gate()
-        recorder.beforeSave = { number in if number == 1 { await gate.wait() } }
-        let sync = PolicySync(hooks: recorder.hooks())
-
-        sync.submit([policy("a", .block)])
-        sync.submitPaused(true)
-        sync.submit([policy("a", .block), policy("b", .direct)])
-        sync.submitPaused(false)
-        gate.open()
-        await sync.waitUntilIdle()
-
-        XCTAssertEqual(recorder.log, [
-            "save policies=1 paused=false", "send policies=1",
-            "save policies=1 paused=true", "send paused=true",
-            "save policies=2 paused=true", "send policies=2",
-            "save policies=2 paused=false", "send paused=false",
-        ])
-        XCTAssertTrue(sync.persistedPaused == false)
-    }
-
-    func testPauseSaveKeepsTheStoredPoliciesNotANewerUnsavedEdit() async {
-        let recorder = Recorder()
-        let stored = [policy("a", .direct)]
-        let sync = PolicySync(persisted: stored, hooks: recorder.hooks())
-        sync.submitPaused(true)
-        await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.saves, [stored])
-        XCTAssertEqual(recorder.savedPaused, [true])
-        XCTAssertEqual(recorder.pauseSends, [true])
-    }
-
-    func testNothingIsSentToAStoppedProxyAndAPauseWhileStartingIsSentOnceConnected() async {
-        let recorder = Recorder()
-        recorder.delivery = .never
-        let sync = PolicySync(hooks: recorder.hooks())
-        sync.submitPaused(true)
-        await sync.waitUntilIdle()
-        XCTAssertTrue(recorder.pauseSends.isEmpty)
-        XCTAssertFalse(sync.unsentPaused)
-        XCTAssertTrue(sync.persistedPaused)
-
-        recorder.delivery = .later
-        sync.submitPaused(false)
-        await sync.waitUntilIdle()
-        XCTAssertTrue(recorder.pauseSends.isEmpty)
-        XCTAssertTrue(sync.unsentPaused)
-
-        recorder.delivery = .now
-        sync.connected()
-        await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.pauseSends, [false])
-        XCTAssertFalse(sync.unsentPaused)
-        XCTAssertTrue(recorder.sends.isEmpty, "no policies stored, so none are sent")
-    }
-
-    func testPolicyEditWritesTheLastSavedPauseStateNotANewerOne() async {
-        let recorder = Recorder()
-        let gate = Gate()
-        recorder.beforeSave = { number in if number == 1 { await gate.wait() } }
-        let sync = PolicySync(hooks: recorder.hooks())
-        sync.submit([policy("a", .direct)])
-        sync.submitPaused(true)
-        await Task.yield()
-        gate.open()
-        await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.savedPaused, [false, true])
-    }
-
-    func testFailedPauseSaveRollsTheFlagBackAndSendsNothing() async {
-        let recorder = Recorder()
-        recorder.failSaves = [1]
-        let sync = PolicySync(hooks: recorder.hooks())
-        sync.submitPaused(true)
-        await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.pauseRollbacks, [false])
-        XCTAssertTrue(recorder.pauseSends.isEmpty)
-        XCTAssertFalse(sync.persistedPaused)
-        XCTAssertEqual(recorder.reports.count, 1)
-    }
-
-    func testExtensionRefusingThePauseIsReportedLikeAPolicyError() async {
-        let recorder = Recorder()
-        recorder.pauseReply = try? JSONEncoder().encode(ProviderReply(ok: false, error: "暂停尚未支持"))
-        let sync = PolicySync(hooks: recorder.hooks())
-        sync.submitPaused(true)
-        await sync.waitUntilIdle()
-        XCTAssertEqual(recorder.reports, ["已保存，但没有生效：暂停尚未支持"])
-        XCTAssertTrue(sync.persistedPaused, "the choice stays saved, as for policies")
+        XCTAssertEqual(recorder.savedPaused, [true, false])
+        XCTAssertEqual(recorder.saves, [first, []])
+        XCTAssertTrue(sync.isSettled)
     }
 
     // MARK: One commit at a time

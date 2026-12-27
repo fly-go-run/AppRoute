@@ -40,7 +40,7 @@ internal data class Sources(
                 (0 until (subs?.length() ?: 0)).associate {
                     val s = subs!!.getJSONObject(it)
                     val id = s.getString("id")
-                    id to SubscriptionSettings(s.optString("name"), s.optInt("interval", 43200), host(secrets?.optString(id)))
+                    id to SubscriptionSettings(s.optString("name"), s.optInt("interval", ProxyDefaults.SUBSCRIPTION_INTERVAL), host(secrets?.optString(id)))
                 })
         }
     }
@@ -91,7 +91,7 @@ internal fun protocolLabel(type: String): String = when (type.lowercase()) {
 }
 
 /** The update intervals the Mac offers (`SubscriptionEdit.intervals`); -1 updates only by hand. */
-internal val subscriptionIntervals = listOf(21600 to "6 小时", 43200 to "12 小时", 86400 to "24 小时", -1 to "不自动更新")
+internal val subscriptionIntervals = ProxyDefaults.subscriptionChoices
 
 /** What the address field says before the core is asked: the schemes the core accepts (`check_url` in
  *  rust-core/src/document/manual.rs), http or https, in the Mac's and iPhone's words (`SubscriptionEdit.Problem.invalidURL`). */
@@ -198,13 +198,7 @@ internal data class NodeReferences(val rules: List<Pair<String, String>>, val en
         }
 
         /** The default profile's rule sets by the Mac's names (`DefaultProfile.ruleSetTitles`). */
-        private val ruleSetTitles = mapOf(
-            "geosite-private" to "局域网域名", "geosite-ai-cn" to "国内 AI", "geosite-anthropic" to "Claude", "geosite-openai" to "OpenAI",
-            "geosite-gemini" to "Gemini", "geosite-ai" to "其他国外 AI", "geosite-youtube" to "YouTube", "geosite-netflix" to "Netflix",
-            "geosite-disney" to "Disney+", "geosite-hbo" to "HBO", "geosite-spotify" to "Spotify", "geosite-telegram" to "Telegram 域名",
-            "geosite-google" to "谷歌服务", "geosite-github" to "GitHub", "geosite-microsoft" to "微软服务", "geosite-apple" to "苹果服务",
-            "geosite-global" to "国外网站", "geosite-cn" to "中国大陆域名", "geoip-private" to "局域网 IP", "geoip-telegram" to "Telegram IP",
-            "geoip-google" to "谷歌 IP", "geoip-cn" to "中国大陆 IP")
+        private val ruleSetTitles = ProxyDefaults.ruleSetTitles
     }
 }
 

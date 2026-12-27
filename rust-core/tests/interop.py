@@ -1,6 +1,5 @@
 """Exercise AppRoute against local Mihomo and sing-box listeners with ephemeral TLS."""
 import base64
-import ctypes
 import hashlib
 import concurrent.futures
 import sys
@@ -715,41 +714,6 @@ def dns_over_proxy(root,ca,kind,proxy):
         print(kind,"proxy exchange and strict refusal passed",flush=True)
 
 
-def subscription(root,ca):
-    lib=ctypes.CDLL(str(CORE.with_name("libapproute_rust."+("dylib" if sys.platform=="darwin" else "so"))))
-    fetch=lib.ar_subscription_fetch
-    fetch.argtypes=[ctypes.c_char_p,ctypes.c_char_p]
-    fetch.restype=ctypes.c_void_p
-    lib.ar_string_free.argtypes=[ctypes.c_void_p]
-    lib.ar_string_free.restype=None
-    require(not fetch(b"http://127.0.0.1/fake",b""),"plaintext subscription")
-    server=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server.load_cert_chain(root/"server.pem",root/"server.key")
-    body=b"trojan://test@127.0.0.1:443?sni=proxy.test#TLS"
-    with socket.socket() as upstream, concurrent.futures.ThreadPoolExecutor(1) as workers:
-        upstream.bind((LOOP,0))
-        upstream.listen(1)
-        upstream.settimeout(4)
-        url=f"https://127.0.0.1:{upstream.getsockname()[1]}/fixture?secret=value".encode()
-        for data,ok in [(body,True),(body+b"\nunknown://unsupported",True),(b"<html>error</html>",False)]:
-            future=workers.submit(fetch,url,ca.encode())
-            with upstream.accept()[0] as conn:
-                conn.settimeout(4)
-                with server.wrap_socket(conn,server_side=True) as secure:
-                    req=bytearray()
-                    while not req.endswith(b"\r\n\r\n"):
-                        req.extend(exact(secure,1))
-                    require(req.startswith(b"GET /fixture?secret=value HTTP/1.1\r\n"),"subscription path")
-                    secure.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"+
-                                   f"{len(data):x}\r\n".encode()+data+b"\r\n0\r\n\r\n")
-            ptr=future.result(timeout=4)
-            try:
-                require(bool(ptr)==ok and (not ptr or ctypes.string_at(ptr)==data),"subscription validation")
-            finally:
-                lib.ar_string_free(ptr)
-    print("subscription HTTPS, chunked body and rejection passed",flush=True)
-
-
 if __name__=="__main__":
     with tempfile.TemporaryDirectory(prefix="ar-tests-") as home:
         root=Path(home)
@@ -779,7 +743,6 @@ if __name__=="__main__":
             check_reality(root,vision=True)
         if len(sys.argv)>1:
             sys.exit(0)
-        subscription(root,ca)
         check_sing(root,"anytls",ca)
         for kind in ("trojan","vless"):
             check(root,kind,ca)

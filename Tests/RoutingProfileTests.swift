@@ -114,8 +114,12 @@ final class DefaultProfileTests: XCTestCase {
     }
 
     func testDefaultShape() {
-        // NF1: the ten service groups only; the regions on the 节点 page come from node names.
-        let profile = DefaultProfile.make().profile
+        let (profile, rules) = DefaultProfile.make()
+        XCTAssertEqual(profile.groups.map(\.name), DefaultProfile.serviceGroups)
+        XCTAssertEqual(RoutingProfile.allNodesFilter, ".*")
+        XCTAssertEqual(profile.ruleSets.count, 22)
+        XCTAssertFalse(rules.contains("节点\n"))
+        XCTAssertTrue(rules.hasSuffix("MATCH,节点选择\n"))
         XCTAssertEqual(profile.groups.map(\.name), ["Claude", "OpenAI", "Gemini", "其他国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"])
         for name in ["Claude", "OpenAI", "Gemini"] {
             let group = profile.groups.first { $0.name == name }

@@ -207,14 +207,14 @@ impl Flow<'_> {
 
 fn outbound_mode(text: &str) -> Option<&'static str> {
     let mut lines = text.lines().map(str::trim);
-    if lines.find(|s| *s == "# 出站模式（由 AppRoute 生成）" || s.starts_with("MATCH,"))?
-        != "# 出站模式（由 AppRoute 生成）"
+    if lines.find(|s| *s == crate::builtin::MODE_HEADER || s.starts_with("MATCH,"))?
+        != crate::builtin::MODE_HEADER
     {
         return None;
     }
     let mut result = None;
     for s in lines {
-        if s == "# 出站模式结束" {
+        if s == crate::builtin::MODE_FOOTER {
             return result;
         }
         if s.is_empty() || s.starts_with('#') {
@@ -224,8 +224,8 @@ fn outbound_mode(text: &str) -> Option<&'static str> {
             return None;
         }
         result = Some(match s {
-            "MATCH,DIRECT" => "direct",
-            "MATCH,节点选择" => "global",
+            crate::defaults::MATCH_DIRECT => "direct",
+            crate::defaults::MATCH_GLOBAL => "global",
             _ => return None,
         });
     }
@@ -595,8 +595,8 @@ impl Policy {
         for (i, line) in c.rules.lines().enumerate() {
             let line = line.trim();
             match line {
-                "# 应用策略（由 AppRoute 生成）" => app_policy = true,
-                "# 应用策略结束" => app_policy = false,
+                crate::builtin::POLICY_HEADER => app_policy = true,
+                crate::builtin::POLICY_FOOTER => app_policy = false,
                 _ => {}
             }
             if line.is_empty() || line.starts_with('#') {
@@ -658,7 +658,7 @@ impl Policy {
             .dns
             .country_set
             .take()
-            .unwrap_or_else(|| "geoip-cn".into());
+            .unwrap_or_else(|| crate::defaults::COUNTRY_SET.into());
         Ok(Self {
             #[cfg(unix)]
             tailnet: None,
@@ -739,10 +739,37 @@ impl Policy {
     pub(crate) fn recheck(&self, f: &Flow, answer: Option<Option<IpAddr>>) -> Exit {
         self.trace(f, answer).0
     }
-    /// As `recheck` for a named flow whose own destination address is known
-    /// (sniffed, or recovered from a DNS answer the router gave the client).
-    pub(crate) fn recheck_at(&self, f: &Flow, own: IpAddr) -> Exit {
-        self.trace_at(f, None, Some(own)).0
+    // Only the resolving China-direct rule followed by a proxy MATCH is
+    // eligible. A custom no-resolve rule, selector, or IP override must win.
+    fn country_lines(&self) -> Option<(usize, usize)> {
+        let [.., (direct, Condition::Set(set, false), Exit::Direct), (last, Condition::All, _)] =
+            self.rules.as_slice()
+        else {
+            return None;
+        };
+        Arc::ptr_eq(set, self.country.as_ref()?).then_some((*direct, *last))
+    }
+
+    pub(crate) fn country_match(&self, f: &Flow, ip: Option<IpAddr>) -> bool {
+        if self.platform.target.country_lookup() == crate::platform::CountryLookup::ConfiguredOnly
+            || self.strict
+            || f.strict
+            || f.router()
+            || self.dns.protected(f.host, ip)
+        {
+            return false;
+        }
+        let Some((_, last)) = self.country_lines() else {
+            return false;
+        };
+        matches!(self.trace(f, Some(ip)), (Exit::Proxy(_), Some(i), _) if i == last)
+    }
+
+    pub(crate) fn country_direct(&self, f: &Flow, ip: IpAddr) -> bool {
+        let Some((direct, _)) = self.country_lines() else {
+            return false;
+        };
+        matches!(self.trace(f, Some(Some(ip))), (Exit::Direct, Some(i), _) if i == direct)
     }
 
     pub(crate) fn explicitly_rejects(&self, f: &Flow, answer: Option<Option<IpAddr>>) -> bool {
@@ -791,15 +818,18 @@ impl Policy {
         {
             return (
                 primary_leaf,
-                automatic.or_else(|| self.groups.get("自动选择").cloned()),
+                automatic.or_else(|| self.groups.get(crate::defaults::AUTO).cloned()),
             );
         }
-        if let Some(group) = self.groups.get("自动选择") {
+        if let Some(group) = self.groups.get(crate::defaults::AUTO) {
             if let Some(next) = group.healthy_member(usable) {
                 return (next, Some(group.clone()));
             }
         }
-        (&Exit::Direct, self.groups.get("自动选择").cloned())
+        (
+            &Exit::Direct,
+            self.groups.get(crate::defaults::AUTO).cloned(),
+        )
     }
     fn trace(
         &self,

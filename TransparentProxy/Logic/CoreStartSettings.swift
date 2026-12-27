@@ -105,13 +105,6 @@ struct CoreStartSettings: Equatable, Sendable, CustomStringConvertible, CustomDe
         self.fakeIP = fakeIP ?? FakeIPResolution.resolve(providerConfiguration: providerConfiguration, remembered: nil, bootSession: "")
     }
 
-    /// The JSON object the core takes (`AppRouteCoreSetPendingSelections`); "" for none.
-    var pendingSelectionsJSON: String {
-        guard !pendingSelections.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: pendingSelections, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "" }
-        return String(decoding: data, as: UTF8.self)
-    }
-
     var description: String { "CoreStartSettings(<redacted>, port \(controllerPort))" }
     var debugDescription: String { description }
 }

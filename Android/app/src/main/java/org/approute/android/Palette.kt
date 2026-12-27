@@ -1,5 +1,6 @@
 package org.approute.android
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -8,31 +9,38 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // Material Color Utilities 0.3.0, Vibrant, seed #0060FE, contrast 0.
-// Neutral hue 245, chroma 5. Use surface tones 96/7 for the grouped page.
+// Greys follow One UI, measured on an S25's Settings: page #F3F3F5 / #010102, card #FCFCFF / #17171A, no blue in them.
+// The dark primary is the brand blue a step lighter, the same #5990FF as App/Assets.xcassets: 4.5:1 as text on what floats,
+// 3:1 under a white label.
 // Secondary and tertiary use the primary hue at low chroma (Vibrant rotates them
 // towards violet), so selected controls never add a second hue.
 internal val lightPalette = lightColorScheme(
-    background = Color(0xfff2f3f8),
-    onBackground = Color(0xff191c1f),
-    surface = Color(0xfff8f9fd),
-    surfaceDim = Color(0xffd8dade),
-    surfaceBright = Color(0xfff8f9fd),
-    surfaceContainerLowest = Color(0xffffffff),
-    surfaceContainerLow = Color(0xfff2f3f8),
-    surfaceContainer = Color(0xffeceef2),
-    surfaceContainerHigh = Color(0xffe7e8ec),
-    surfaceContainerHighest = Color(0xffe1e2e7),
-    onSurface = Color(0xff191c1f),
-    surfaceVariant = Color(0xffe0e1f2),
-    onSurfaceVariant = Color(0xff434654),
-    inverseSurface = Color(0xff2e3134),
-    inverseOnSurface = Color(0xffeff1f5),
-    outline = Color(0xff737685),
-    outlineVariant = Color(0xffc3c6d6),
+    background = Color(0xfff3f3f5),
+    onBackground = Color(0xff1a1a1c),
+    surface = Color(0xfff9f9fb),
+    surfaceDim = Color(0xffd9d9dc),
+    surfaceBright = Color(0xfff9f9fb),
+    surfaceContainerLowest = Color(0xfffcfcff),
+    surfaceContainerLow = Color(0xfff3f3f5),
+    surfaceContainer = Color(0xffededf0),
+    surfaceContainerHigh = Color(0xffe7e7ea),
+    surfaceContainerHighest = Color(0xffe1e1e5),
+    onSurface = Color(0xff1a1a1c),
+    surfaceVariant = Color(0xffe3e3e8),
+    onSurfaceVariant = Color(0xff55555b),
+    inverseSurface = Color(0xff2f2f32),
+    inverseOnSurface = Color(0xfff2f2f5),
+    outline = Color(0xff77777e),
+    outlineVariant = Color(0xffc8c8ce),
     scrim = Color(0xff000000),
     surfaceTint = Color(0xff0060fe),
     primary = Color(0xff0060fe),
@@ -55,27 +63,27 @@ internal val lightPalette = lightColorScheme(
 )
 
 internal val darkPalette = darkColorScheme(
-    background = Color(0xff0c0e11),
-    onBackground = Color(0xffe1e2e7),
-    surface = Color(0xff111417),
-    surfaceDim = Color(0xff111417),
-    surfaceBright = Color(0xff37393d),
-    surfaceContainerLowest = Color(0xff0c0e11),
-    surfaceContainerLow = Color(0xff191c1f),
-    surfaceContainer = Color(0xff1d2023),
-    surfaceContainerHigh = Color(0xff272a2d),
-    surfaceContainerHighest = Color(0xff323538),
-    onSurface = Color(0xffe1e2e7),
-    surfaceVariant = Color(0xff434654),
-    onSurfaceVariant = Color(0xffc3c6d6),
-    inverseSurface = Color(0xffe1e2e7),
-    inverseOnSurface = Color(0xff2e3134),
-    outline = Color(0xff8d909f),
-    outlineVariant = Color(0xff434654),
+    background = Color(0xff010102),
+    onBackground = Color(0xfff2f2f5),
+    surface = Color(0xff0e0e10),
+    surfaceDim = Color(0xff0e0e10),
+    surfaceBright = Color(0xff39393c),
+    surfaceContainerLowest = Color(0xff010102),
+    surfaceContainerLow = Color(0xff101012),
+    surfaceContainer = Color(0xff17171a),
+    surfaceContainerHigh = Color(0xff252528),
+    surfaceContainerHighest = Color(0xff2c2c30),
+    onSurface = Color(0xfff2f2f5),
+    surfaceVariant = Color(0xff434348),
+    onSurfaceVariant = Color(0xffb4b4ba),
+    inverseSurface = Color(0xffe4e4e7),
+    inverseOnSurface = Color(0xff2f2f32),
+    outline = Color(0xff8e8e95),
+    outlineVariant = Color(0xff3d3d42),
     scrim = Color(0xff000000),
-    surfaceTint = Color(0xffb4c5ff),
-    primary = Color(0xffb4c5ff),
-    onPrimary = Color(0xff002979),
+    surfaceTint = Color(0xff5990ff),
+    primary = Color(0xff5990ff),
+    onPrimary = Color(0xffffffff),
     primaryContainer = Color(0xff003da9),
     onPrimaryContainer = Color(0xffdbe1ff),
     inversePrimary = Color(0xff0052dc),
@@ -101,6 +109,13 @@ private val darkSelected = Selected(Color(0xff2f4778), Color(0xffdbe1ff))
 
 internal val selectedColors @Composable get() = if (isSystemInDarkTheme()) darkSelected else lightSelected
 
+/** The current section on the navigation: grey, so the page's own selection is the only blue block. */
+internal val navigationFill @Composable get() = if (isSystemInDarkTheme()) Color(0xff45454a) else Color(0xffe7e7ea)
+
+/** Switches: One UI's flat track with a white thumb. On is the brand blue, a step lighter on the dark page. */
+internal val switchOn @Composable get() = if (isSystemInDarkTheme()) Color(0xff387aff) else Color(0xff0060fe)
+internal val switchOff @Composable get() = if (isSystemInDarkTheme()) Color(0xff68686d) else Color(0xffa3a3a7)
+
 /** Cards sit on the page: white on the light page, a step above it on the dark one. */
 internal val cardFill @Composable get() = MaterialTheme.colorScheme.let {
     if (isSystemInDarkTheme()) it.surfaceContainer else it.surfaceContainerLowest
@@ -120,14 +135,22 @@ internal val raisedFill @Composable get() = MaterialTheme.colorScheme.let {
 internal val raisedBorder @Composable get() =
     if (isSystemInDarkTheme()) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
 
-/** Material's type with the tracking taken out, so a name is set the same wherever it appears. */
+/** The phone's own typeface. Android's default family stays Roboto on a Samsung phone; its interface uses the family named
+ *  "sec" (One UI Sans, or the font chosen in 设置). Where that family is missing, Compose falls back to the default. */
+internal val SystemFont: FontFamily = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+    FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+        Font(DeviceFontFamilyName("sec"), it)
+    })
+} else FontFamily.Default
+
+/** Material's type in the phone's typeface and with the tracking taken out, so a name is set the same wherever it appears. */
 internal val typography = Typography().let {
-    it.copy(
-        titleLarge = it.titleLarge.copy(letterSpacing = 0.sp),
-        titleMedium = it.titleMedium.copy(letterSpacing = 0.sp),
-        bodyLarge = it.bodyLarge.copy(letterSpacing = 0.sp),
-        bodyMedium = it.bodyMedium.copy(letterSpacing = 0.sp),
-        bodySmall = it.bodySmall.copy(letterSpacing = 0.sp),
-        labelLarge = it.labelLarge.copy(letterSpacing = 0.sp),
+    fun TextStyle.own() = copy(fontFamily = SystemFont, letterSpacing = 0.sp)
+    Typography(
+        displayLarge = it.displayLarge.own(), displayMedium = it.displayMedium.own(), displaySmall = it.displaySmall.own(),
+        headlineLarge = it.headlineLarge.own(), headlineMedium = it.headlineMedium.own(), headlineSmall = it.headlineSmall.own(),
+        titleLarge = it.titleLarge.own(), titleMedium = it.titleMedium.own(), titleSmall = it.titleSmall.own(),
+        bodyLarge = it.bodyLarge.own(), bodyMedium = it.bodyMedium.own(), bodySmall = it.bodySmall.own(),
+        labelLarge = it.labelLarge.own(), labelMedium = it.labelMedium.own(), labelSmall = it.labelSmall.own(),
     )
 }

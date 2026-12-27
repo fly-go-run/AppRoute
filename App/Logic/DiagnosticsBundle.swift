@@ -18,7 +18,6 @@ enum DiagnosticsBundle {
         var proxyStatus: String
         var routingPaused: Bool
         var runtime: ExtensionRuntimeStatus?
-        var coreCrashLog: String?
         /// The two event files (EV1), each line sanitised again: metadata only, no address of any kind.
         var extensionEvents: Data?
         var appEvents: Data?
@@ -43,7 +42,6 @@ enum DiagnosticsBundle {
         ]
         if let line = input.runtime?.v2Summary, !line.isEmpty { files.append(("v2-summary.txt", line + "\n")) }
         if let profile = input.profile { files.append(("profile.json", profileJSON(profile))) }
-        if let log = input.coreCrashLog, !log.isEmpty { files.append(("core-crash.log", log)) }
         var entries = files.map { ZipArchive.Entry(name: "\(folder)/\($0.0)", data: Data($0.1.utf8)) }
         for (name, data) in [("events-extension.jsonl", input.extensionEvents), ("events-app.jsonl", input.appEvents)] {
             if let data, !data.isEmpty { entries.append(ZipArchive.Entry(name: "\(folder)/\(name)", data: data)) }

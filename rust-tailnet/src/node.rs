@@ -25,7 +25,6 @@ pub enum Command {
     Resolve(Vec<u8>, sync::SyncSender<Vec<u8>>),
     Dial(SocketAddr, bool, sync::SyncSender<UnixStream>),
     Forwards(Vec<Forward>),
-    Sleep,
     Login,
     Logout(sync::SyncSender<bool>),
     Reconnect,
@@ -402,17 +401,11 @@ impl Worker {
     }
     fn refresh_delay(&self) -> u64 {
         let view = self.view.read().unwrap();
-        match view.state {
-            "needs-approval" => 15_000,
-            // Initial map and peer list can arrive separately.
-            "running"
-                if view.tags.is_empty() && self.started.elapsed() < Duration::from_secs(3) =>
-            {
-                100
-            }
-            "running" => 2000,
-            _ => 400,
-        }
+        refresh_ms(
+            &view,
+            self.started.elapsed(),
+            cfg!(any(target_os = "android", target_os = "ios")),
+        )
     }
     async fn command(&mut self, c: Command) {
         match c {
@@ -491,9 +484,6 @@ impl Worker {
                     self.close().await;
                 }
             }
-            Command::Sleep => {
-                self.forwards().await;
-            }
             Command::Login => {
                 self.logged_out = false;
                 if self.view.read().unwrap().auth.is_none() {
@@ -554,12 +544,26 @@ impl Worker {
     }
 }
 
+// Only the cached status sweep slows down. The device still receives
+// control maps and the owner separately honors the local key deadline.
+fn refresh_ms(view: &Snapshot, elapsed: Duration, mobile: bool) -> u64 {
+    match view.state {
+        "needs-approval" => 15_000,
+        "running" if view.tags.is_empty() && elapsed < Duration::from_secs(3) => 100,
+        "running" if mobile && elapsed >= Duration::from_secs(15) => 8_000,
+        "running" => 2_000,
+        "needs-login" if mobile && elapsed >= Duration::from_secs(30) => 2_000,
+        _ => 400,
+    }
+}
+
 pub async fn run(
     home: PathBuf,
     cfg: Settings,
     view: View,
     mut rx: mpsc::Receiver<Command>,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
+    network: Arc<tokio::sync::Notify>,
 ) {
     let mut w = Worker {
         view,
@@ -591,6 +595,14 @@ pub async fn run(
         }
         tokio::select! {
             _=&mut stopped=>break,
+            _=network.notified()=>{
+                w.forwards().await;
+                // Never extend a pending build deadline. On wake, refresh a
+                // live node promptly even during the slower steady cadence.
+                if w.device.is_some() && !w.view.read().unwrap().sleeping {
+                    next=tokio::time::Instant::now();
+                }
+            },
             cmd=rx.recv()=>{
                 let Some(cmd)=cmd else{break;};
                 w.command(cmd).await;
@@ -653,6 +665,22 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mobile_snapshot_refresh_backs_off_only_after_startup() {
+        let mut s = Snapshot::default();
+        s.reset("running");
+        assert_eq!(refresh_ms(&s, Duration::ZERO, true), 100);
+        assert_eq!(refresh_ms(&s, Duration::from_secs(5), true), 2000);
+        let later = Duration::from_secs(60);
+        assert_eq!(refresh_ms(&s, later, true), 8000);
+        assert_eq!(refresh_ms(&s, later, false), 2000);
+        s.reset("needs-login");
+        assert_eq!(refresh_ms(&s, Duration::ZERO, true), 400);
+        assert_eq!(refresh_ms(&s, later, true), 2000);
+        s.reset("needs-approval");
+        assert_eq!(refresh_ms(&s, later, true), 15000);
+    }
 
     #[tokio::test]
     async fn a_reconnect_keeps_ownership_of_an_unfinished_build() {

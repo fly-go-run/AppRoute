@@ -9,10 +9,7 @@ import Network
 /// enhanced-mode fake-IP range and loopback. Destination port 53 is never local: a DNS query to the router in plaintext would hand
 /// the app the local resolver's (possibly poisoned) answers; the core answers it as DNS1 does.
 enum LocalNetwork {
-    static let ranges = [
-        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32",
-        "fe80::/10", "fc00::/7", "ff00::/8",
-    ]
+    static let ranges = ProxyDefaults.lan
     /// Link-local, multicast and broadcast subset of `ranges`: confined to the local L2 link (never globally routable and
     /// never shared with internet UDP traffic). Both TCP and UDP to these ranges (excluding port 53) are handed directly
     /// back to macOS so native socket flags (AWDL P2P, multicast, negotiated local source ports) stay intact for iPhone
@@ -22,7 +19,7 @@ enum LocalNetwork {
         "fe80::/10", "ff00::/8",
     ]
     /// Inside the ranges above but kept out of them.
-    static let excluded = ["fd7a:115c:a1e0::/48"]
+    static let excluded = [ProxyDefaults.tailnet]
     static let dnsPort: UInt16 = 53
 
     private struct Prefix {

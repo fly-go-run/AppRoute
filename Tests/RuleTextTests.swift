@@ -410,7 +410,7 @@ final class RuleTextTests: XCTestCase {
         final class Stored { var rules = "DOMAIN,a.example,DIRECT\n\n# AppRoute 内置默认规则\nMATCH,节点选择" }
         let stored = Stored()
         let hooks = PolicySync.Hooks(save: { _, _ in "" }, delivery: { .never }, currentRules: { "" }, send: { _, _ in nil },
-                                     sendPaused: { _ in nil }, rollback: { _ in }, rollbackPaused: { _ in }, applied: { _ in }, report: { _ in })
+                                     rollback: { _ in }, applied: { _ in }, report: { _ in })
         let sync = PolicySync(hooks: hooks)
         var release: CheckedContinuation<Void, Never>?
         var committing = false

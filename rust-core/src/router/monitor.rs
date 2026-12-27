@@ -3,7 +3,7 @@ use super::{
     config::{address, Config},
     udp_pool::Stats,
 };
-use crate::{desktop, engine::State, policy::Policy, wire};
+use crate::{control::NetworkChange, desktop, engine::State, policy::Policy, wire};
 use chrono::{DateTime, Timelike, Utc};
 use serde_json::{json, Value};
 use std::{
@@ -395,16 +395,16 @@ fn wan() -> Option<(Wan, Vec<IpAddr>)> {
 /// The `change` level for the WAN `next` (None: no default route, offline).
 /// `last` is the last online WAN, `online` what the core was told last.
 /// None: nothing to tell.
-fn wan_change(last: Option<&Wan>, online: bool, next: Option<&Wan>) -> Option<u64> {
+fn wan_change(last: Option<&Wan>, online: bool, next: Option<&Wan>) -> Option<NetworkChange> {
     let Some(next) = next else {
-        return online.then_some(1);
+        return online.then_some(NetworkChange::Offline);
     };
     match last {
         // The first WAN is the baseline the core started on.
-        None => (!online).then_some(2),
-        Some(last) if last.interface != next.interface => Some(3),
-        Some(last) if last.addresses != next.addresses => Some(2),
-        Some(_) => (!online).then_some(0),
+        None => (!online).then_some(NetworkChange::Path),
+        Some(last) if last.interface != next.interface => Some(NetworkChange::Other),
+        Some(last) if last.addresses != next.addresses => Some(NetworkChange::Path),
+        Some(_) => (!online).then_some(NetworkChange::Same),
     }
 }
 
@@ -423,8 +423,8 @@ fn watch_wan(rt: &Handle, state: &Arc<State>) {
             };
             let (next, all) = next.unzip();
             if let Some(change) = wan_change(last.as_ref(), online, next.as_ref()) {
-                let mut req = json!({"op":"network","online":change != 1,"change":change});
-                if change == 2 {
+                let mut req = json!({"op":"network","online":change != NetworkChange::Offline,"change":change as u64});
+                if change == NetworkChange::Path {
                     req["addresses"] = json!(all.unwrap_or_default());
                 }
                 match s.network(&req, &Handle::current()) {
@@ -438,7 +438,7 @@ fn watch_wan(rt: &Handle, state: &Arc<State>) {
                     ),
                     Err(e) => eprintln!("approuted: network event rejected: {e}"),
                 }
-                online = change != 1;
+                online = change != NetworkChange::Offline;
             }
             if next.is_some() {
                 last = next;
@@ -628,16 +628,31 @@ mod tests {
         // The first WAN is the baseline; nothing changed means nothing to say.
         assert_eq!(wan_change(None, true, Some(&a)), None);
         assert_eq!(wan_change(Some(&a), true, Some(&a)), None);
-        assert_eq!(wan_change(Some(&a), true, None), Some(1));
+        assert_eq!(wan_change(Some(&a), true, None).map(|v| v as u64), Some(1));
         assert_eq!(wan_change(Some(&a), false, None), None);
-        assert_eq!(wan_change(Some(&a), false, Some(&a)), Some(0));
-        assert_eq!(wan_change(None, false, Some(&a)), Some(2));
+        assert_eq!(
+            wan_change(Some(&a), false, Some(&a)).map(|v| v as u64),
+            Some(0)
+        );
+        assert_eq!(wan_change(None, false, Some(&a)).map(|v| v as u64), Some(2));
         let redial = wan("pppoe-wan", "203.0.113.9");
-        assert_eq!(wan_change(Some(&a), true, Some(&redial)), Some(2));
-        assert_eq!(wan_change(Some(&a), false, Some(&redial)), Some(2));
+        assert_eq!(
+            wan_change(Some(&a), true, Some(&redial)).map(|v| v as u64),
+            Some(2)
+        );
+        assert_eq!(
+            wan_change(Some(&a), false, Some(&redial)).map(|v| v as u64),
+            Some(2)
+        );
         let other = wan("wwan0", "198.51.100.7");
-        assert_eq!(wan_change(Some(&a), true, Some(&other)), Some(3));
-        assert_eq!(wan_change(Some(&a), false, Some(&other)), Some(3));
+        assert_eq!(
+            wan_change(Some(&a), true, Some(&other)).map(|v| v as u64),
+            Some(3)
+        );
+        assert_eq!(
+            wan_change(Some(&a), false, Some(&other)).map(|v| v as u64),
+            Some(3)
+        );
     }
 
     #[test]

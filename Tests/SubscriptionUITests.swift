@@ -237,12 +237,6 @@ final class SubscriptionUITests: XCTestCase {
 
     // MARK: Storage
 
-    private final class MemorySecrets: SecretStore {
-        var value: String?
-        func read() throws -> String? { value }
-        func write(_ value: String?) throws { self.value = value }
-    }
-
     func testBackupKeepsTheURLsInTheirOwnSecretItemAndNeverInTheFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-sub-backup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -345,6 +339,8 @@ final class SubscriptionUITests: XCTestCase {
 
         let mixed = SubscriptionRow.make(subscription: sub, state: SubscriptionState(id: "ab12", nodes: 1, used: 500_000_000, total: 10_000_000_000), calendar: calendar)
         XCTAssertEqual(mixed.usage, "500 MB / 10 GB", "different units keep both")
+        let binary = SubscriptionRow.make(subscription: sub, state: SubscriptionState(id: "ab12", nodes: 1, used: 92_556_000_000, total: 200 << 30), calendar: calendar)
+        XCTAssertEqual(binary.usage, "86.2 / 200 GB", "a plan sold in 1024s reads as it was sold")
         XCTAssertNil(SubscriptionRow.make(subscription: sub, state: SubscriptionState(id: "ab12", nodes: 1)).usage)
 
         let plain = SubscriptionRow.make(subscription: sub, state: SubscriptionState(id: "ab12", nodes: 5, updatedAt: ms(60)), now: now)
@@ -486,12 +482,13 @@ final class SubscriptionUITests: XCTestCase {
 
     func testNodeServersCarryHostAndPortOnly() throws {
         let json = """
-        {"running":true,"subscriptions":[{"id":"ab12","nodes":3,"nodeList":[
+        [{"id":"ab12","nodes":3,"nodeList":[
           {"name":"a","type":"vless","server":"hk.example.com:443"},
           {"name":"b","type":"ss","server":"https://user:pw@evil.example.com/path?token=\(token)"},
-          {"name":"c","type":"trojan"}]}]}
+          {"name":"c","type":"trojan"}]}]
         """
-        let report = try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8))
+        let states = try JSONDecoder().decode([SubscriptionState].self, from: Data(json.utf8))
+        let report = CoreStatusReport(running: true, subscriptions: states)
         XCTAssertEqual(report.subscriptions[0].nodeList.map(\.server), ["hk.example.com:443", nil, nil])
         let subs: [RoutingProfile.Subscription] = [.init(id: "ab12", name: "极光云")]
         let sections = SubscriptionNodeSection.sections(subscriptions: subs, states: ["ab12": report.subscriptions[0]])
@@ -502,11 +499,12 @@ final class SubscriptionUITests: XCTestCase {
 
     func testNodeFactsDecodeWithAndWithoutTheNewFields() throws {
         let json = """
-        {"running":true,"subscriptions":[{"id":"ab12","nodes":2,"nodeList":[
+        [{"id":"ab12","nodes":2,"nodeList":[
           {"name":"old","type":"vless","server":"hk.example.com:443"},
-          {"name":"new","type":"vless","server":"hk.example.com:443","transport":"tcp","security":"reality","sni":"www.example.com","flow":"xtls-rprx-vision"}]}]}
+          {"name":"new","type":"vless","server":"hk.example.com:443","transport":"tcp","security":"reality","sni":"www.example.com","flow":"xtls-rprx-vision"}]}]
         """
-        let list = try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8)).subscriptions[0].nodeList
+        let states = try JSONDecoder().decode([SubscriptionState].self, from: Data(json.utf8))
+        let list = CoreStatusReport(running: true, subscriptions: states).subscriptions[0].nodeList
         XCTAssertEqual([list[0].transport, list[0].security, list[0].sni, list[0].flow], [nil, nil, nil, nil])
         XCTAssertEqual([list[1].transport, list[1].security, list[1].sni, list[1].flow], ["tcp", "reality", "www.example.com", "xtls-rprx-vision"])
         // A state cached before NI1 encodes and decodes unchanged.
@@ -606,15 +604,16 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertEqual(SubscriptionFailure.text(kind: "parse", reason: "the subscription has no usable proxies (3 entries skipped)"), "没有可用节点")
     }
 
-    func testStatusReportDecodesSubscriptionsAndSanitizesThem() throws {
+    func testStatusReportSanitizesSubscriptions() throws {
+        XCTAssertFalse(SubscriptionFailure.isValidID("bad id!"))
         let json = """
-        {"running":true,"subscriptions":[
+        [
           {"id":"ab12","nodes":2,"used":5,"total":10,"updatedAt":1700000000000,"error":"download","reason":"the server answered 502 https://x.example.com/?t=\(token)",
            "nodeList":[{"name":"香港 01","type":"vless"},{"name":"日本 01","type":"hysteria2"}]},
-          {"id":"bad id!","nodes":1},
-          {"id":"cd34","nodes":0,"error":"<script>","reason":"secret text"}]}
+          {"id":"cd34","nodes":0,"error":"<script>","reason":"secret text"}]
         """
-        let report = try JSONDecoder().decode(CoreStatusReport.self, from: Data(json.utf8))
+        let states = try JSONDecoder().decode([SubscriptionState].self, from: Data(json.utf8))
+        let report = CoreStatusReport(running: true, subscriptions: states)
         XCTAssertEqual(report.subscriptions.map(\.id), ["ab12", "cd34"])
         XCTAssertEqual(report.subscriptions[0].reason, "the server answered 502")
         XCTAssertEqual(report.subscriptions[0].nodeList.map(\.name), ["香港 01", "日本 01"])
@@ -690,7 +689,7 @@ final class SubscriptionUITests: XCTestCase {
             SubscriptionState(id: "ab12", nodes: 1, error: "download", reason: "the server answered 403", nodeList: [.init(name: "香港 01", type: "vless")])])
         let input = DiagnosticsBundle.Input(
             appVersion: "1", appBuild: "1", coreVersion: nil, macOSVersion: "26", extensionState: .activated, proxyStatus: "运行中",
-            routingPaused: false, runtime: runtime, coreCrashLog: nil, rules: config.rules, profile: config.profile, shareLinks: config.shareLinks)
+            routingPaused: false, runtime: runtime, rules: config.rules, profile: config.profile, shareLinks: config.shareLinks)
         let text = DiagnosticsBundle.entries(for: input).map { String(decoding: $0.data, as: UTF8.self) }.joined(separator: "\n")
             + String(decoding: DiagnosticsBundle.zip(for: input), as: UTF8.self)
         for secret in [token, "sub.example.com", "secretURLs", "api/v1/link"] {

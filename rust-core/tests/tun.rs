@@ -149,6 +149,66 @@ fn dns_both_families_atomic_batch_and_invalid_checksum() {
 }
 
 #[test]
+fn network_change_resets_established_tun_dns_tcp_and_releases_slots() {
+    const DNS: &str = "198.18.0.2";
+    let core = Core::start(r#"{"version":1,"dns":{"tunServers":["198.18.0.2"],"fakeIpRange":"198.18.0.1/16"},"rules":"MATCH,REJECT"}"#).unwrap();
+    let t = core.tunnel(1500, "", "", "", false).unwrap();
+    let wait_for_counts = |expected: u64| {
+        let start = std::time::Instant::now();
+        loop {
+            let status: serde_json::Value = serde_json::from_str(&core.status().unwrap()).unwrap();
+            if status["activeFlows"] == expected && status["traffic"]["tunTcpCurrent"] == expected {
+                break;
+            }
+            assert!(
+                start.elapsed() < WAIT,
+                "expected {expected} TCP flows, got {status}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let send = |port, seq, ack| {
+        let mut input = frame(DNS, 53, &[], Some((seq, ack)));
+        let mut tcp = TcpPacket::new_unchecked(&mut input[25..]);
+        tcp.set_src_port(port);
+        tcp.fill_checksum(&IpAddress::v4(10, 1, 0, 9), &IpAddress::v4(198, 18, 0, 2));
+        t.inject(&input).unwrap();
+    };
+    let open = |port| {
+        send(port, 7, None);
+        let syn = receive(&t);
+        let p = TcpPacket::new_checked(&syn[0][20..]).unwrap();
+        assert!(p.syn() && p.ack() && p.dst_port() == port);
+        send(port, 8, Some(p.seq_number().0.wrapping_add(1)));
+    };
+    let mut ports: std::collections::HashSet<u16> = (35000..35032).collect();
+    for &port in &ports {
+        open(port);
+    }
+    wait_for_counts(ports.len() as u64);
+    let event = |online, change| {
+        let req = json!({"op":"network","online":online,"change":change});
+        let response: serde_json::Value =
+            serde_json::from_str(&core.control(&req.to_string()).unwrap()).unwrap();
+        response["closed"].as_u64().unwrap()
+    };
+    assert_eq!(event(false, 1), 0);
+    assert_eq!(event(true, 0), 0);
+    assert_eq!(event(true, 3), ports.len() as u64);
+    // Every old socket must reset without relying on a final ACK or the
+    // DNS stream's 15s timeout. A new connection can reuse the same tuple.
+    while !ports.is_empty() {
+        for packet in receive(&t) {
+            let tcp = TcpPacket::new_checked(&packet[20..]).unwrap();
+            assert!(tcp.rst() && ports.remove(&tcp.dst_port()));
+        }
+    }
+    wait_for_counts(0);
+    open(35000);
+    wait_for_counts(1);
+}
+
+#[test]
 fn edns_large_answer_truncates_at_tun_mtu_then_succeeds_over_tcp() {
     use simple_dns::{rdata::OPT, PacketFlag, ResourceRecord};
     const DNS: &str = "10.73.0.2";

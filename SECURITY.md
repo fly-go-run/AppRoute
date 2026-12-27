@@ -7,6 +7,7 @@
 - **零遥测**：AppRoute 不包含任何分析 SDK、崩溃上报服务或后台统计。
 - **凭证与导出**　Apple 客户端使用系统钥匙串和受保护的配置存储。Android 使用应用私有存储及 Android Keystore。导出含节点或订阅的 `.approute` 文件时请设置强密码。不要公开订阅地址、路由器 YAML、备份文件或 Tailscale 身份目录。
 - **自定义模块**　脚本和改写可能接触匹配的请求或响应。启用前检查脚本来源、作用域与更新地址。详见[模块说明](docs/route-modules.md)。
+- **国内 DNS 补查**　使用默认规则时，未分类的域名如果解析到境外地址并将走代理，内核可能向国内公共 DNS（119.29.29.29、180.76.76.76）或当前网络的 DNS 补查一次。对方会看到这个域名。严格代理、拦截和内网域名不补查。Linux 和 OpenWrt 把 `dns.cn_ip_fallback` 设为空字符串可关闭，详见 [Rust 内核文档](rust-core/README.md)。
 - **诊断信息**　日志和连接记录可能包含域名、IP 和设备信息。分享前检查并脱敏。
 - **透明的内置规则集**：默认分流规则集来源于公开仓库 [approute-rules](https://github.com/fly-go-run/approute-rules)（每日由 GitHub Actions 从 v2fly、APNIC、Google、Telegram 等公开上游构建），可在本地离线运行，也可按需替换为自己的规则集。
 

@@ -18,8 +18,7 @@
 //! - Apple: the user rules and profile shipped by DefaultProfile.swift (the
 //!   tests/fixtures copies, which Tests/ProfileMigrationTests.swift
 //!   keeps equal), with no intranet suffixes of the owner's.
-//! - Router: DEFAULT_RULES, default rule sets and intranet suffixes parsed
-//!   from src/router/config.rs, which compiles only with `router` on Linux.
+//! - Router: use the same compiled gateway preset as the Linux daemon.
 //! - Host bypasses (macOS LAN1 hand-off, R66S nftables) are asserted beside
 //!   the core verdict, never instead of it.
 //!
@@ -262,8 +261,8 @@ fn android_document() -> &'static (String, Value) {
             RUST_TUNNEL_KT,
             &[
                 r#"Mode.RULE -> d.getString("rules")"#,
-                r#"Mode.GLOBAL -> "MATCH,节点选择""#,
-                r#"Mode.DIRECT -> "MATCH,DIRECT""#,
+                r#"Mode.GLOBAL -> ProxyDefaults.MATCH_GLOBAL"#,
+                r#"Mode.DIRECT -> ProxyDefaults.MATCH_DIRECT"#,
             ],
         );
         requires(
@@ -316,39 +315,25 @@ struct RouterSource {
     intranet: Vec<String>,
 }
 
-/// The router module compiles only with `--features router` on Linux, which
-/// no test build here has. Parse the definitions it composes from.
+/// Read the production preset without parsing Rust source or reimplementing URLs.
 fn router_source() -> &'static RouterSource {
     static SRC: OnceLock<RouterSource> = OnceLock::new();
     SRC.get_or_init(|| {
         requires(
             ROUTER_CONFIG,
             &[
-                r#""global" => lines.push("MATCH,节点选择".into()),"#,
-                r#""direct" => lines.push("MATCH,DIRECT".into()),"#,
-                "lines.push(DEFAULT_RULES.into())",
-                r#""AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,approute)),DIRECT\n""#,
-                r#""url":format!("https://github.com/fly-go-run/approute-rules/raw/release/{path}.txt"),"#,
-                r#""behavior":if path.starts_with("geoip/") {"ipcidr"} else {"domain"},"#,
-                r#""format":"text","interval":86400"#,
+                "lines.push(crate::defaults::MATCH_GLOBAL.into())",
+                "lines.push(crate::defaults::MATCH_DIRECT.into())",
+                "lines.push(crate::defaults::GATEWAY.rules.into())",
+                "crate::defaults::GATEWAY.sets()",
+                "crate::builtin::intranet_rule(suffix)",
             ],
         );
-        let names = quoted(between(ROUTER_CONFIG, "fn defaults() -> Vec<Value> {", "]"));
-        let rule_sets = names
-            .chunks(2)
-            .map(|p| {
-                let (name, path) = (&p[0], &p[1]);
-                json!({"name":name,
-                    "url":format!("https://github.com/fly-go-run/approute-rules/raw/release/{path}.txt"),
-                    "behavior":if path.starts_with("geoip/") {"ipcidr"} else {"domain"},
-                    "format":"text","interval":86400})
-            })
-            .collect();
+        let preset = approute_rust::platform::gateway_preset();
         RouterSource {
-            default_rules: between(ROUTER_CONFIG, "const DEFAULT_RULES: &str = \"", "\";")
-                .to_owned(),
-            rule_sets,
-            intranet: quoted(between(ROUTER_CONFIG, "let mut intranet = vec![", "];")),
+            default_rules: preset.rules.to_owned(),
+            rule_sets: preset.sets,
+            intranet: preset.intranet.iter().map(|s| s.to_string()).collect(),
         }
     })
 }
@@ -379,12 +364,20 @@ fn hosts_request_the_builtin_rules() {
 }
 
 /// The host bypass tables, regenerated from LocalNetwork.swift and
-/// conformance/router-nftables.sh.
+/// deploy/linux/openwrt/nftables.sh.
 #[test]
 fn host_tables_match_sources() {
     const LOCAL_NETWORK: &str = include_str!("../../TransparentProxy/Logic/LocalNetwork.swift");
-    const NFTABLES: &str = include_str!("conformance/router-nftables.sh");
-    let ranges = quoted(between(LOCAL_NETWORK, "static let ranges = [", "]"));
+    const NFTABLES: &str = include_str!("../../deploy/linux/openwrt/nftables.sh");
+    requires(
+        LOCAL_NETWORK,
+        &[
+            "static let ranges = ProxyDefaults.lan",
+            "static let excluded = [ProxyDefaults.tailnet]",
+        ],
+    );
+    let defaults = include_str!("../../Shared/ProxyDefaults.swift");
+    let ranges = quoted(between(defaults, "static let lan = [", "]"));
     let link = quoted(between(
         LOCAL_NETWORK,
         "static let linkScopedRanges = [",
@@ -397,7 +390,7 @@ fn host_tables_match_sources() {
         .collect();
     macos.extend(link.iter().map(|r| format!("any {r}")));
     macos.extend(
-        quoted(between(LOCAL_NETWORK, "static let excluded = [", "]"))
+        quoted(between(defaults, "static let tailnet = ", "\n"))
             .iter()
             .map(|r| format!("not {r}")),
     );
@@ -453,6 +446,36 @@ fn production_sources_parse() {
         .as_array()
         .is_some_and(|s| !s.is_empty()));
     assert!(apple_mode_markers().0.starts_with("# "));
+}
+
+/// Apple inputs are the fixtures verified by ProfileMigrationTests, Android
+/// comes from the production document ABI and Linux uses the compiled preset.
+#[test]
+fn presets_agree_on_providers_and_defaults_but_keep_explicit_modes() {
+    let grouped = Profile::Macos.app_profile();
+    let common = grouped["ruleSets"].as_array().unwrap();
+    for profile in Profile::ALL {
+        let user = "DOMAIN,custom.example,REJECT".to_owned();
+        let rules = profile.compose(std::slice::from_ref(&user), Mode::Rule);
+        assert!(
+            rules.ends_with("RULE-SET,geoip-cn,DIRECT\nMATCH,节点选择"),
+            "{profile}"
+        );
+        assert!(rules.find(&user).unwrap() < rules.find("RULE-SET,geoip-cn,").unwrap());
+        let input = profile.app_profile();
+        for set in input["ruleSets"].as_array().unwrap() {
+            let reference = common.iter().find(|s| s["name"] == set["name"]).unwrap();
+            assert_eq!(set, reference, "{profile}");
+        }
+        for mode in [Mode::Global, Mode::Direct] {
+            let explicit = profile.compose(std::slice::from_ref(&user), mode);
+            assert!(!explicit.contains("RULE-SET,geoip-cn,"));
+            assert!(!explicit.contains(&user));
+            assert!(explicit
+                .lines()
+                .any(|line| line == format!("MATCH,{}", mode.matched().unwrap())));
+        }
+    }
 }
 
 fn host_route() -> Route {
@@ -1305,9 +1328,9 @@ fn hosts_send_the_network_levels() {
     requires(
         ROUTER_MONITOR,
         &[
-            "Some(last) if last.interface != next.interface => Some(3),",
-            "Some(last) if last.addresses != next.addresses => Some(2),",
-            "return online.then_some(1);",
+            "Some(last) if last.interface != next.interface => Some(NetworkChange::Other),",
+            "Some(last) if last.addresses != next.addresses => Some(NetworkChange::Path),",
+            "return online.then_some(NetworkChange::Offline);",
             "watch_wan(rt, state);",
             "s.network(&req, &Handle::current())",
         ],

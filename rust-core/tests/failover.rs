@@ -274,3 +274,57 @@ async fn overlapping_groups_share_checks_and_rule_updates_keep_measurements() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn mobile_same_path_wakes_skip_recent_checks_but_a_path_change_reprobes() {
+    use approute_rust::platform::{Platform, Target};
+    for target in [Target::Ios, Target::Android] {
+        let (primary, first) = listener().await;
+        let port = listener().await.1;
+        let mut cfg = config(port, first, listener().await.1);
+        cfg["groups"][0]["members"] = json!(["primary"]);
+        let core = Core::start_for(&cfg.to_string(), Platform::for_target(target)).unwrap();
+        timeout(LIMIT, async {
+            let (mut probe, _) = primary.accept().await.unwrap();
+            assert!(read_headers(&mut probe)
+                .await
+                .starts_with(b"CONNECT check.test:80 "));
+            probe.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            assert!(read_headers(&mut probe).await.starts_with(b"GET /path "));
+            probe
+                .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+                .await
+                .unwrap();
+            while !control(&core, json!({"op":"status"}))["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g["name"] == "auto" && g["members"][0]["delayMs"].is_number())
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // Make this an active group. An unused group would skip both kinds of wakes.
+            let mut app = request(port).await;
+            let (mut node, _) = primary.accept().await.unwrap();
+            assert!(read_headers(&mut node)
+                .await
+                .starts_with(b"CONNECT end.test:443 "));
+            node.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            assert!(read_headers(&mut app).await.starts_with(b"HTTP/1.1 200"));
+            for _ in 0..6 {
+                control(&core, json!({"op":"network","online":false,"change":1}));
+                control(&core, json!({"op":"network","online":true,"change":0}));
+                assert!(timeout(Duration::from_millis(35), primary.accept())
+                    .await
+                    .is_err());
+            }
+            control(&core, json!({"op":"network","online":true,"change":2}));
+            let (mut fresh, _) = primary.accept().await.unwrap();
+            assert!(read_headers(&mut fresh)
+                .await
+                .starts_with(b"CONNECT check.test:80 "));
+        })
+        .await
+        .unwrap();
+    }
+}

@@ -17,21 +17,15 @@ final class PolicySync {
     }
 
     struct Hooks {
-        /// Writes the snapshots to the NE preferences with the rest of the current configuration and returns the rules
-        /// text that was written alongside them. `paused` is the last pause state this queue saved, so a policy edit
-        /// never writes a newer pause state than the extension was told about, and the other way round.
+        /// Save the policies with the stored pause flag and return the rules written alongside them.
         var save: @MainActor (_ policies: [AppPolicy], _ paused: Bool) async throws -> String
         var delivery: @MainActor () -> Delivery
         /// The rules text as currently stored (for sends that follow no save).
         var currentRules: @MainActor () -> String
         /// Sends `applyRouting` and returns the reply data (nil when the extension did not answer).
         var send: @MainActor (_ policies: [AppPolicy], _ rules: String) async throws -> Data?
-        /// Sends `setRoutingPaused` and returns the reply data (nil when the extension did not answer).
-        var sendPaused: @MainActor (_ paused: Bool) async throws -> Data?
         /// The newest edit could not be saved: put the in-memory list back to what is stored.
         var rollback: @MainActor (_ persisted: [AppPolicy]) -> Void
-        /// The newest pause change could not be saved: put the in-memory flag back to what is stored.
-        var rollbackPaused: @MainActor (_ persisted: Bool) -> Void
         var applied: @MainActor (_ missingTargets: [String]) -> Void
         var report: @MainActor (_ message: String) -> Void
         /// Sends `applyNodes` and returns the reply data (nil when the extension did not answer).
@@ -52,14 +46,13 @@ final class PolicySync {
 
     /// Policies as last written to the NE preferences by this queue (or loaded at start).
     private(set) var persisted: [AppPolicy]
-    /// The pause state as last written to the NE preferences by this queue (or loaded at start).
+    /// Preserve the legacy pause flag until configuration load or start clears it.
     private(set) var persistedPaused: Bool
     /// The rules text as last written to the NE preferences by this queue (nil until known: a rules edit that
     /// fails then has nothing to roll back to).
     private(set) var persistedRules: String?
     /// Saved, but not yet delivered to a running extension.
     private(set) var unsent = false
-    private(set) var unsentPaused = false
     private(set) var unsentNodes = false
     /// A profile change, or nodes and rules together, saved but not yet delivered: goes out as one `applyConfiguration`.
     private(set) var unsentConfiguration = false
@@ -67,11 +60,10 @@ final class PolicySync {
     private var pendingJobs = 0
     var isIdle: Bool { pendingJobs == 0 }
     /// Nothing queued and nothing saved that the extension has not been told: the running core holds what is stored.
-    var isSettled: Bool { isIdle && !unsent && !unsentPaused && !unsentNodes && !unsentConfiguration }
+    var isSettled: Bool { isIdle && !unsent && !unsentNodes && !unsentConfiguration }
 
     private let hooks: Hooks
     private var latestVersion = 0
-    private var latestPausedVersion = 0
     private var tail: Task<Void, Never>?
 
     init(persisted: [AppPolicy] = [], persistedPaused: Bool = false, hooks: Hooks) {
@@ -92,7 +84,6 @@ final class PolicySync {
     /// A start wrote this pause state together with the rest of the configuration.
     func resetPersistedPaused(_ paused: Bool) {
         persistedPaused = paused
-        unsentPaused = false
     }
 
     /// Queues an edit with its snapshot; returns at once.
@@ -100,13 +91,6 @@ final class PolicySync {
         latestVersion += 1
         let version = latestVersion
         enqueue { [self] in await saveAndDeliver(policies, version: version) }
-    }
-
-    /// Queues a pause (true) or resume (false); returns at once.
-    func submitPaused(_ paused: Bool) {
-        latestPausedVersion += 1
-        let version = latestPausedVersion
-        enqueue { [self] in await savePausedAndDeliver(paused, version: version) }
     }
 
     /// The configuration editor saved (outside this queue, already in the NE preferences): tell the extension. A change
@@ -156,8 +140,7 @@ final class PolicySync {
     }
 
     /// The extension became connected (a start, or the app found it running): send what is stored, which also tells
-    /// which targets are missing. Skipped when there is nothing to tell. A pause saved while it was still starting
-    /// is sent too (the extension may have read the configuration before it was written).
+    /// which targets are missing. Skipped when there is nothing to tell.
     func connected() {
         enqueue { [self] in
             guard hooks.delivery() == .now else { return }
@@ -168,7 +151,6 @@ final class PolicySync {
                 if unsentNodes { await deliverNodes(hooks.currentShareLinks(), configurationEdit: false) }
                 if !persisted.isEmpty || unsent { await deliver(persisted, rules: hooks.currentRules()) }
             }
-            if unsentPaused { await deliverPaused(persistedPaused) }
         }
     }
 
@@ -272,36 +254,5 @@ final class PolicySync {
             hooks.report("已保存，但没有生效：\(error.localizedDescription)")
         }
         return false
-    }
-}
-
-extension PolicySync {
-    fileprivate func savePausedAndDeliver(_ paused: Bool, version: Int) async {
-        do {
-            _ = try await hooks.save(persisted, paused)
-        } catch {
-            if version == latestPausedVersion { hooks.rollbackPaused(persistedPaused) }
-            hooks.report("无法保存：\(error.localizedDescription)")
-            return
-        }
-        persistedPaused = paused
-        switch hooks.delivery() {
-        case .now: await deliverPaused(paused)
-        case .later: unsentPaused = true
-        case .never: unsentPaused = false
-        }
-    }
-
-    fileprivate func deliverPaused(_ paused: Bool) async {
-        guard hooks.delivery() == .now else { unsentPaused = true; return }
-        do {
-            let outcome = ProviderExchange.interpret(try await hooks.sendPaused(paused))
-            unsentPaused = outcome.error != nil
-            if let status = outcome.status { hooks.statusReported(status) }
-            if let error = outcome.error { hooks.report("已保存，但没有生效：\(error)") }
-        } catch {
-            unsentPaused = true
-            hooks.report("已保存，但没有生效：\(error.localizedDescription)")
-        }
     }
 }

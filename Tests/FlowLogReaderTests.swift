@@ -1,19 +1,6 @@
 import XCTest
 
-final class FlowLogReaderTests: XCTestCase {
-    private var dir: URL!
-    private var log: URL { dir.appendingPathComponent("flows.jsonl") }
-    private var rotated: URL { dir.appendingPathComponent("flows.1.jsonl") }
-
-    override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("AppRouteTests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws {
-        try? FileManager.default.removeItem(at: dir)
-    }
-
+final class FlowLogReaderTests: FlowLogTestCase {
     // MARK: helpers
 
     private func line(_ host: String) throws -> Data {

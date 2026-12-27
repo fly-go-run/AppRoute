@@ -37,8 +37,7 @@ struct OutboundModePicker: View {
         NeutralSegmentedControl(segments: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
                                 selection: Binding(get: { controller.outboundMode }, set: { set($0) }),
                                 accessibilityLabel: "出站模式")
-            // Nothing to switch while the core is down or still starting.
-            .disabled(!controller.canEditPolicies || !controller.isCoreServing)
+            .disabled(!controller.canSwitchMode)
             .help(OutboundMode.controlHelp)
     }
 

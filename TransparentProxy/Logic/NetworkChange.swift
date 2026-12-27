@@ -82,13 +82,16 @@ struct NetworkFingerprint: Equatable, Sendable {
     /// these without touching the identity.
     var routeIPv4: String?
     var routeIPv6: String?
+    /// Successive VPNs may reuse the same utun name and resolver address.
+    var tunnelServiceV4: String?
+    var tunnelServiceV6: String?
     /// Every physical interface that has an IPv4 address, with its addresses (VPN, AWDL, bridge and the like left out): a
     /// dock that comes or goes shows here.
     var physicalAddresses: [String: [String]]
 
     init(satisfied: Bool, primaryInterface: String?, hasIPv4: Bool, ipv4Addresses: [String] = [], hasIPv6: Bool,
          gateways: [String], dnsServers: [String], routeIPv4: String? = nil, routeIPv6: String? = nil,
-         physicalAddresses: [String: [String]] = [:]) {
+         physicalAddresses: [String: [String]] = [:], serviceIPv4: String? = nil, serviceIPv6: String? = nil) {
         self.satisfied = satisfied
         self.primaryInterface = primaryInterface
         self.hasIPv4 = hasIPv4
@@ -99,6 +102,8 @@ struct NetworkFingerprint: Equatable, Sendable {
         self.dnsServers = dnsServers.sorted()
         self.routeIPv4 = routeIPv4
         self.routeIPv6 = routeIPv6
+        self.tunnelServiceV4 = routeIPv4.map(Self.isVirtualInterface) == true ? serviceIPv4 : nil
+        self.tunnelServiceV6 = routeIPv6.map(Self.isVirtualInterface) == true ? serviceIPv6 : nil
         self.physicalAddresses = physicalAddresses.mapValues { $0.sorted() }
     }
 
@@ -135,6 +140,7 @@ struct NetworkFingerprint: Equatable, Sendable {
             return .interfaces
         }
         if routeIPv4 != previous.routeIPv4 || physicalAddresses != previous.physicalAddresses { return .interfaces }
+        if tunnelServiceV4 != previous.tunnelServiceV4 || tunnelServiceV6 != previous.tunnelServiceV6 { return .interfaces }
         if let was = previous.routeIPv6, let now = routeIPv6, was != now { return .interfaces }
         // What is left: the DNS servers and IPv6 appearing (its default route with it).
         return dnsServers != previous.dnsServers || hasIPv6 != previous.hasIPv6 || routeIPv6 != previous.routeIPv6 ? .minor : .same
@@ -147,8 +153,8 @@ struct NetworkChangeDecider: Sendable {
     private(set) var connectivity: NetworkConnectivity = .online
 
     /// After a wake the path the system reports first may still be the old one: while this is set, the next settled update is
-    /// compared with the state from before the sleep too, and reported only when it is a bigger change than the wake event
-    /// already told the core.
+    /// compared with the state from before sleep too. A second route move must
+    /// also reset the sessions the core just opened on the first wake path.
     private var wakeGrace: (baseline: NetworkFingerprint, reported: NetworkChange, fingerprint: NetworkFingerprint?)?
 
     /// A path update that survived the debounce.
@@ -169,6 +175,10 @@ struct NetworkChangeDecider: Sendable {
             lastOnline = fingerprint
             if grace.fingerprint == fingerprint { return nil }
             let change = fingerprint.change(from: grace.baseline)
+            if let wake = grace.fingerprint {
+                let sinceWake = fingerprint.change(from: wake)
+                if sinceWake >= .interfaces { return .online(sinceWake) }
+            }
             return change > grace.reported ? .online(change) : nil
         }
         defer { lastOnline = fingerprint }

@@ -217,7 +217,7 @@ internal fun Navigation(current: Section, modifier: Modifier, select: (Section) 
 /** One section wide; lifted a little while a finger is down, but never past the pill. */
 @Composable
 private fun Block(slide: Slide, modifier: Modifier) {
-    val fill = selectedColors.fill
+    val fill = navigationFill
     val way = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val lift = animateFloatAsState(if (slide.over != null) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 700f), label = "lift")
     Box(modifier) {
@@ -234,7 +234,7 @@ private fun Block(slide: Slide, modifier: Modifier) {
 @Composable
 private fun Tab(s: Section, on: Boolean, slide: Slide, modifier: Modifier, select: () -> Unit) {
     val plain = MaterialTheme.colorScheme.onSurfaceVariant
-    val selected = selectedColors.text
+    val selected = MaterialTheme.colorScheme.onSurface
     // Labels grow with the system's font only so far: never past the icons.
     val scale = LocalDensity.current.fontScale
     val cap = minOf(scale, 1.3f) / scale
@@ -250,7 +250,7 @@ private fun Tab(s: Section, on: Boolean, slide: Slide, modifier: Modifier, selec
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(24.dp).drawBehind { with(icon) { draw(size, colorFilter = ColorFilter.tint(tint())) } })
         BasicText(s.title, Modifier.padding(top = 5.dp), maxLines = 1,
-            style = TextStyle(fontSize = 12.sp * cap, lineHeight = 16.sp * cap, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium),
+            style = TextStyle(fontFamily = SystemFont, fontSize = 12.sp * cap, lineHeight = 16.sp * cap, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium),
             color = tint)
     }
 }

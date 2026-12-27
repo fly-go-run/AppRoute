@@ -33,18 +33,14 @@ final class PollGateTests: XCTestCase {
 /// PERF9-B follow-up: a closed window does not cancel its page's task, so each poll loop asks `WindowVisibilityFlag` itself.
 @MainActor
 final class PollPauseTests: XCTestCase {
-    private final class CountingAPI: ControllerAPI, @unchecked Sendable {
+    private final class CountingAPI: TestController, @unchecked Sendable {
         private let lock = NSLock()
         private var proxyCalls = 0
         private var connectionCalls = 0
         var proxies: Int { lock.withLock { proxyCalls } }
         var connections: Int { lock.withLock { connectionCalls } }
         func proxies() async throws -> ProxiesResponse { lock.withLock { proxyCalls += 1 }; return ProxiesResponse(proxies: [:]) }
-        func select(group: String, node: String) async throws {}
-        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
         func connections() async throws -> ConnectionsResponse { lock.withLock { connectionCalls += 1 }; return .init(connections: []) }
-        func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
-        func updateRuleProvider(name: String) async throws {}
     }
 
     private let tick: Duration = .milliseconds(20)

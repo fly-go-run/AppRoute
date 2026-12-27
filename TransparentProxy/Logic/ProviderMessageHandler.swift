@@ -37,9 +37,8 @@ enum CoreErrorRedactor {
     }
 }
 
-/// What `AppRouteCoreStatus()` reports (H1a: a small JSON with `running` and the last start error, already redacted).
-/// Decoded tolerantly; the text is still run through `CoreErrorRedactor.statusMessage` before it leaves the extension.
-struct CoreStatusReport: Decodable, Equatable, Sendable {
+/// In-process snapshot from EmbeddedCore. Only ExtensionRuntimeStatus crosses the provider boundary.
+struct CoreStatusReport: Equatable, Sendable {
     var running: Bool
     var error: String?
     /// Rule sets whose last download or parse failed: set name -> `download` | `parse` (a fixed kind, never the URL or core text).
@@ -47,19 +46,16 @@ struct CoreStatusReport: Decodable, Equatable, Sendable {
     /// The subscriptions as the core reports them (sanitized: fixed kinds and reasons, node names and protocols only).
     var subscriptions: [SubscriptionState] = []
     /// The built-in Tailscale node's summary, as the core reports it; never carries peers or the login link here.
-    var tailscale: TailscaleStatus?
+    let tailscale: TailscaleStatus?
     /// The network state the core reports (`online`, `offline`, `asleep`, `checking`, `noInternet`, `needsLogin`); nil when
     /// absent or not one of those.
     var network: ExtensionNetworkState?
     /// Today's bytes through the core; nil when absent or malformed (unknown, never 0).
     var traffic: TrafficToday?
-    /// The core's content-free V2 summary line (counts and option names, no node name or server); nil when absent or empty.
+    /// Counts of skipped nodes. The wire field retains its original name.
     var v2Summary: String?
     /// The core cannot save the fake-IP pool; false when absent.
     var fakeIPPersistFailing = false
-
-    private enum Keys: String, CodingKey { case running, error, lastError, ruleSets, subscriptions, tailscale, network, traffic, v2, fakeIPPersistFailing }
-    private struct RuleSet: Decodable { var name: String; var error: String? }
 
     init(running: Bool, error: String? = nil, ruleSetErrors: [String: String] = [:], subscriptions: [SubscriptionState] = [],
          tailscale: TailscaleStatus? = nil, network: ExtensionNetworkState? = nil, traffic: TrafficToday? = nil,
@@ -67,33 +63,12 @@ struct CoreStatusReport: Decodable, Equatable, Sendable {
         self.running = running
         self.error = error
         self.ruleSetErrors = ruleSetErrors
-        self.subscriptions = subscriptions
-        self.tailscale = tailscale
+        self.subscriptions = subscriptions.map { $0.sanitized() }
+        self.tailscale = tailscale?.summary
         self.network = network
         self.traffic = traffic
         self.v2Summary = v2Summary
         self.fakeIPPersistFailing = fakeIPPersistFailing
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: Keys.self)
-        running = try container.decode(Bool.self, forKey: .running)
-        let text = try container.decodeIfPresent(String.self, forKey: .error)
-            ?? container.decodeIfPresent(String.self, forKey: .lastError)
-        error = text.flatMap { $0.isEmpty ? nil : $0 }
-        let sets = (try? container.decodeIfPresent([RuleSet].self, forKey: .ruleSets)) ?? []
-        for set in sets {
-            // Anything but the two kinds the core defines is dropped rather than passed on.
-            if let kind = set.error, ["download", "parse"].contains(kind) { ruleSetErrors[set.name] = kind }
-        }
-        let states = (try? container.decodeIfPresent([SubscriptionState].self, forKey: .subscriptions)) ?? []
-        subscriptions = states.filter { SubscriptionFailure.isValidID($0.id) }.map { $0.sanitized() }
-        // The periodic status never holds the one-time login link, whatever the core sent.
-        tailscale = (try? container.decodeIfPresent(TailscaleStatus.self, forKey: .tailscale))?.summary
-        network = (try? container.decodeIfPresent(String.self, forKey: .network)).flatMap { $0 }.flatMap(ExtensionNetworkState.init(rawValue:))
-        traffic = (try? container.decodeIfPresent(TrafficToday.self, forKey: .traffic)).flatMap { $0 }
-        v2Summary = (try? container.decodeIfPresent(String.self, forKey: .v2)).flatMap { $0 }.flatMap { $0.isEmpty ? nil : $0 }
-        fakeIPPersistFailing = (try? container.decodeIfPresent(Bool.self, forKey: .fakeIPPersistFailing)).flatMap { $0 } ?? false
     }
 }
 
@@ -417,7 +392,7 @@ enum ProviderMessageHandler {
                                       groupIssues: running && !snapshot.groupIssues.isEmpty ? snapshot.groupIssues.sorted() : nil,
                                       ruleSetErrors: running ? core?.ruleSetErrors.nilIfEmpty : nil,
                                       subscriptions: running ? core?.subscriptions.nilIfEmpty : nil,
-                                      tailscale: running ? core?.tailscale?.summary : nil,
+                                      tailscale: running ? core?.tailscale : nil,
                                       network: core?.network,
                                       traffic: running ? core?.traffic : nil,
                                       v2Summary: running ? core?.v2Summary : nil,

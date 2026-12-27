@@ -110,10 +110,6 @@ void ar_core_stop(ArCore *);
 // ---- Strings and documents ----
 
 void ar_string_free(char *);
-// Explicit blocking subscription request: verified HTTPS, or plain HTTP when
-// the URL says so. Use "" for standard trust roots.
-// On success the caller must release the UTF-8 body with ar_string_free.
-char *ar_subscription_fetch(const char *url, const char *ca_der_base64);
 // Offline document management. Pass UTF-8 (empty for missing). Free result with ar_string_free.
 // "applyRenames" (PL2-M1): doc = a profile (appProfile), raw = the moves
 // {"old":"new"} of {"op":"nodeRenames"}, extra = "" or a JSON array of the
@@ -244,6 +240,8 @@ int ar_core_open_tcp(const ArCore *, const char *host, uint16_t port, const ArFl
 int ar_core_open_udp(const ArCore *, const ArFlowOptions *);
 // Local DNS only. Returns 0 when the host should use its regular resolver.
 size_t ar_core_local_dns(const ArCore *, const uint8_t *query, size_t length, uint8_t *out, size_t capacity);
+// Mac only. IPv4 as a host-order integer. 1 managed, 0 foreign, -1 unavailable.
+int ar_core_fake_ip_claim(const ArCore *, uint32_t ip);
 // Optional DNS resolution, no destination dial. Returns NULL if unresolved
 // or invalid. Free the returned UTF-8 JSON with ar_string_free.
 char *ar_core_preview(const ArCore *, const char *host, uint16_t port, const char *process, const char *path, const char *user, bool udp, bool strict, bool resolve);

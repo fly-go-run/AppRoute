@@ -24,9 +24,9 @@ enum RoutePreviewDecision {
     /// preview never falls back to a verdict of its own, in particular never to DIRECT.
     static func decide(_ request: RoutePreviewRequest, snapshot: RoutingState.Snapshot, fakeIPRange: FakeIPRange?,
                        resolvers: SystemResolverSet = SystemResolverSet(), issuingFakeIPs: Bool = false,
-                       core: Core) throws -> RoutePreviewResult {
+                       claim: ((UInt32) -> Bool?)? = nil, core: Core) throws -> RoutePreviewResult {
         let (identity, verdict) = verdict(for: request, snapshot: snapshot, fakeIPRange: fakeIPRange,
-                                          resolvers: resolvers, issuingFakeIPs: issuingFakeIPs)
+                                          resolvers: resolvers, issuingFakeIPs: issuingFakeIPs, claim: claim)
         guard verdict.action == .core else {
             return RoutePreviewResult(handling: verdict.handling, reason: verdict.reason)
         }
@@ -53,10 +53,10 @@ enum RoutePreviewDecision {
     /// app's own flow would take. UDP is not diagnosed. Throws what the core throws; the caller answers `无法诊断`, never a guess.
     static func diagnose(_ request: RoutePreviewRequest, snapshot: RoutingState.Snapshot, fakeIPRange: FakeIPRange?,
                          resolvers: SystemResolverSet = SystemResolverSet(), issuingFakeIPs: Bool = false,
-                         core: DiagnoseCore) throws -> DiagnosisResult {
+                         claim: ((UInt32) -> Bool?)? = nil, core: DiagnoseCore) throws -> DiagnosisResult {
         guard request.network == "tcp" else { throw DiagnosisUnsupported() }
         let (identity, verdict) = verdict(for: request, snapshot: snapshot, fakeIPRange: fakeIPRange,
-                                          resolvers: resolvers, issuingFakeIPs: issuingFakeIPs)
+                                          resolvers: resolvers, issuingFakeIPs: issuingFakeIPs, claim: claim)
         guard verdict.action != .close else {
             return DiagnosisResult(preview: RoutePreviewResult(handling: verdict.handling, reason: verdict.reason), steps: [.blocked])
         }
@@ -81,7 +81,8 @@ enum RoutePreviewDecision {
 
     /// The identity a request names and the verdict the extension gives a flow of that app to that destination, with no flow.
     private static func verdict(for request: RoutePreviewRequest, snapshot: RoutingState.Snapshot, fakeIPRange: FakeIPRange?,
-                                resolvers: SystemResolverSet, issuingFakeIPs: Bool) -> (CoreIdentity?, FlowDecision.Verdict) {
+                                resolvers: SystemResolverSet, issuingFakeIPs: Bool,
+                                claim: ((UInt32) -> Bool?)?) -> (CoreIdentity?, FlowDecision.Verdict) {
         let identity = identity(for: request)
         let transport: FlowDecision.Transport = request.network == "udp" ? .udp : .tcp
         let literal = IPLiteral(request.host)
@@ -89,7 +90,8 @@ enum RoutePreviewDecision {
         let local = transport == .tcp && request.port != LocalNetwork.dnsPort && (literal?.isLocal ?? false)
         let linkScoped = request.port != LocalNetwork.dnsPort && (literal?.isLinkScoped ?? false)
         let hostname = literal == nil ? request.host : nil
-        let fakeIP = literal?.isFakeIP(in: fakeIPRange) ?? false
+        let fakeIP = literal?.isFakeIP(in: fakeIPRange, claim: claim,
+                                       dns: request.port == 53 ? resolvers : nil) ?? false
         let tailnet = literal?.isTailnet ?? false
         // DNS9: the same check a real flow gets, from the resolver set the extension holds now.
         let systemResolver = resolvers.serves(host: request.host, port: request.port, issuingFakeIPs: issuingFakeIPs)
@@ -129,11 +131,12 @@ enum RoutePreviewDecision {
         var isLinkScoped: Bool { isV4 ? LocalNetwork.isLinkScoped(ipv4: octets) : LocalNetwork.isLinkScoped(ipv6: octets) }
         var isTailnet: Bool { isV4 ? TailnetAddress.contains(ipv4: octets) : TailnetAddress.contains(ipv6: octets) }
 
-        func isFakeIP(in range: FakeIPRange?) -> Bool {
+        func isFakeIP(in range: FakeIPRange?, claim: ((UInt32) -> Bool?)? = nil, dns: SystemResolverSet? = nil) -> Bool {
             guard let range else { return false }
-            if isV4 { return range.contains(octets: octets) }
+            if dns?.contains(octets) == true { return false }
+            if isV4 { return range.contains(octets: octets, claim: claim) }
             // An IPv4-mapped address (::ffff:a.b.c.d), as `isFakeIP` of the provider reads it.
-            if octets[..<10].allSatisfy({ $0 == 0 }), octets[10] == 0xFF, octets[11] == 0xFF { return range.contains(octets: Array(octets[12...])) }
+            if octets[..<10].allSatisfy({ $0 == 0 }), octets[10] == 0xFF, octets[11] == 0xFF { return range.contains(octets: Array(octets[12...]), claim: claim) }
             return false
         }
     }

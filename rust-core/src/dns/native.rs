@@ -3,6 +3,27 @@
 use super::*;
 use crate::policy::{Exit, Flow, Policy};
 
+impl Resolver {
+    // A VPN can own a real DNS endpoint in 198.18/15. Only forward an
+    // already-approved DNS question to the original system resolver. Check
+    // again for each query, including on a TCP stream that outlives the VPN.
+    fn can_forward_native_dns(&self, address: IpAddr) -> bool {
+        let ip = address.to_canonical();
+        if self.real_address(ip) {
+            return true;
+        }
+        let IpAddr::V4(v4) = ip else { return false };
+        if !self.desktop || !matches!(v4.octets(), [198, 18 | 19, _, _]) {
+            return false;
+        }
+        // DNS to a current resolver uses its service address, even if a
+        // cached non-DNS flow still needs the old binding for that IP.
+        self.system_resolvers
+            .lock()
+            .is_ok_and(|servers| servers.contains(&ip))
+    }
+}
+
 pub(crate) fn resolver_address(host: &str) -> io::Result<SocketAddr> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         if ip.is_unspecified() || ip.is_multicast() {
@@ -63,7 +84,16 @@ impl Query {
     fn route(&self, policy: &Policy, domain: &str) -> Exit {
         let addr = self.server.ip().to_string();
         let host = if self.by_query { domain } else { &addr };
-        let flow = Flow {
+        // Never resolve the question to evaluate an address rule.
+        policy
+            .routed(
+                &self.flow(host, self.strict || policy.dns.protected(domain, None)),
+                Some(None),
+            )
+            .0
+    }
+    fn flow<'a>(&'a self, host: &'a str, strict: bool) -> Flow<'a> {
+        Flow {
             udp: self.udp,
             source: None,
             in_port: None,
@@ -74,10 +104,8 @@ impl Query {
             process: &self.process,
             path: &self.path,
             user: &self.user,
-            strict: self.strict || policy.dns.protected(domain, None),
-        };
-        // Never resolve the question to evaluate an address rule.
-        policy.routed(&flow, Some(None)).0
+            strict,
+        }
     }
     pub(crate) async fn answer(&self, policy: &Policy, data: &[u8]) -> io::Result<Vec<u8>> {
         let q = parse(data)?;
@@ -135,7 +163,7 @@ impl Query {
         }
         let result = timeout(QUERY_TIMEOUT, async {
             if private || (!strict && matches!(exit, Exit::Direct)) {
-                if !dns.real_address(self.server.ip()) {
+                if !dns.can_forward_native_dns(self.server.ip()) {
                     return Err(invalid());
                 }
                 mark("forward");
@@ -153,6 +181,24 @@ impl Query {
                     .await;
             }
             if let Exit::Proxy(node) = &exit {
+                if !strict
+                    && self.by_query
+                    && dns.desktop
+                    && dns.valid_hint(self.server.ip())
+                    && q.questions[0].qtype == TYPE::A.into()
+                {
+                    let flow = self.flow(&domain, strict);
+                    if let Some(answer) =
+                        Box::pin(dns.country_dns_reply(policy, &flow, data, epoch)).await
+                    {
+                        if let Some(t) = &trace {
+                            t.decide(&Exit::Direct, None, "DNS");
+                            t.dns("core", &["DIRECT"]);
+                            t.ready();
+                        }
+                        return Ok(answer);
+                    }
+                }
                 mark("doh");
                 return dns
                     .cached_exchange(None, epoch, data.to_vec(), Some(node.clone()), false)
@@ -228,6 +274,43 @@ mod tests {
         Policy::compile(&json!({"version":1,"nodes":[{"name":"via","type":"http","server":"node.invalid","port":443}],
             "dns":{"hosts":{"local.test":"192.0.2.3"}},"rules":"DOMAIN,private.test,via\nDOMAIN,deny.test,REJECT\nMATCH,DIRECT"}).to_string()).unwrap()
     }
+    #[test]
+    fn vpn_resolver_is_live_dns_only_and_never_an_allocatable_fake() {
+        let config = r#"{"version":1,"dns":{"desktopDNS":true,"fakeIpRange":"198.18.0.1/16"},"rules":"MATCH,DIRECT"}"#;
+        let core = Core::start(config).unwrap();
+        let original = core.state.resolver().unwrap();
+        let vpn: IpAddr = "198.18.0.2".parse().unwrap();
+        let mapped = "::ffff:198.18.0.2".parse().unwrap();
+        assert!(!original.can_forward_native_dns(vpn));
+        core.control(r#"{"op":"splitZones","zones":["office.test"],"systemResolvers":["::ffff:198.18.0.2","198.18.0.4","198.19.0.2"]}"#).unwrap();
+        for ip in [
+            vpn,
+            mapped,
+            "198.19.0.2".parse().unwrap(),
+            "198.18.0.4".parse().unwrap(),
+        ] {
+            assert!(original.can_forward_native_dns(ip));
+            assert!(!original.valid_hint(ip));
+        }
+        for ip in ["198.18.0.3", "198.19.1.1", "224.0.0.1"] {
+            assert!(!original.can_forward_native_dns(ip.parse().unwrap()));
+        }
+        assert!(original.split("git.office.test"));
+        assert!(core
+            .control(r#"{"op":"splitZones","zones":[],"systemResolvers":["invalid"]}"#)
+            .is_err());
+        assert!(original.split("git.office.test"));
+        core.apply(config).unwrap();
+        let current = core.state.resolver().unwrap();
+        assert!(current.can_forward_native_dns(vpn));
+        core.control(r#"{"op":"splitZones","zones":[],"systemResolvers":["192.168.100.1"]}"#)
+            .unwrap();
+        for dns in [original, current] {
+            assert!(!dns.can_forward_native_dns(vpn));
+            assert!(dns.can_forward_native_dns("192.168.100.1".parse().unwrap()));
+        }
+    }
+
     #[test]
     fn routes_by_question_without_resolving_first() {
         let p = policy();

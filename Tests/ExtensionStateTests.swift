@@ -1,3 +1,4 @@
+import SystemExtensions
 import XCTest
 
 final class ExtensionStateTests: XCTestCase {
@@ -100,5 +101,55 @@ final class ExtensionStateTests: XCTestCase {
         XCTAssertEqual(ExtensionState.notActivated.statusLine, "需要激活系统扩展")
         XCTAssertEqual(ExtensionState.awaitingApproval.statusLine, "等待批准")
         XCTAssertEqual(ExtensionState.failed("x").statusLine, "激活失败")
+    }
+}
+
+// MARK: Extension update without the activation page
+
+final class ExtensionUpdateTests: XCTestCase {
+    private let embedded = (build: "2", short: "0.1.0")
+
+    private func entry(_ build: String, enabled: Bool = false, waiting: Bool = false, uninstalling: Bool = false) -> ExtensionProperties {
+        ExtensionProperties(bundleVersion: build, bundleShortVersion: "0.1.0", isEnabled: enabled,
+                            isAwaitingUserApproval: waiting, isUninstalling: uninstalling)
+    }
+
+    func testAutoReplaceOnlyWhenAnOlderVersionIsEnabled() {
+        XCTAssertTrue(ExtensionStateResolver.shouldAutoReplace(found: [entry("1", enabled: true)], embedded: embedded))
+        XCTAssertTrue(ExtensionStateResolver.shouldAutoReplace(found: [entry("1", enabled: true), entry("2")], embedded: embedded))
+    }
+
+    func testNoAutoReplaceForFreshInstallCurrentOrPendingVersions() {
+        XCTAssertFalse(ExtensionStateResolver.shouldAutoReplace(found: [], embedded: embedded))
+        XCTAssertFalse(ExtensionStateResolver.shouldAutoReplace(found: [entry("1")], embedded: embedded))
+        XCTAssertFalse(ExtensionStateResolver.shouldAutoReplace(found: [entry("1", uninstalling: true)], embedded: embedded))
+        XCTAssertFalse(ExtensionStateResolver.shouldAutoReplace(found: [entry("2", enabled: true)], embedded: embedded))
+        XCTAssertFalse(ExtensionStateResolver.shouldAutoReplace(found: [entry("1", enabled: true), entry("2", waiting: true)], embedded: embedded))
+        XCTAssertFalse(ExtensionStateResolver.shouldAutoReplace(found: [entry("1", enabled: true)], embedded: nil))
+    }
+
+    func testReplacingKeepsThePagesAndOfferNoSecondRequest() {
+        XCTAssertTrue(ExtensionState.replacing.isReady)
+        XCTAssertFalse(ExtensionState.replacing.canRequestActivation)
+        XCTAssertNotNil(ExtensionState.replacing.statusLine)
+    }
+
+    private func systemError(_ code: OSSystemExtensionError.Code) -> NSError {
+        NSError(domain: OSSystemExtensionErrorDomain, code: code.rawValue,
+                userInfo: [NSLocalizedDescriptionKey: "system text"])
+    }
+
+    func testCommonFailuresBecomeOneSentence() {
+        XCTAssertEqual(ExtensionActivationError.classify(systemError(.unsupportedParentBundleLocation)),
+                       .failed("AppRoute 需要放在「应用程序」文件夹中"))
+        XCTAssertEqual(ExtensionActivationError.classify(systemError(.forbiddenBySystemPolicy)),
+                       .failed("系统策略禁止安装系统扩展"))
+        XCTAssertEqual(ExtensionActivationError.classify(systemError(.codeSignatureInvalid)), .failed("system text"))
+        XCTAssertEqual(ExtensionActivationError.classify(NSError(domain: "other", code: 3, userInfo: [NSLocalizedDescriptionKey: "x"])),
+                       .failed("x"))
+    }
+
+    func testCancelIsNotAFailure() {
+        XCTAssertEqual(ExtensionActivationError.classify(systemError(.requestCanceled)), .canceled)
     }
 }

@@ -133,8 +133,8 @@ enum OutboundMode: String, Codable, Sendable, CaseIterable {
     func rules(stored: String) -> String {
         switch self {
         case .rule: return stored
-        case .global: return Self.block(match: "MATCH,\(CoreDefaults.selectGroup)")
-        case .direct: return Self.block(match: "MATCH,\(RoutingRules.direct)")
+        case .global: return Self.block(match: ProxyDefaults.matchGlobal)
+        case .direct: return Self.block(match: ProxyDefaults.matchDirect)
         }
     }
 

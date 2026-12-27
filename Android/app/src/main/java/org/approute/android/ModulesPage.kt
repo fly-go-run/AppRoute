@@ -3,16 +3,26 @@ package org.approute.android
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,7 +34,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
-internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
+internal fun ModulesPage(bottom: Dp, mode: Mode, demo: ModuleConfig?, back: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     val state by TunnelService.state.collectAsStateWithLifecycle()
@@ -41,12 +51,13 @@ internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
     var run by remember { mutableStateOf<Int?>(null) }
     val ready = loaded && !busy
     LaunchedEffect(Unit) {
+        if (demo != null) { config = demo; groups = listOf(SELECT, AUTO, "Claude", "流媒体"); loaded = true; return@LaunchedEffect }
         try {
             val result = withContext(Dispatchers.IO) { settings.readModules() to settings.moduleGroups() }
             config = result.first
             groups = result.second
             loaded = true
-        } catch (_: Exception) { error = "无法读取模块，已保留原文件" }
+        } catch (_: Exception) { error = "无法读取模块" }
     }
     val plans = remember(config) { config.items.map { ModulePlan(it.source) } }
     val browsers = remember(config) {
@@ -65,6 +76,11 @@ internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
     LaunchedEffect(config, run, visible, edit != null) {
         if (!visible || edit != null) return@LaunchedEffect
         panels = emptyList()
+        if (demo != null) {
+            panels = plans.filterIndexed { i, _ -> config.items[i].enabled }.flatMap { it.jobs }.mapIndexed { i, job -> JSONObject()
+                .put("id", i).put("name", job.getString("name")).put("title", job.optString("title")).put("content", job.optString("content")) }
+            return@LaunchedEffect
+        }
         if (config.items.indices.none { config.items[it].enabled && plans[it].jobs.isNotEmpty() }) return@LaunchedEffect
         while (true) {
             val id = run
@@ -87,7 +103,7 @@ internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
                 }
             }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { error = "任务运行失败，请检查脚本及联网权限" }
+            catch (_: Exception) { error = "任务无法运行" }
             if (id != null) { run = null; break }
             delay(4000)
         }
@@ -99,10 +115,10 @@ internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
         error = null
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { settings.saveModules(old, next) }
+                if (demo == null) withContext(Dispatchers.IO) { settings.saveModules(old, next) }
                 config = next
                 edit = null
-            } catch (_: Exception) { error = "无法应用模块，请检查语法、端口、策略组和规则集" }
+            } catch (_: Exception) { error = "无法应用模块，检查源码、策略组和规则集" }
             finally { busy = false }
         }
     }
@@ -117,7 +133,7 @@ internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
         when {
             !item.enabled -> update(item)
             plan.error != null -> error = plan.error
-            plan.actions.isNotEmpty() && config.port == 0 -> error = "请先断开 VPN 并开启本机混合代理"
+            plan.actions.isNotEmpty() && config.port == 0 -> error = "先断开连接，再开启本地代理端口"
             plan.web -> confirmation = item
             else -> update(item)
         }
@@ -128,75 +144,130 @@ internal fun ModulesPage(bottom: Dp, back: () -> Unit) {
         commit(config.copy(items = list))
     }
     confirmation?.let { item ->
-        AlertDialog(onDismissRequest = { confirmation = null }, title = { Text("允许此版本的脚本与访问范围？") },
-            text = { Text(ModulePlan(item.source).scope + "\n仅用于有权调试的服务。源码变更后需重新确认。") },
-            confirmButton = { TextButton({ confirmation = null; update(item) }) { Text("允许并启用") } },
-            dismissButton = { TextButton({ confirmation = null }) { Text("取消") } })
+        Dialog("允许此版本的脚本与访问范围？", { confirmation = null },
+            text = { Text(ModulePlan(item.source).scope + "\n\n仅用于有权调试的服务。源码变更后需重新确认。",
+                Modifier.verticalScroll(rememberScrollState())) },
+            confirm = { TextButton({ confirmation = null; update(item) }) { Text("允许并启用") } },
+            cancel = { TextButton({ confirmation = null }) { Text("取消") } })
     }
     deleting?.let { item ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除此模块和历史版本？") },
-            confirmButton = { TextButton({ deleting = null; commit(config.copy(items = config.items - item)) }) { Text("删除") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("取消") } })
+        Dialog("删除 ${ModulePlan(item.source).name}？", { deleting = null },
+            confirm = { TextButton({ deleting = null; commit(config.copy(items = config.items - item)) }, colors = Confirming) { Text("删除") } },
+            cancel = { TextButton({ deleting = null }) { Text("取消") } })
     }
     val editing = edit
     if (editing != null) {
-        ModuleEditor(bottom, editing, groups, busy, error, { if (!busy) { edit = null; error = null } }, ::approve)
+        ModuleEditor(bottom, editing, config.items.any { it.id == editing.id }, groups, busy, error, { if (!busy) { edit = null; error = null } }, ::approve)
         return
     }
     BackHandler(onBack = back)
     Screen("自定义模块", bottom, back = back) {
-        item {
-            Text("仅规则模式生效。模块从上到下匹配，优先于基础规则。源码和更新地址仅保存在本机。", style = MaterialTheme.typography.bodySmall)
-            Button({ edit = RouteModule(); error = null }, enabled = ready) { Text("添加模块") }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
         itemsIndexed(config.items, key = { _, item -> item.id }) { index, item ->
             val plan = plans[index]
+            PanelSlice(index == 0, index == config.items.lastIndex) {
+                ModuleRow(plan.name, if (item.enabled && mode != Mode.RULE) "规则模式下生效" else plan.fact, item.enabled, ready,
+                    toggle = { approve(item.copy(enabled = it)) }, open = { edit = item; error = null },
+                    up = { move(index, -1) }.takeIf { index > 0 }, down = { move(index, 1) }.takeIf { index < config.items.lastIndex },
+                    delete = { deleting = item })
+            }
+        }
+        item("add") {
+            Row(Modifier.padding(top = CardGap), verticalAlignment = Alignment.CenterVertically) {
+                PillButton("添加模块…", ready) { edit = RouteModule(); error = null }
+                if (busy) CircularProgressIndicator(Modifier.padding(start = 16.dp).size(18.dp), strokeWidth = 2.dp)
+            }
+            error?.let { Note(it) }
+        }
+        if (panels.isNotEmpty()) item("jobs") {
             Panel {
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(plan.name)
-                        Text("${plan.rules.size} 条规则  ${plan.version}",style = MaterialTheme.typography.bodySmall)
-                        if (plan.web) Text(plan.scope,style = MaterialTheme.typography.bodySmall)
+                CardTitle("任务")
+                for (panel in panels) {
+                    val id = panel.getInt("id")
+                    val output = outputs[id]
+                    val running = panel.optBoolean("running") || runningWeb == id || run == id
+                    JobRow((output?.title ?: panel.optString("title")).ifEmpty { panel.getString("name") },
+                        output?.content ?: panel.optString("content"), panel.optBoolean("failed"), running,
+                        ready && runningWeb == null && run == null) { run = id }
+                }
+            }
+        }
+        item("port") {
+            val off = state.phase == Phase.OFF
+            Panel {
+                Row(Modifier.heightIn(min = RowHeight).padding(start = CardInset, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text("本地代理端口", style = MaterialTheme.typography.bodyLarge)
+                        val fact = if (config.port != 0) "127.0.0.1:${config.port}" else "断开后可开启".takeIf { !off }
+                        if (fact != null) Text(fact, style = MaterialTheme.typography.bodyMedium.merge(Numbers),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(item.enabled, { approve(item.copy(enabled = it)) }, enabled = ready)
-                }
-                Row {
-                    TextButton({ edit = item; error = null }, enabled = ready) { Text("编辑") }
-                    TextButton({ move(index, -1) }, enabled = ready && index > 0) { Text("上移") }
-                    TextButton({ move(index, 1) }, enabled = ready && index < config.items.lastIndex) { Text("下移") }
-                    TextButton({ deleting = item }, enabled = ready) { Text("删除") }
+                    Toggle(config.port != 0, { commit(config.copy(port = if (it) ProxyDefaults.MIXED_PORT else 0)) },
+                        enabled = ready && off && config.items.indices.none { config.items[it].enabled && plans[it].actions.isNotEmpty() })
                 }
             }
-        }
-        itemsIndexed(panels) { _, panel ->
-            Panel {
-                Column(Modifier.padding(16.dp)) {
-                    val output = outputs[panel.getInt("id")]
-                    if (!panel.isNull("webKey")) Text("WebView",style = MaterialTheme.typography.bodySmall)
-                    Text((output?.title ?: panel.optString("title")).ifEmpty { panel.getString("name") }, style = MaterialTheme.typography.titleMedium)
-                    SelectionContainer { Text(output?.content ?: panel.optString("content")) }
-                    if (panel.optBoolean("failed")) Text("执行失败", color = MaterialTheme.colorScheme.error)
-                    if (panel.optBoolean("scheduled")) Text("定时任务",style = MaterialTheme.typography.bodySmall)
-                    TextButton({ run = panel.getInt("id") }, enabled = ready && runningWeb == null && run == null && !panel.optBoolean("running")) { Text("运行") }
-                }
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("本机混合代理  127.0.0.1:7890", Modifier.weight(1f))
-                Switch(config.port != 0, { commit(config.copy(port = if (it) 7890 else 0)) },
-                    enabled = ready && state.phase == Phase.OFF && config.items.indices.none { config.items[it].enabled && plans[it].actions.isNotEmpty() })
-            }
-            Text("断开 VPN 并停用 HTTP 模块后可修改。HTTP 操作需要客户端显式连接此端口。HTTPS 调试还需指定证书和调试标记。",style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
+/** What a module does, in one count. */
+private val ModulePlan.fact get() = when {
+    rules.isNotEmpty() -> "${rules.size} 条规则"
+    actions.isNotEmpty() -> "${actions.size} 条 HTTP 操作"
+    else -> "${jobs.size} 个任务"
+}
+
+/** A touch on the row edits; the switch and the ⋮ keep their own. */
 @Composable
-private fun ModuleEditor(bottom: Dp, item: RouteModule, groups: List<String>, saving: Boolean, error: String?, back: () -> Unit,
-                         save: (RouteModule) -> Unit) {
+private fun ModuleRow(name: String, fact: String, on: Boolean, ready: Boolean, toggle: (Boolean) -> Unit, open: () -> Unit,
+                      up: (() -> Unit)?, down: (() -> Unit)?, delete: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable(ready, onClick = open).heightIn(min = 64.dp).padding(start = CardInset, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(fact, style = MaterialTheme.typography.bodyMedium.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1)
+        }
+        Toggle(on, toggle, enabled = ready)
+        Box {
+            IconButton({ menu = true }, enabled = ready) {
+                Icon(painterResource(R.drawable.more), "更多", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            }
+            DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill, border = raisedBorder) {
+                if (up != null) DropdownMenuItem(text = { Text("上移") }, onClick = { menu = false; up() })
+                if (down != null) DropdownMenuItem(text = { Text("下移") }, onClick = { menu = false; down() })
+                DropdownMenuItem(text = { Text("删除…") }, onClick = { menu = false; delete() })
+            }
+        }
+    }
+}
+
+/** A job and what its script last returned. */
+@Composable
+private fun JobRow(title: String, content: String, failed: Boolean, running: Boolean, ready: Boolean, run: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = CardInset, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            val text = if (failed) "失败" else content
+            if (text.isNotEmpty()) SelectionContainer {
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        TextButton(run, enabled = ready && !running) { Text(if (running) "运行中" else "运行") }
+    }
+}
+
+/** A grey line under a card, on the cards' text edge. */
+@Composable
+internal fun Note(text: String) {
+    Text(text, Modifier.padding(start = CardInset, end = CardInset, top = 10.dp), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun ModuleEditor(bottom: Dp, item: RouteModule, exists: Boolean, groups: List<String>, saving: Boolean, error: String?,
+                         back: () -> Unit, save: (RouteModule) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf(item.source) }
@@ -205,88 +276,149 @@ private fun ModuleEditor(bottom: Dp, item: RouteModule, groups: List<String>, sa
     var failure by remember { mutableStateOf<String?>(null) }
     val ready = !busy && !saving
     val plan = remember(source) { ModulePlan(source) }
-    fun download(load: () -> ModuleSource) {
+    val blank = source.text.isBlank()
+    // Until its scripts are here a module cannot be read whole: the 脚本 card says so, not the source's error.
+    val unread = plan.addresses.any { it !in source.scripts }
+    fun download(message: String, load: () -> ModuleSource) {
         busy = true
         failure = null
         scope.launch {
             try { source = withContext(Dispatchers.IO) { load() }; address = "" }
-            catch (_: Exception) { failure = "读取失败，请检查 HTTPS 直链或 UTF-8 文件，最大 256 KB" }
+            catch (_: Exception) { failure = message }
             finally { busy = false }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) download { ModuleSource(readModule(checkNotNull(context.contentResolver.openInputStream(uri)))) }
+        if (uri != null) download("无法读取文件，仅支持 256 KB 以内的文本") {
+            ModuleSource(readModule(checkNotNull(context.contentResolver.openInputStream(uri))))
+        }
     }
+    val inset = Modifier.fillMaxWidth().padding(horizontal = CardInset)
     BackHandler(onBack = back)
-    Screen("编辑模块", bottom, back = back) {
-        item {
-            OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth(), enabled = ready, singleLine = true,
-                label = { Text(source.url.takeIf { it.isNotEmpty() }?.let { moduleUrl(it)?.host } ?: "HTTPS 模块直链") },
-                visualTransformation = PasswordVisualTransformation())
-            Row {
-                TextButton({
-                    val link = address.ifBlank { source.url }
-                    download { source.copy(text = fetchModule(link),url = link) }
-                }, enabled = ready && (address.isNotEmpty() || source.url.isNotEmpty())) { Text("下载或更新") }
-                TextButton({ picker.launch(arrayOf("*/*")) }, enabled = ready) { Text("从文件导入") }
-                item.previous?.let { old -> TextButton({ source = old; address = "" }, enabled = ready) { Text("恢复上一版") } }
-            }
-            OutlinedTextField(source.text, { source = source.copy(text = it) }, Modifier.fillMaxWidth(), enabled = ready,
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                label = { Text("粘贴或编辑源码") }, minLines = 9, maxLines = 18)
-            Text(plan.name + "  " + plan.version, style = MaterialTheme.typography.titleMedium)
-            Text("${plan.rules.size} 条分流规则  " + plan.detail)
-            if (plan.web) Text(plan.scope)
-            if (plan.argumentHelp.isNotEmpty()) Text(plan.argumentHelp)
-            for ((name, fallback) in plan.defaults) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(source.overrides[name] ?: fallback, { value ->
-                        source = source.copy(overrides = source.overrides + (name to value))
-                    }, Modifier.weight(1f), enabled = ready, singleLine = true, label = { Text(name) })
-                    TextButton({ source = source.copy(overrides = source.overrides - name) },
-                        enabled = ready && name in source.overrides) { Text("重置") }
+    Screen(if (exists) "编辑模块" else "添加模块", bottom, back = back) {
+        item("source") {
+            Panel {
+                CardTitle("来源")
+                OutlinedTextField(address, { address = it.trim(); failure = null }, inset, enabled = ready, singleLine = true, shape = FieldShape,
+                    label = { Text(if (source.url.isEmpty()) "链接" else "新链接") },
+                    placeholder = { Text(moduleUrl(source.url)?.host ?: "https://") },
+                    isError = failure != null, supportingText = failure?.let { { Text(it) } },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+                Row(Modifier.padding(horizontal = CardInset - 12.dp)) {
+                    TextButton({
+                        val link = address.ifBlank { source.url }
+                        download("无法下载，检查链接") { source.copy(text = fetchModule(link), url = link) }
+                    }, enabled = ready && (address.isNotEmpty() || source.url.isNotEmpty())) {
+                        Text(if (address.isEmpty() && source.url.isNotEmpty()) "检查更新" else "下载")
+                    }
+                    TextButton({ picker.launch(arrayOf("*/*")) }, enabled = ready) { Text("从文件导入…") }
+                    item.previous?.let { old -> TextButton({ source = old; address = "" }, enabled = ready) { Text("恢复上一版") } }
                 }
             }
-            for (host in plan.rules.filter { it.kind in setOf("RULE-SET","DOMAIN-SET") }.mapNotNull { moduleUrl(it.value)?.host }.distinct()) {
-                Text("远程规则集  $host")
+        }
+        item("text") {
+            val problem = plan.error?.takeIf { !blank && !unread }
+            Panel {
+                CardTitle("源码")
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(source.text, { source = source.copy(text = it) }, inset, enabled = ready, shape = FieldShape,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    isError = problem != null, supportingText = problem?.let { { Text(it) } }, minLines = 8, maxLines = 16,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+                Spacer(Modifier.height(10.dp))
             }
-            if (plan.addresses.isNotEmpty()) {
-                Text(plan.addresses.joinToString { moduleUrl(it)?.host.orEmpty() })
-                TextButton({ download {
+        }
+        if (plan.addresses.isNotEmpty()) item("scripts") {
+            Panel {
+                CardTitle("脚本")
+                for (url in plan.addresses) Script(moduleUrl(url)?.host.orEmpty(), source.scripts[url])
+                TextButton({ download("无法下载脚本") {
                     var remaining = MODULE_LIMIT
                     source.copy(scripts = plan.addresses.associateWith { link ->
                         fetchModule(link).also { remaining -= it.toByteArray().size; require(remaining >= 0) }
                     })
-                } }, enabled = ready && plan.addresses.size <= 8) { Text("下载或更新脚本并审阅") }
-                for (url in plan.addresses) source.scripts[url]?.let { code ->
-                    SelectionContainer { Text(code,style = MaterialTheme.typography.bodySmall) }
+                } }, Modifier.padding(start = CardInset - 12.dp), enabled = ready && plan.addresses.size <= 8) {
+                    Text(if (unread) "下载脚本" else "更新脚本")
                 }
             }
         }
-        itemsIndexed(plan.targets) { _, target ->
-            var open by remember { mutableStateOf(false) }
-            Box {
-                TextButton({ open = true }, enabled = ready) {
-                    Text(target + " → " + (source.bindings[target] ?: target.takeIf { it in groups } ?: "选择策略组"))
+        if (!blank && plan.error == null) {
+            if (plan.detail.isNotEmpty() || plan.version.isNotEmpty() || plan.rules.isNotEmpty()) item("facts") {
+                Panel {
+                    CardTitle(plan.name)
+                    if (plan.detail.isNotEmpty()) Text(plan.detail, inset.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (plan.version.isNotEmpty()) CardRow("版本", plan.version)
+                    if (plan.rules.isNotEmpty()) CardRow("规则", plan.rules.size.toString())
+                    for (host in plan.rules.filter { it.kind in setOf("RULE-SET","DOMAIN-SET") }.mapNotNull { moduleUrl(it.value)?.host }.distinct())
+                        CardRow("远程规则集", host)
                 }
-                DropdownMenu(open, { open = false }) {
-                    for (g in groups) DropdownMenuItem(text = { Text(g) }, onClick = {
-                        source = source.copy(bindings = source.bindings + (target to g))
-                        open = false
-                    })
+            }
+            if (plan.web) item("scope") {
+                Panel {
+                    CardTitle("访问范围")
+                    Text(plan.scope, inset.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-        item {
-            (failure ?: error ?: plan.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (plan.defaults.isNotEmpty()) item("arguments") {
+            Panel {
+                CardTitle("参数")
+                if (plan.argumentHelp.isNotEmpty()) Text(plan.argumentHelp, inset, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for ((name, fallback) in plan.defaults) OutlinedTextField(source.overrides[name] ?: fallback, { value ->
+                    source = source.copy(overrides = source.overrides + (name to value))
+                }, inset.padding(bottom = 10.dp), enabled = ready, singleLine = true, shape = FieldShape, label = { Text(name) },
+                    trailingIcon = if (name !in source.overrides) null else { {
+                        TextButton({ source = source.copy(overrides = source.overrides - name) }, enabled = ready) { Text("重置") }
+                    } })
+            }
+        }
+        if (plan.targets.isNotEmpty()) item("targets") {
+            Panel {
+                CardTitle("策略组")
+                for (target in plan.targets) Target(target, source.bindings[target] ?: target.takeIf { it in groups }, groups, ready) {
+                    source = source.copy(bindings = source.bindings + (target to it))
+                }
+            }
+        }
+        item("save") {
+            error?.let { Note(it) }
             Button({
                 val updated = source.copy(scripts = source.scripts.filterKeys { it in plan.addresses },
                     bindings = source.bindings.filterKeys { it in plan.targets },
                     overrides = source.overrides.filterKeys { it in plan.defaults })
                 save(item.copy(source = updated, previous = if (updated != item.source && item.source.text.isNotEmpty()) item.source else item.previous))
-            }, enabled = ready && plan.error == null && address.isBlank() && plan.targets.all { (source.bindings[it] ?: it) in groups }) {
-                Text(if (item.enabled) "保存并应用" else "保存为停用状态")
+            }, Modifier.padding(top = 20.dp).fillMaxWidth().heightIn(min = 52.dp),
+                enabled = ready && plan.error == null && address.isBlank() && plan.targets.all { (source.bindings[it] ?: it) in groups }) {
+                if (!ready) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Text(if (exists) "保存" else "添加", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+            }
+        }
+    }
+}
+
+/** A script by its host; a touch opens the downloaded code. */
+@Composable
+private fun Script(host: String, code: String?) {
+    var open by remember { mutableStateOf(false) }
+    CardRow(host, if (code == null) "未下载" else if (open) "收起" else "查看", if (code == null) null else { { open = !open } })
+    if (open && code != null) SelectionContainer {
+        Text(code, Modifier.padding(start = CardInset, end = CardInset, bottom = 10.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+    }
+}
+
+/** A name the module routes to, and the group that stands for it here. */
+@Composable
+private fun Target(name: String, group: String?, groups: List<String>, ready: Boolean, choose: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        CardRow(name, group ?: "未选择") { if (ready) open = true }
+        Box(Modifier.align(Alignment.BottomEnd)) {
+            DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill, border = raisedBorder) {
+                for (g in groups) DropdownMenuItem(text = { Text(g) }, onClick = { open = false; choose(g) })
             }
         }
     }

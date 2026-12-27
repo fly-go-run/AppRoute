@@ -364,7 +364,7 @@ final class DNSDiagnosticCollectorTests: XCTestCase {
         let mode = try FileManager.default.attributesOfItem(atPath: dnsURL.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(mode?.intValue, 0o640)
         var input = DiagnosticsBundle.Input(appVersion: "1", appBuild: "1", coreVersion: nil, macOSVersion: "26",
-            extensionState: .activated, proxyStatus: "未运行", routingPaused: false, runtime: nil, coreCrashLog: nil,
+            extensionState: .activated, proxyStatus: "未运行", routingPaused: false, runtime: nil,
             rules: "", profile: nil, shareLinks: "")
         input.dnsNetworkDiagnostics = dnsData
         let entries = DiagnosticsBundle.entries(for: input)
@@ -397,7 +397,7 @@ final class DNSDiagnosticCollectorTests: XCTestCase {
         record.detail = try XCTUnwrap(record.detail).replacingOccurrences(of: #""diagnostic":{"#, with: #""diagnostic":{"host":"SECRET","dns":{"completed":1,"query":"private.example"},"#)
         let edited = EventLogCodec.data(for: [record])
         var input = DiagnosticsBundle.Input(appVersion: "1", appBuild: "1", coreVersion: nil, macOSVersion: "26",
-            extensionState: .activated, proxyStatus: "未运行", routingPaused: false, runtime: nil, coreCrashLog: nil,
+            extensionState: .activated, proxyStatus: "未运行", routingPaused: false, runtime: nil,
             rules: "", profile: nil, shareLinks: "")
         input.networkDiagnostics = edited
         input.dnsNetworkDiagnostics = edited

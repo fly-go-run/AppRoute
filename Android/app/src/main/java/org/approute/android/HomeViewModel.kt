@@ -27,6 +27,9 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var engineSnapshot by mutableStateOf<Snapshot?>(null)
     val snapshot by derivedStateOf { engineSnapshot?.withSourceLabels(sources) }
+    private var counted by mutableStateOf<Pair<java.time.LocalDate, Today>?>(null)
+    /** Today's traffic, also while the VPN is off; null when nothing was counted today. */
+    val today: Today? get() = counted?.takeIf { (day, value) -> day == java.time.LocalDate.now() && value.proxy + value.direct > 0 }?.second
     var mode by mutableStateOf(settings.mode)
         private set
     var preview by mutableStateOf<Preview?>(null)
@@ -152,6 +155,10 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refresh() = refreshLock.withLock {
         if (demo) return@withLock
+        val today = withContext(Dispatchers.Default) {
+            try { RustTunnel.today() } catch (e: Exception) { report("today", e); null }
+        }
+        if (today != null) counted = java.time.LocalDate.now() to today
         // Serialize the periodic and post-action reads. Publish only a fully parsed,
         // current snapshot, and skip JSON parsing when the wire bytes are unchanged.
         val previous = lastSnapshot
@@ -571,10 +578,37 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Debug builds only: the modules page's sample, kept in memory. */
+    var demoModules: ModuleConfig? = null
+        private set
+
+    /** Debug builds only: what the Tailscale page shows with `demo tailnet`, `tailnet-login` or `tailnet-lock`. */
+    var demoTailnet: JSONObject? = null
+        private set
+
     /** Debug builds only: sample nodes and traffic for screenshots, without the core or the VPN. */
     fun demo(kind: String) {
         val running = kind != "off"
         demo = true
+        demoTailnet = when (kind) {
+            "tailnet" -> """{"state":"running","tailnet":"example.ts.net","suffix":"tail1234.ts.net","ips":["100.64.0.8","fd7a:115c:a1e0::8"],
+                "peers":[{"name":"macbook-pro","ips":["100.64.0.2","fd7a:115c:a1e0::2"],"online":true},
+                {"name":"nas","ips":["100.64.0.5"],"online":true},{"name":"home-router","ips":["100.64.0.9"],"online":false}]}"""
+            "tailnet-login" -> """{"state":"needs-login"}"""
+            "tailnet-lock" -> """{"state":"stopped","problem":"tailnet-lock"}"""
+            else -> null
+        }?.let(::JSONObject)
+        demoModules = ModuleConfig(listOf(
+            RouteModule(enabled = true, source = ModuleSource("#!name=测试环境分流\n#!desc=用保留域名验证模块顺序和策略组绑定\n#!version=1.0\n\n" +
+                "[Rule]\nDOMAIN,dev.example.test,DIRECT\nDOMAIN,metrics.example.test,REJECT\nDOMAIN-SUFFIX,example.test,PROXY",
+                bindings = mapOf("PROXY" to SELECT))),
+            RouteModule(enabled = true, source = ModuleSource("#!name=本机任务与面板\n#!version=1.0\n#!arguments=label:已执行\n\n" +
+                "[Script]\nreport = type=generic, argument=\"{{{label}}}\", script-path=inline:show\n\n" +
+                "[Panel]\nstats = script-name=report, title=\"本机计数\", content=\"已执行 12 次\", update-interval=60\n\n" +
+                "[Script Source]\nshow = \$done({content:\$argument})")),
+            RouteModule(source = ModuleSource("#!name=本机调试\n\n[AppRoute]\nhttp-hosts = demo.example.test\n\n" +
+                "[Map Local]\n^http://demo\\.example\\.test/hello\$ data-type=text data=\"Hello\" status-code=200"))),
+            ProxyDefaults.MIXED_PORT)
         watcher?.cancel()
         // The first six are 手动添加; with "nosub" there is no subscription, otherwise the rest are the first subscription's.
         val subscribed = kind != "nosub"
@@ -599,6 +633,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     92_556_000_000, 214_748_364_800, System.currentTimeMillis() / 1000 + 75 * 86_400),
                 Subscription("a2", "backup", 0, System.currentTimeMillis() - 90_000_000, "download", 0, 0, 0)),
             )
+        counted = java.time.LocalDate.now() to Today(1_395_864_371, 3_650_722_201)
         val now = System.currentTimeMillis()
         fun conn(ago: Long, took: Long, host: String, target: String, rule: String, payload: String, chain: List<String>,
                  up: Long, down: Long, failure: String = "") =
@@ -617,7 +652,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         delays.putAll(names.zip(listOf(449, 463, 683, 1793, -1, 0, 86, 132, 214, 640, 1180, 377)).toMap())
         TunnelService.state.value = if (!running) VpnState() else VpnState(Phase.ON,
             since = android.os.SystemClock.elapsedRealtime() - 1_938_000,
-            traffic = Traffic(12_800, 2_150_000, 1_352_000_000, names[0], mode))
+            traffic = Traffic(12_800, 2_150_000, 1_395_864_371, 3_650_722_201, names[0], mode))
     }
 
     /** Debug builds only: what the demo's first node is referenced by, for the delete confirmation's screenshot. */

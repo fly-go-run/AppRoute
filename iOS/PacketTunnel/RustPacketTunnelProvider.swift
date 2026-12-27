@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Network
 import NetworkExtension
+import os
 
 // Never log user traffic, interface addresses, node names, profiles or
 // subscription URLs. Keep filesystem I/O off the packet/control queues.
@@ -58,6 +59,8 @@ private final class RustSession: @unchecked Sendable {
     private let memory = IOSMemorySampler()
     private let pressureQueue = DispatchQueue(label: "AppRoute.RustPressure", qos: .userInitiated)
     private var pressureSource: DispatchSourceMemoryPressure?
+    private var pressureGate = IOSMemoryPressureGate()
+    private var lastPressure: UInt8?
     private var lastCapacityCounts: [String: UInt64]?
 
     // Written by `apply` on `work`, read on the provider's queue.
@@ -69,9 +72,9 @@ private final class RustSession: @unchecked Sendable {
     /// the packet queue. `close` makes the core give up a download in flight (`ar_core_stop_inspections`) and the work
     /// still queued skip (`stopping`), then stops the core once `work` is through.
     let work = DispatchQueue(label: "AppRoute.RustWork", qos: .utility)
-    private var closing = false
+    private var lifetime = IOSTunnelLifetime()
     /// Set by `close`: work queued on `work` does nothing.
-    var stopping: Bool { lock.withLock { closing } }
+    var stopping: Bool { lock.withLock { lifetime.closing } }
 
     /// Blocking: the core reads its source cache and downloads what has none (PL2-M3). Never on the packet queue.
     init(config: String, input: RustInput, tailnet: IOSRustProfile.Tailnet?, start: RustSources.Start) throws {
@@ -173,8 +176,13 @@ private final class RustSession: @unchecked Sendable {
         source.setEventHandler { [weak self] in
             guard let self, let flags = pressureSource?.data else { return }
             let level: UInt8 = flags.contains(.critical) ? 2 : flags.contains(.warning) ? 1 : 0
+            // Preserve every change, especially critical escalation and recovery.
+            if lastPressure != level { pressureGate = IOSMemoryPressureGate() }
+            guard pressureGate.admit(now: .now, critical: level == 2,
+                                     available: UInt64(os_proc_available_memory())) else { return }
+            lastPressure = level
             ar_core_tun_pressure(core, level)
-            TunnelLog.record("pressure level=\(level)")
+            TunnelLog.record("pressure level=\(level) suppressed=\(pressureGate.skipped)")
         }
         pressureSource = source
         source.resume()
@@ -189,7 +197,10 @@ private final class RustSession: @unchecked Sendable {
                 let n = bytes.withUnsafeMutableBufferPointer {
                     Int(ar_tun_read(tun, $0.baseAddress, $0.count, UInt32.max))
                 }
-                if n < 0 { return }
+                if n < 0 {
+                    if lock.withLock({ lifetime.failRead() }) { provider?.readerFailed(self) }
+                    return
+                }
                 autoreleasepool {
                     var offset = 0
                     var packets = [Data]()
@@ -216,7 +227,8 @@ private final class RustSession: @unchecked Sendable {
     }
 
     func inject(_ packets: ArraySlice<Data>, attempt: Int) -> ArraySlice<Data> {
-        ingress.inject(packets, attempt: attempt, mtu: IOSTunnelDefaults.mtu) { [tun] batch in
+        ingress.inject(packets, attempt: attempt, mtu: IOSTunnelDefaults.mtu,
+                       readerFailed: { self.lock.withLock { self.lifetime.readFailed } }) { [tun] batch in
             batch.withUnsafeBytes { ar_tun_inject(tun, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
     }
@@ -329,7 +341,7 @@ private final class RustSession: @unchecked Sendable {
     func close(completion: @escaping @Sendable () -> Void = {}) {
         guard !closed else { completion(); return }
         closed = true
-        lock.withLock { closing = true }
+        lock.withLock { lifetime.stop() }
         ar_core_stop_inspections(core)
         ar_tun_cancel(tun)
         // Keep the provider queue responsive. Drain pressure callbacks and
@@ -377,6 +389,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var monitor: NWPathMonitor?
     private var pathKey: String?
     private var corePath = IOSPathState()
+    private var rebind = IOSTailnetRebind()
     private var pathRevision: UInt64 = 0
     private var asleep = false
     private var keepalive: UInt32 = 600
@@ -385,18 +398,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         var buffer = [CChar](repeating: 0, count: 1024)
         guard approute_ios_system_dns(&buffer, buffer.count) > 0 else { return [] }
         let list = String(decoding: buffer.prefix(while: { $0 != 0 }).map(UInt8.init(bitPattern:)), as: UTF8.self)
-        // libresolv can return a scoped IPv6 link-local address without
-        // its scope. Prefer another usable server over an ambiguous address.
-        return list.split(separator: ",").filter { candidate in
-            if let v6 = IPv6Address(String(candidate)) {
-                return !v6.isLinkLocal && !v6.isMulticast && !v6.isLoopback && candidate != "::"
-            }
-            guard let v4 = IPv4Address(String(candidate)) else { return false }
-            return !v4.isMulticast && !v4.isLoopback && candidate != "0.0.0.0"
-        }.prefix(4).map { $0.contains(":") ? "[\($0)]:53" : "\($0):53" }
+        return IOSSystemDNS.upstreams(list)
     }
 
-    private static let fallbackDNS = ["119.29.29.29:53", "223.5.5.5:53", "[2400:3200::1]:53"]
+    private static let fallbackDNS = ProxyDefaults.fallbackDNS
 
     /// Tells the core about the network (PL2 M4, `rust-core/src/control/network.rs`). Offline is level 1. Online, `change`
     /// is 0 (the same network), 2 (the path moved within it) or 3 (another network); nil sends only the DNS servers.
@@ -455,6 +460,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let previous = pathKey
         pathKey = key
         if key.isEmpty {
+            // An observed outage can invalidate bindings even if addresses later match.
+            rebind = IOSTailnetRebind()
             pathRevision &+= 1
             if corePath.offline() { network(session, online: false) }
             return
@@ -483,7 +490,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 // On same-path wake, libresolv may list only our own tunnel.
                 let samePath = self.corePath.lastOnline == key
                 let retained = samePath ? self.dns["upstreams"] as? [String] : nil
-                if force && session.nodeID != 0 { ArTsRebind(session.nodeID) }
+                let node = session.nodeID
+                if self.rebind.admit(node: node, change: change) { ArTsRebind(node) }
                 self.network(session, online: true, upstreams: servers.isEmpty ? retained ?? [] : servers, change: change)
             }
             self.corePath.deliver(key)
@@ -499,10 +507,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         queue.async { [self] in
             asleep = true
             pathRevision &+= 1
-            if let current {
-                network(current, online: false)
-                _ = corePath.offline()
-            }
+            if let current, corePath.offline() { network(current, online: false) }
             completionHandler()
         }
     }
@@ -563,7 +568,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 var secrets = cfg[CoreConfigurationKey.secretURLs] as? [String:String] ?? [:]
                 secrets.merge(cfg[CoreConfigurationKey.localSources] as? [String:String] ?? [:]) { _, local in local }
                 let input = RustInput(links: cfg[CoreConfigurationKey.shareLinks] as? String ?? "",
-                    rules: cfg[CoreConfigurationKey.rules] as? String ?? "MATCH,节点选择",
+                    rules: cfg[CoreConfigurationKey.rules] as? String ?? ProxyDefaults.matchGlobal,
                     profile: cfg[CoreConfigurationKey.profile] as? String ?? "", secrets: secrets)
                 let config = try configuration(input, strict: strict)
                 let tailnet = try IOSRustProfile.tailnet(input.profile)
@@ -576,7 +581,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 let fence = DispatchGroup()
                 fence.enter()
                 settled = fence
+                TunnelLog.record("start waiting for previous session")
                 previous.notify(queue: starts) { [self] in
+                    TunnelLog.record("start creating session")
                     let session = try? RustSession(config: config, input: input, tailnet: tailnet, start: start)
                     queue.async { [self] in
                         if starting === start { starting = nil }
@@ -587,6 +594,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                             return
                         }
                         guard generation == token else {
+                            TunnelLog.record("start cancelled after session creation")
                             session.close {
                                 fence.leave()
                                 completionHandler(TunnelError.cancelled)
@@ -626,13 +634,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             settings.dnsSettings = nil
         }
         #endif
+        TunnelLog.record("start applying network settings")
         setTunnelNetworkSettings(settings) { [self] error in
             queue.async { [self] in
-                guard current === session else { completionHandler(TunnelError.cancelled); return }
+                guard current === session else {
+                    TunnelLog.record("start cancelled while applying settings")
+                    completionHandler(TunnelError.cancelled)
+                    return
+                }
                 if let error {
                     current = nil
                     accepted = nil
-                    TunnelLog.record("start failed applying network settings")
+                    TunnelLog.record("start failed applying network settings \((error as NSError).domain) \((error as NSError).code)")
                     retire(session) { completionHandler(error) }
                     return
                 }
@@ -641,66 +654,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 session.watchPressure()
                 session.output(to: self)
                 read(from: session)
-                TunnelLog.record("running keepalive=\(keepalive)")
-                #if DEBUG && APPROUTE_ROUTE_CHECK
-                sampleImageRoutes(session, remaining: 72)
-                #endif
+                TunnelLog.record("running generation=\(generation) keepalive=\(keepalive)")
                 completionHandler(nil)
             }
         }
     }
-
-    #if DEBUG && APPROUTE_ROUTE_CHECK
-    // Short-lived diagnostic for the current developer build. Persist only
-    // counts for fixed CDN families, never a raw flow, IP or hostname.
-    private func sampleImageRoutes(_ session: RustSession, remaining: Int) {
-        guard remaining > 0 else { return }
-        queue.asyncAfter(deadline: .now() + .seconds(5)) { [weak self, weak session] in
-            guard let self, let session, self.current === session else { return }
-            self.sampleImageRoutes(session, remaining: remaining - 1)
-            let root = IOSAppGroup.appLogURL.deletingLastPathComponent()
-            guard let until = try? String(contentsOf: root.appendingPathComponent("sample-until"), encoding: .utf8),
-                  let end = Double(until), end > Date().timeIntervalSince1970 else { return }
-            autoreleasepool {
-                guard let raw = ar_core_control(session.core, #"{"op":"history"}"#) else { return }
-                defer { ar_string_free(raw) }
-                let bytes = Data(bytes: raw, count: strlen(raw))
-                guard let items = try? JSONSerialization.jsonObject(with: bytes) as? [[String:Any]] else { return }
-                var sums: [String:Int] = ["pid":Int(getpid()), "remaining":remaining]
-                let families = ["douyinpic.com","byteimg.com","pstatp.com","douyincdn.com","idouyinpic.com","douyinstatic.com","byteimgc.com","bytetos.com","amemv.com","snssdk.com","douyinvod.com","douyin.com","bytedance.com","zjcdn.com","toutiaoimg.com","ibytedtos.com"]
-                for item in items {
-                    guard let host = (item["host"] as? String)?.lowercased(),
-                          let network = item["network"] as? String, ["tcp","udp"].contains(network),
-                          let port = item["destinationPort"] as? Int, [80,443,8080].contains(port) else { continue }
-                    let family = families.firstIndex { host == $0 || host.hasSuffix("." + $0) }
-                    let ip = item["destinationIP"] as? String ?? ""
-                    let id = family.map { "d" + String($0) } ?? (host.isEmpty ? (ip.contains(":") ? "v6" : "v4") : "other")
-                    let via = (item["chain"] as? [String])?.last ?? ""
-                    let path = via == "DIRECT" ? "direct" : via == "REJECT" ? "reject" : via.isEmpty ? "pending" : "proxy"
-                    let key = id + "-" + network + "-" + path
-                    let received = (item["down"] as? Int ?? 0)
-                    let failure = item["failure"] as? String ?? ""
-                    let duration = (item["end"] as? Int ?? 0) - (item["start"] as? Int ?? 0)
-                    let shape: String
-                    switch failure {
-                    case "dial": shape = duration < 100 ? "early" : duration >= 9900 ? "timeout" : "unfinished"
-                    case "dial-refused", "dial-unreachable", "dial-error", "dial-reset", "dial-timeout", "io": shape = failure
-                    case "": shape = received > 0 ? "data" : (item["up"] as? Int ?? 0) > 0 ? "noReply" : "idle"
-                    default: shape = "error"
-                    }
-                    sums[key + "-" + shape, default:0] += 1
-                    if let ms = item["dialMs"] as? Int, ms > 800 { sums[key + "-slow", default:0] += 1 }
-                }
-                if let snap = session.runtime(session.status()) {
-                    for (k,v) in snap.capacityDrops ?? [:] { sums[k] = Int(clamping:v) }
-                }
-                if let d = try? JSONEncoder().encode(sums) {
-                    try? d.write(to:root.appendingPathComponent("route-sample.json"),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
-                }
-            }
-        }
-    }
-    #endif
 
     private func read(from session: RustSession) {
         packetFlow.readPackets { [weak self, weak session] packets, _ in
@@ -721,23 +679,45 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
+    // The reader can fail while a system stop is queued or after a replacement
+    // start. Only end the matching session, and never wait for the reader here.
+    fileprivate func readerFailed(_ session: RustSession) {
+        queue.async { [self] in
+            guard current === session, !session.stopping else { return }
+            TunnelLog.record("tunnel failure generation=\(generation) ar_tun_read=-1")
+            detach()
+            retire(session) {}
+            cancelTunnelWithError(NSError(domain: "AppRoute.Tunnel", code: 1,
+                                          userInfo: [NSLocalizedDescriptionKey: "隧道读包异常，连接已结束"]))
+        }
+    }
+
+    private func detach() {
+        starting?.cancel()
+        starting = nil
+        generation &+= 1
+        pathRevision &+= 1
+        monitor?.cancel()
+        monitor = nil
+        asleep = false
+        pathKey = nil
+        corePath = IOSPathState()
+        rebind = IOSTailnetRebind()
+        accepted = nil
+        current = nil
+    }
+
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping @Sendable () -> Void) {
         queue.async { [self] in
-            TunnelLog.record("stop reason=\(reason.rawValue)")
-            starting?.cancel()
-            starting = nil
-            generation &+= 1
-            pathRevision &+= 1
-            monitor?.cancel()
-            monitor = nil
-            asleep = false
-            pathKey = nil
-            corePath = IOSPathState()
-            accepted = nil
+            TunnelLog.record("stop generation=\(generation) reason=\(reason.rawValue)")
             let session = current
-            current = nil
-            if let session { retire(session, completion: completionHandler) }
-            else { settled.notify(queue: queue, execute: completionHandler) }
+            detach()
+            let done: @Sendable () -> Void = {
+                TunnelLog.record("stop completed reason=\(reason.rawValue)")
+                completionHandler()
+            }
+            if let session { retire(session, completion: done) }
+            else { settled.notify(queue: queue, execute: done) }
         }
     }
 

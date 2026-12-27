@@ -1,57 +1,11 @@
 import XCTest
 
-/// NF1: the 节点 page is node-first. Policy groups stay in the engine; the default has no region groups, service groups hold every
-/// node, and an existing profile only gains members.
-final class NF1DefaultProfileTests: XCTestCase {
-    func testTheDefaultHasNoRegionGroupsAndTenServiceGroupsHoldingEveryNode() {
-        let (profile, rules) = DefaultProfile.make()
-        XCTAssertEqual(profile.groups.map(\.name), ["Claude", "OpenAI", "Gemini", "其他国外 AI", "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"])
-        XCTAssertEqual(profile.groups.map(\.name), DefaultProfile.serviceGroups)
-        XCTAssertTrue(profile.groups.allSatisfy { $0.type == .select && $0.filter == RoutingProfile.allNodesFilter })
-        XCTAssertFalse(profile.groups.contains { $0.type == .urlTest }, "no region url-test groups")
-        XCTAssertFalse(rules.contains("节点\n"), "no rule points at a region group")
-    }
-
-    func testServiceGroupsStartWhereTheyDidAndListNodeSelectionAutoAndDirect() {
-        let groups = Dictionary(uniqueKeysWithValues: DefaultProfile.make().profile.groups.map { ($0.name, $0) })
-        for name in ["Claude", "OpenAI", "Gemini"] {
-            XCTAssertEqual(groups[name]?.initial, DefaultProfile.foreignAI, name)
-            XCTAssertEqual(groups[name]?.members, [DefaultProfile.foreignAI, CoreDefaults.selectGroup, CoreDefaults.autoGroup, "DIRECT"], name)
-        }
-        for name in ["其他国外 AI", "流媒体", "Telegram", "谷歌服务"] {
-            XCTAssertEqual(groups[name]?.initial, CoreDefaults.selectGroup, name)
-            XCTAssertEqual(groups[name]?.members, [CoreDefaults.selectGroup, CoreDefaults.autoGroup, "DIRECT"], name)
-        }
-        for name in ["国内 AI", "微软服务", "苹果服务"] {
-            XCTAssertEqual(groups[name]?.initial, "DIRECT", name)
-            XCTAssertEqual(groups[name]?.members, ["DIRECT", CoreDefaults.selectGroup, CoreDefaults.autoGroup], name)
-        }
-    }
-
-    func testTheSameRuleSetsRulesAndDNSAsBefore() {
-        let (profile, rules) = DefaultProfile.make()
-        XCTAssertEqual(profile.ruleSets.count, 22)
-        XCTAssertEqual(profile.systemDNSDomains, ["+.apple.com", "+.icloud.com"])
-        XCTAssertTrue(rules.contains("RULE-SET,geosite-anthropic,Claude"))
-        XCTAssertTrue(rules.contains("RULE-SET,geosite-openai,OpenAI"))
-        XCTAssertTrue(rules.contains("RULE-SET,geosite-gemini,Gemini"))
-        XCTAssertTrue(rules.contains("RULE-SET,geosite-ai,其他国外 AI"))
-        XCTAssertTrue(rules.contains("RULE-SET,geosite-ai-cn,国内 AI"))
-        XCTAssertTrue(rules.hasSuffix("MATCH,节点选择\n"))
-    }
-
+final class NF1MigrationTests: XCTestCase {
     func testAFreshConfigurationNeedsNoMigration() {
         let configuration = ProxyConfiguration(providerConfiguration: nil)
         XCTAssertNil(ServiceRouting.migrate(configuration))
     }
 
-    func testTheNameFilterNoticeIgnoresTheMatchAllFilter() {
-        // `hasNameMatchedGroups` (the rename footnote) is about groups that pick nodes by name; a service group takes every node.
-        XCTAssertEqual(RoutingProfile.allNodesFilter, ".*")
-    }
-}
-
-final class NF1MigrationTests: XCTestCase {
     /// The built-in default as it was before NF1: region url-test groups, service groups that list them.
     private func legacy() -> RoutingProfile {
         var profile = DefaultProfile.make().profile
@@ -403,19 +357,9 @@ final class NF1SelectionTests: XCTestCase {
         return try JSONDecoder().decode(ProxiesResponse.self, from: Data(json.utf8))
     }
 
-    private struct API: ControllerAPI {
-        var response: ProxiesResponse
-        func proxies() async throws -> ProxiesResponse { response }
-        func select(group: String, node: String) async throws {}
-        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
-        func connections() async throws -> ConnectionsResponse { .init(connections: []) }
-        func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
-        func updateRuleProvider(name: String) async throws {}
-    }
-
     func testAnAutomaticGroupAsTheChoiceIsTheSelectedTileAndShowsItsNode() async throws {
         let store = NodeStore()
-        await store.refresh(api: API(response: try response(now: "自动选择")))
+        await store.refresh(api: ProxyFixture(response: try response(now: "自动选择")))
         let home = try XCTUnwrap(store.groups.first { $0.name == CoreDefaults.selectGroup })
         let index = NodeProtocolIndex(manual: NodeList(text: ""), subscriptions: [])
         let tiles = home.rows.map { NodeTile.make($0, groups: store.groups, protocols: index, showsDelay: true) }
@@ -428,7 +372,7 @@ final class NF1SelectionTests: XCTestCase {
 
     func testChoosingADirectOrNodeTileSwitchesNodeSelectionLive() async throws {
         let store = NodeStore()
-        let api = API(response: try response(now: "自动选择"))
+        let api = ProxyFixture(response: try response(now: "自动选择"))
         await store.refresh(api: api)
         store.switchTo("香港 01", in: CoreDefaults.selectGroup, api: api)
         XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "香港 01", "the tile updates at once")
@@ -438,19 +382,9 @@ final class NF1SelectionTests: XCTestCase {
         XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "自动选择")
     }
 
-    private struct FailingAPI: ControllerAPI {
-        var response: ProxiesResponse
-        func proxies() async throws -> ProxiesResponse { response }
-        func select(group: String, node: String) async throws { throw URLError(.cannotConnectToHost) }
-        func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
-        func connections() async throws -> ConnectionsResponse { .init(connections: []) }
-        func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
-        func updateRuleProvider(name: String) async throws {}
-    }
-
     func testAFailedSwitchSaysSoAndPutsTheRealChoiceBack() async throws {
         let store = NodeStore()
-        let api = FailingAPI(response: try response(now: "自动选择"))
+        let api = ProxyFixture(response: try response(now: "自动选择"), selectionError: URLError(.cannotConnectToHost))
         await store.refresh(api: api)
         store.switchTo("香港 01", in: CoreDefaults.selectGroup, api: api)
         XCTAssertEqual(store.groups.first { $0.name == CoreDefaults.selectGroup }?.current, "香港 01", "optimistic at once")

@@ -37,7 +37,7 @@ internal enum class Section(val title: String, val icon: Int) {
     APPS("应用", R.drawable.nav_apps), CONNECTIONS("连接", R.drawable.nav_connections)
 }
 
-internal enum class Detail { SUBSCRIPTIONS, MODULES, TAILNET }
+internal enum class Detail { SUBSCRIPTIONS, SETTINGS, MODULES, TAILNET }
 
 internal val NavHeight = 68.dp
 /** Between the navigation and the system's own bar. */
@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
-        // adb shell am start -n org.approute.android/.MainActivity --es demo on|off|auto|nosub
+        // adb shell am start -n org.approute.android/.MainActivity --es demo on|off|auto|nosub|tailnet|tailnet-login|tailnet-lock
         if (BuildConfig.DEBUG) intent.getStringExtra("demo")?.let { model.demo(it) }
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkPalette else lightPalette, typography = typography) {
@@ -146,8 +146,9 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             when (detail) {
                 Detail.SUBSCRIPTIONS -> SubscriptionsPage(vm, bottom, imports) { detail = null }
-                Detail.TAILNET -> TailnetPage(bottom) { detail = null }
-                Detail.MODULES -> ModulesPage(bottom) { detail = null }
+                Detail.SETTINGS -> SettingsPage(vm, state, bottom, { detail = it }) { detail = null }
+                Detail.TAILNET -> TailnetPage(bottom, vm.demoTailnet) { detail = Detail.SETTINGS }
+                Detail.MODULES -> ModulesPage(bottom, vm.mode, vm.demoModules) { detail = Detail.SETTINGS }
                 null -> pages.SaveableStateProvider(shown.name) {
                     // Fresh nodes per section: the provider would reuse the last page's, and a reused graphics layer stops
                     // drawing (the screen keeps showing the page before).

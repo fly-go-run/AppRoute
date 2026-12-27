@@ -14,25 +14,15 @@ enum BuiltinDirect {
 
     /// The local network goes DIRECT for every app, strict ones included, except DNS queries (port 53). The ranges equal
     /// `LocalNetwork.ranges`, which the extension uses for TCP; a test compares both with the core's lists.
-    static let localNetworkRules = [
-        "AND,((IP-CIDR,10.0.0.0/8,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR,172.16.0.0/12,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR,192.168.0.0/16,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR,169.254.0.0/16,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR,224.0.0.0/4,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR,255.255.255.255/32,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR6,fe80::/10,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR6,fc00::/7,no-resolve),(NOT,((IP-CIDR6,fd7a:115c:a1e0::/48,no-resolve))),(NOT,((DST-PORT,53)))),DIRECT",
-        "AND,((IP-CIDR6,ff00::/8,no-resolve),(NOT,((DST-PORT,53)))),DIRECT",
-    ]
+    static let localNetworkRules = ProxyDefaults.lanRules
 
     static var localNetworkBlock: [String] { [localNetworkHeader] + localNetworkRules + [localNetworkFooter] }
 
     /// The address range of each rule above (`AND,((IP-CIDR,10.0.0.0/8,no-resolve),...`).
-    static var localNetworkRanges: [String] { localNetworkRules.map { $0.components(separatedBy: ",")[2] } }
+    static var localNetworkRanges: [String] { ProxyDefaults.lan }
 
     /// The tailnet's range, inside fc00::/7 and kept out of the block.
-    static let localNetworkExcluded = "fd7a:115c:a1e0::/48"
+    static let localNetworkExcluded = ProxyDefaults.tailnet
 
     /// A custom IP rule whose whole range is local and whose target is not DIRECT: the built-in block sends such traffic
     /// DIRECT first, so the rule never fires (port 53 excepted, which the block leaves to the rules).
@@ -103,28 +93,8 @@ enum BuiltinDirect {
         return IntranetDomains.effective(user: user).contains { IntranetDomains.isUnder(value, $0) }
     }
 
-    static let captiveHosts = [
-        "captive.apple.com",
-        "www.apple.com",
-        "connectivitycheck.gstatic.com",
-        "www.msftconnecttest.com",
-        "detectportal.firefox.com",
-        "nmcheck.gnome.org",
-    ]
-
-    static let systemRules = [
-        "DOMAIN-SUFFIX,push.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,time.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,time-ios.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,time-macos.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,swscan.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,swdist.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,swcdn.apple.com,DIRECT",
-        "DOMAIN-SUFFIX,updates.cdn-apple.com,DIRECT",
-        "DOMAIN-SUFFIX,gs-loc.apple.com,DIRECT",
-        "PROCESS-PATH,/usr/libexec/apsd,DIRECT",
-        "PROCESS-PATH,/usr/libexec/locationd,DIRECT",
-    ]
+    static let captiveHosts = ProxyDefaults.captive
+    static let systemRules = ProxyDefaults.systemRules
 
     static var captiveRules: [String] { captiveHosts.map { "DOMAIN,\($0),DIRECT" } }
 

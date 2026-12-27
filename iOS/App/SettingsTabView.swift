@@ -4,9 +4,14 @@ import SwiftUI
 struct SettingsTabView: View {
     @Bindable var manager: IOSProxyManager
 
+    #if APPROUTE_REVIEW_DEMO
+    @State private var demoModules = IOSDemoLaunch.show?.hasPrefix("module") == true
+    @State private var demoTailscale = IOSDemoLaunch.show?.hasPrefix("tailscale") == true
+    #endif
+
     private var tailscaleValue: String {
         guard manager.tailscaleEnabled else { return IOSDisplay.onOff(false) }
-        if manager.isRunning, let status = manager.tailscaleStatus { return IOSDisplay.tailscale(status.state) }
+        if manager.isRunning, let status = manager.tailscaleStatus { return status.line }
         return IOSDisplay.onOff(true)
     }
 
@@ -39,7 +44,8 @@ struct SettingsTabView: View {
                     NavigationLink {
                         IOSModulesView(manager: manager)
                     } label: {
-                        LabeledContent("自定义模块", value: String(manager.state.modules.filter(\.enabled).count))
+                        let count = manager.state.modules.filter(\.enabled).count
+                        LabeledContent("自定义模块", value: count > 0 ? String(count) : "")
                     }
 
                     NavigationLink {
@@ -78,6 +84,10 @@ struct SettingsTabView: View {
             }
             .iosTabContentTop()
             .navigationTitle("设置")
+            #if APPROUTE_REVIEW_DEMO
+            .navigationDestination(isPresented: $demoModules) { IOSModulesView(manager: manager) }
+            .navigationDestination(isPresented: $demoTailscale) { TailscaleSettingsView(manager: manager) }
+            #endif
         }
     }
 }
@@ -89,6 +99,11 @@ struct TailscaleSettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var hostnameDraft = ""
     @FocusState private var hostnameFocused: Bool
+    @State private var working = false
+    @State private var failure: String?
+    @State private var askLogout = false
+
+    private var locked: Bool { manager.isRunning || manager.isTransitioning }
 
     var body: some View {
         List {
@@ -106,89 +121,37 @@ struct TailscaleSettingsView: View {
                             .focused($hostnameFocused)
                             .onSubmit(commitHostname)
                     }
+                }
+            } footer: {
+                if locked {
+                    Text("断开 AppRoute 后可更改")
+                } else if manager.tailscaleEnabled {
+                    Text("连接 AppRoute 后运行")
+                }
+            }
+            .disabled(locked)
+
+            if manager.tailscaleEnabled {
+                Section {
                     Toggle("仅 Tailscale", isOn: Binding(
                         get: { manager.tailscaleOnly },
                         set: { manager.tailscaleOnly = $0 }
                     ))
+                } footer: {
+                    Text("其他流量直连，严格目的地除外")
                 }
-            } footer: {
-                if manager.isRunning || manager.isTransitioning {
-                    Text("请先断开 AppRoute，再修改设备名或连接模式。")
-                } else if manager.tailscaleEnabled {
-                    Text("回到概览连接 AppRoute，再到这里登录。仅 Tailscale 模式下不加载代理节点和订阅，其他流量直连，严格目的地仍受限制。")
-                }
+                .disabled(locked)
             }
-            .disabled(manager.isRunning || manager.isTransitioning)
 
-            if manager.tailscaleEnabled && manager.isRunning, let ts = manager.tailscaleStatus {
-                Section {
-                    LabeledContent("状态", value: IOSDisplay.tailscale(ts.state))
-                    if ts.problem == "tailnet-lock" {
-                        Text("Tailnet Lock 验证未通过。请让管理员确认设备签名后重新连接。").foregroundStyle(.secondary)
-                    } else if ts.problem != nil {
-                        Text("Tailscale 启动失败，请断开 AppRoute 后重新连接。").foregroundStyle(.secondary)
-                    }
-                    if let tailnet = ts.tailnet, !tailnet.isEmpty {
-                        LabeledContent("Tailnet", value: tailnet)
-                    }
-                    if let ip = ts.ips.first {
-                        LabeledContent("本机地址", value: ip)
-                            .contextMenu {
-                                Button("拷贝") { UIPasteboard.general.string = ip }
-                            }
-                    }
-                    if let suffix = ts.suffix, !suffix.isEmpty {
-                        LabeledContent("MagicDNS", value: suffix)
-                    }
-                }
-
-                if ts.state == .needsLogin || ts.state == .expired || (ts.state == .stopped && ts.problem == nil) {
-                    Section {
-                        Button {
-                            Task {
-                                if let url = await manager.tailscaleLogin() {
-                                    openURL(url)
-                                    manager.pendingTailscaleAuthURL = nil
-                                }
-                            }
-                        } label: {
-                            HStack {
-                                Text("登录…")
-                                if manager.isLoggingInTailscale {
-                                    Spacer()
-                                    ProgressView().controlSize(.small)
-                                }
-                            }
-                        }
-                        .disabled(manager.isLoggingInTailscale)
-                    }
-                } else if ts.state == .running || ts.state == .needsApproval {
-                    Section {
-                        Button("重新连接") {
-                            Task { await manager.tailscaleReconnect() }
-                        }
-                        Button("退出登录", role: .destructive) {
-                            Task { await manager.tailscaleLogout() }
-                        }
-                    }
-                }
-
-                if !ts.peers.isEmpty {
-                    Section("设备") {
-                        ForEach(ts.peers) { peer in
-                            LabeledContent(peer.name, value: peer.online ? "在线" : "离线")
-                                .contextMenu {
-                                    if let addr = peer.address {
-                                        Button("拷贝地址") { UIPasteboard.general.string = addr }
-                                    }
-                                }
-                        }
-                    }
-                }
-            }
+            if manager.tailscaleEnabled && manager.isRunning { statusSections(manager.tailscaleStatus) }
         }
         .navigationTitle("Tailscale")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("退出登录 Tailscale？", isPresented: $askLogout, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) { perform { await manager.tailscaleLogout() } }
+        } message: {
+            Text("再次使用需要重新登录。")
+        }
         .onAppear {
             hostnameDraft = manager.tailscaleHostname
         }
@@ -203,6 +166,84 @@ struct TailscaleSettingsView: View {
         }
         .refreshable {
             await manager.refreshTailscaleStatus()
+        }
+    }
+
+    @ViewBuilder private func statusSections(_ status: TailscaleStatus?) -> some View {
+        Section {
+            LabeledContent("状态", value: status?.line ?? "正在读取状态")
+            if let tailnet = status?.tailnet, !tailnet.isEmpty {
+                LabeledContent("Tailnet", value: tailnet)
+            }
+            if let ip = status?.ips.first {
+                LabeledContent("本机地址", value: ip)
+                    .contextMenu {
+                        Button("拷贝地址") { UIPasteboard.general.string = ip }
+                    }
+            }
+            if let suffix = status?.suffix, !suffix.isEmpty {
+                LabeledContent("MagicDNS", value: suffix)
+            }
+        } footer: {
+            if let note = failure ?? (status?.problem == "tailnet-lock" ? "需要管理员确认设备签名" : nil) { Text(note) }
+        }
+
+        if let status {
+            Section {
+                if status.canLogin {
+                    Button {
+                        perform {
+                            if let url = await manager.tailscaleLogin() {
+                                openURL(url)
+                                manager.pendingTailscaleAuthURL = nil
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("登录…")
+                            if working {
+                                Spacer()
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                    }
+                }
+                if status.canReconnect {
+                    Button("重新连接") { perform { await manager.tailscaleReconnect() } }
+                }
+                if status.canLogout {
+                    Button("退出登录…", role: .destructive) { askLogout = true }
+                }
+            }
+            .disabled(working)
+
+            if !status.peers.isEmpty {
+                Section("设备") {
+                    ForEach(status.peers) { peer in
+                        LabeledContent(peer.name, value: peer.online ? "在线" : "离线")
+                            .contextMenu {
+                                ForEach(peer.copyItems, id: \.title) { item in
+                                    Button(item.title) { UIPasteboard.general.string = item.value }
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs an action and says here why it failed: the manager's own error shows on 概览 only, where the reader is not.
+    private func perform(_ work: @escaping () async -> Void) {
+        guard !working else { return }
+        working = true
+        failure = nil
+        let earlier = manager.lastError
+        manager.lastError = nil
+        Task {
+            await work()
+            failure = manager.lastError
+            manager.lastError = earlier
+            working = false
         }
     }
 
@@ -347,6 +388,7 @@ private struct AutomationSettingsView: View {
                         Task { await manager.saveOnDemandRules(armIfEnabled: enabled) }
                     }
                 ))
+                .disabled(manager.isBusy || manager.vpnStatus == .disconnecting)
             } footer: {
                 Text("开启后系统会自动保持连接；如需关闭 VPN，请在 App 内关闭。")
             }

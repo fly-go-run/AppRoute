@@ -1,11 +1,6 @@
 use super::*;
 use crate::policy::{Exit, Flow, Node, Policy};
 
-pub(super) const DOMESTIC: [SocketAddr; 2] = [
-    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(119, 29, 29, 29)), 53),
-    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(180, 76, 76, 76)), 53),
-];
-
 // Keep the overall query deadline, including UDP truncation and TCP retry.
 pub(super) async fn query_any(
     plain: Plain<'_>,
@@ -178,17 +173,7 @@ impl Resolver {
     ) -> io::Result<(Vec<SocketAddr>, Vec<SocketAddr>)> {
         let (_, epoch) = self.server(host)?;
         let domestic = async {
-            let mut q = Packet::new_query(0);
-            q.set_flags(Flags::RECURSION_DESIRED);
-            q.questions.push(Question::new(
-                Name::new(host).map_err(|_| invalid())?,
-                TYPE::A.into(),
-                CLASS::IN.into(),
-                false,
-            ));
-            let bytes = self
-                .cached_exchange(None, epoch, encode(q)?, None, true)
-                .await?;
+            let bytes = self.domestic_a(host, epoch).await?;
             let answer = parse(&bytes)?;
             let mut list = self.addresses(&answer, host, TYPE::A, port)?;
             list.retain(|a| self.valid_hint(a.ip()) && !crate::sniff::skips_address(a.ip()));
@@ -240,32 +225,15 @@ impl Resolver {
                 self.exchange(server, epoch, data.to_vec()).await?
             }
             Exit::Proxy(node) => {
-                let mut domestic = None;
-                if !strict
+                let domestic = if !strict
                     && (undecided || rule.starts_with("MATCH,"))
                     && q.questions[0].qtype == TYPE::A.into()
                 {
-                    if let Some(cn) = &policy.country {
-                        if let Ok(Ok(answer)) = timeout(
-                            Duration::from_millis(900),
-                            self.exchange(server, epoch, data.to_vec()),
-                        )
+                    self.local_country_reply(policy, &flow, data, server, epoch, undecided)
                         .await
-                        {
-                            // This lookup is only an optimization. An invalid or
-                            // synthetic result must still allow the proxy query.
-                            let candidate =
-                                parse(&answer).and_then(|a| self.addresses(&a, host, TYPE::A, 443));
-                            if candidate.is_ok_and(|addresses| {
-                                !addresses.is_empty() && addresses.iter().all(|addr| {
-                                    matches!(addr.ip(), IpAddr::V4(ip) if cn.contains_v4(ip) || ip.is_private() || ip.is_link_local())
-                                })
-                            }) {
-                                domestic = Some(answer);
-                            }
-                        }
-                    }
-                }
+                } else {
+                    None
+                };
                 if let Some(answer) = domestic {
                     self.count_route("domestic");
                     answer
@@ -383,6 +351,10 @@ async fn choose_apple(
 mod tests {
     use super::*;
     use serde_json::json;
+    pub(super) async fn loopback_dns() -> UdpSocket {
+        UdpSocket::bind("127.0.0.1:0").await.unwrap()
+    }
+
     fn query(host: &str, kind: TYPE) -> Vec<u8> {
         let mut packet = Packet::new_query(77);
         packet.questions.push(Question::new(
@@ -680,8 +652,8 @@ mod tests {
 
     #[tokio::test]
     async fn misplaced_opt_cannot_hide_the_address_in_additional() {
-        let first = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let second = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let first = loopback_dns().await;
+        let second = loopback_dns().await;
         let servers = [first.local_addr().unwrap(), second.local_addr().unwrap()];
         let server = tokio::spawn(async move {
             let mut buf = [0; 512];
@@ -715,7 +687,7 @@ mod tests {
 
     #[tokio::test]
     async fn misplaced_opt_retries_the_only_server_without_edns() {
-        let only = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let only = loopback_dns().await;
         let servers = [only.local_addr().unwrap()];
         let server = tokio::spawn(async move {
             let mut buf = [0; 512];
@@ -745,8 +717,8 @@ mod tests {
 
     #[tokio::test]
     async fn one_server_can_fail_and_aaaa_filter_only_applies_to_clients() {
-        let first = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let second = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let first = loopback_dns().await;
+        let second = loopback_dns().await;
         let p = policy(
             json!({"filterAAAA":true,"upstreams":[first.local_addr().unwrap(),second.local_addr().unwrap()]}),
             "MATCH,DIRECT",
@@ -776,7 +748,7 @@ mod tests {
 
     #[tokio::test]
     async fn reverse_hint_is_ambiguous_for_shared_cdn_addresses_and_expires_on_network_change() {
-        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let socket = loopback_dns().await;
         let mut p = policy(
             json!({"routes":{"test":socket.local_addr().unwrap()}}),
             "MATCH,DIRECT",
@@ -806,8 +778,167 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn apple_unlisted_names_use_the_default_ip_rule_with_and_without_fake_ip() {
+        use crate::platform::{Platform, Target};
+        for target in [Target::Macos, Target::Ios] {
+            for fake in [false, true] {
+                let mobile = target == Target::Ios;
+                let mut dns = json!({"mobileDNS":mobile,"desktopDNS":!mobile});
+                if fake {
+                    dns["fakeIpRange"] = json!("198.18.0.1/16");
+                }
+                // No countrySet or domain exception. The IP set stands in for the
+                // last resolving rule in the shared Apple DefaultProfile.
+                let config = json!({
+                    "version":1, "dns":dns,
+                    "nodes":[{"type":"http","name":"proxy","server":"127.0.0.1","port":1234}],
+                    "ruleSets":{"geoip-cn":{"behavior":"ipcidr","payload":["203.0.113.0/24"]}},
+                    "rules":"RULE-SET,geoip-cn,DIRECT\nMATCH,proxy"
+                });
+                let core =
+                    crate::Core::start_for(&config.to_string(), Platform::for_target(target))
+                        .unwrap();
+                let p = core.state.policy.read().unwrap().clone();
+                let socket = loopback_dns().await;
+                // Install a loopback fixture only in the test, after mobile validation.
+                p.dns.network.lock().unwrap().upstream = Some(socket.local_addr().unwrap());
+                let host = "unlisted.test";
+                let request = query(host, TYPE::A);
+                let domestic: IpAddr = "203.0.113.7".parse().unwrap();
+                let mut address = domestic.to_string();
+                if fake || mobile {
+                    let lookup = p
+                        .dns
+                        .answer_with_limit(&request, false, false, 1200, Some(&p));
+                    let raw = if fake {
+                        lookup.await.unwrap()
+                    } else {
+                        let (answer, ()) = tokio::join!(
+                            lookup,
+                            reply(&socket, TYPE::A, Some(domestic), RCODE::NoError)
+                        );
+                        answer.unwrap()
+                    };
+                    let packet = parse(&raw).unwrap();
+                    let RData::A(a) = &packet.answers[0].rdata else {
+                        panic!("expected A record")
+                    };
+                    address = Ipv4Addr::from(a.address).to_string();
+                } else {
+                    // macOS without enhanced mode receives the system's address.
+                    assert!(core.local_dns(&request).unwrap().is_none());
+                }
+                let plan = core
+                    .state
+                    .plan(Flow {
+                        in_name: if mobile { "tun" } else { "native" },
+                        ..dns_flow(&address, false)
+                    })
+                    .unwrap();
+                assert_eq!(plan.fake, fake);
+                let plan = if fake {
+                    assert_eq!(plan.host, host);
+                    let (resolved, ()) = tokio::join!(
+                        plan.resolve(443),
+                        reply(&socket, TYPE::A, Some(domestic), RCODE::NoError)
+                    );
+                    assert_eq!(p.dns.restore(&address).unwrap().as_deref(), Some(host));
+                    resolved.unwrap()
+                } else {
+                    assert_eq!(address, domestic.to_string());
+                    plan
+                };
+                assert!(matches!(plan.exit, Exit::Direct), "{target:?} fake={fake}");
+                assert!(plan.rule.contains("geoip-cn"));
+
+                // A foreign address supplied by the system must not be forced DIRECT.
+                let foreign = core
+                    .state
+                    .plan(Flow {
+                        in_name: if mobile { "tun" } else { "native" },
+                        ..dns_flow("198.51.100.7", false)
+                    })
+                    .unwrap();
+                assert!(matches!(foreign.exit, Exit::Proxy(_)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn unlisted_domains_use_domestic_answers_only_when_eligible() {
+        // Same order as the gateway: specific domain policy, then IP set, then MATCH.
+        // The two resolvers deliberately place the same service on different networks.
+        for (host, set, strict, candidate, expected) in [
+            (
+                "new.test",
+                "geoip-cn",
+                false,
+                Some("203.0.113.7"),
+                "203.0.113.7",
+            ),
+            (
+                "other.test",
+                "geoip-cn",
+                false,
+                Some("198.51.100.7"),
+                "192.0.2.1",
+            ),
+            ("disabled.test", "", false, None, "192.0.2.1"),
+            ("explicit.test", "geoip-cn", false, None, "192.0.2.1"),
+            ("strict.test", "geoip-cn", true, None, "192.0.2.1"),
+        ] {
+            let socket = loopback_dns().await;
+            let p = Policy::compile(&json!({
+                "version":1, "dns":{"countrySet":set,"routes":{"test":socket.local_addr().unwrap()}},
+                "nodes":[{"type":"http","name":"proxy","server":"127.0.0.1","port":1234}],
+                "ruleSets":{"geoip-cn":{"behavior":"ipcidr","payload":["203.0.113.0/24"]}},
+                "rules":"DOMAIN,explicit.test,proxy\nRULE-SET,geoip-cn,DIRECT\nMATCH,proxy"
+            }).to_string()).unwrap();
+            let proxy = (expected == "192.0.2.1").then(|| local_doh(&p.dns, 1));
+            let request = query(host, TYPE::A);
+            let lookup = p
+                .dns
+                .smart_answer(&p, host, &request, dns_flow(host, strict));
+            let direct = async {
+                if let Some(ip) = candidate {
+                    reply(&socket, TYPE::A, Some(ip.parse().unwrap()), RCODE::NoError).await;
+                }
+            };
+            let (raw, ()) = timeout(Duration::from_secs(2), async {
+                tokio::join!(lookup, direct)
+            })
+            .await
+            .unwrap();
+            let raw = raw.unwrap();
+            let answer = parse(&raw).unwrap();
+            let addresses = p.dns.addresses(&answer, host, TYPE::A, 443).unwrap();
+            assert_eq!(
+                addresses,
+                vec![SocketAddr::new(expected.parse().unwrap(), 443)],
+                "{host}"
+            );
+            let (exit, _, _) = p.routed_at(&dns_flow(host, strict), Some(addresses[0].ip()));
+            assert_eq!(
+                matches!(exit, Exit::Direct),
+                expected == "203.0.113.7",
+                "{host}"
+            );
+            if let Some(proxy) = proxy {
+                proxy.await.unwrap();
+            }
+            if candidate.is_none() {
+                assert_eq!(
+                    socket.try_recv_from(&mut [0; 512]).unwrap_err().kind(),
+                    ErrorKind::WouldBlock,
+                    "unexpected plaintext lookup: {host}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn synthetic_domestic_candidate_falls_back_to_the_proxy_answer() {
-        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let socket = loopback_dns().await;
         let p = Policy::compile(&json!({
             "version":1, "dns":{"fakeIpRange":"198.18.0.1/16","routes":{"test":socket.local_addr().unwrap()}},
             "nodes":[{"type":"http","name":"proxy","server":"127.0.0.1","port":1234}],
@@ -914,3 +1045,6 @@ mod tests {
             .is_err());
     }
 }
+
+#[cfg(test)]
+mod apple_tests;

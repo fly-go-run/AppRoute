@@ -42,6 +42,13 @@ final class IOSOffNodesUITests: XCTestCase {
         let exitLabel = exit.label
         XCTAssertTrue(exitLabel.contains("66cloud VLESS Reality"), exitLabel)
 
+        // Today's figure stays while off; the rate does not.
+        let today = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "今日代理")).firstMatch
+        let todayShown = today.exists
+        let rateShown = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "速率")).firstMatch.exists
+        XCTAssertTrue(todayShown)
+        XCTAssertFalse(rateShown)
+
         let toggle = app.switches["AppRoute"]
         let toggleExists = toggle.exists
         XCTAssertTrue(toggleExists)

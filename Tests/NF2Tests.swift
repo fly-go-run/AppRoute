@@ -103,7 +103,7 @@ final class NF2Tests: XCTestCase {
     }
 }
 
-private final class CountingController: ControllerAPI, @unchecked Sendable {
+private final class CountingController: TestController, @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     private var stored: ProxiesResponse
@@ -114,9 +114,4 @@ private final class CountingController: ControllerAPI, @unchecked Sendable {
         set { lock.withLock { stored = newValue } }
     }
     func proxies() async throws -> ProxiesResponse { lock.withLock { count += 1; return stored } }
-    func select(group: String, node: String) async throws {}
-    func delay(of node: String) async throws -> DelayResult { .milliseconds(50) }
-    func connections() async throws -> ConnectionsResponse { .init(connections: []) }
-    func ruleProviders() async throws -> RuleProvidersResponse { .init(providers: [:]) }
-    func updateRuleProvider(name: String) async throws {}
 }

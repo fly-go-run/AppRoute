@@ -10,12 +10,12 @@
 
 | Platform | What you can do | Get AppRoute |
 | --- | --- | --- |
-| macOS 15+ · Apple Silicon | Route by app identity or executable path and inspect decisions | [Notarized DMG 0.1.2](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-0.1.2-arm64.dmg) or Homebrew |
+| macOS 15+ · Apple Silicon | Route by app identity or executable path and inspect decisions | [Notarized DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg) or Homebrew |
 | iOS 18+ | Route by domain or IP and connect on demand | [Build, sign and install](docs/ios-sideload.md) |
-| Android 10+ · ARM64 | Route by app with VpnService, no root required | [APK 0.3.7](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/AppRoute-Android-0.3.7-arm64.apk) · [Install guide](Android/README.md) |
-| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.2/approuted-rs-linux-amd64) |
+| Android 10+ · ARM64 | Route by app with VpnService, no root required | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk) · [Install guide](Android/README.md) |
+| Linux / OpenWrt · ARM64 and AMD64 | Manage DNS, TCP and UDP policies for LAN devices | Rust [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64) · [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64) |
 
-[Release notes and SHA-256 files](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.2) · [Router setup](deploy/linux/README.md)
+[Release notes and SHA-256 files](https://github.com/fly-go-run/AppRoute/releases/tag/v0.1.3) · [Router setup](deploy/linux/README.md)
 
 **Android upgrades** — Export your encrypted configuration before uninstalling a debug build. Its signing key differs from the official APK. Install the new APK and import your backup.
 

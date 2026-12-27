@@ -217,6 +217,62 @@ enum TodayMemory {
     }
 }
 
+/// The past days' bytes kept in the app, so 最近 7 天 also stands while AppRoute is off. The core keeps the ledger
+/// (rust-core/src/traffic.rs, 30 days); the app reads it once per core start and local day. Days and integers only.
+enum TrafficHistory {
+    static let key = "TrafficDays"
+    private static let kept = 14
+
+    /// `rows` replace what was held for the same day; the oldest days go.
+    static func merging(_ rows: [TrafficToday], into held: [TrafficToday]) -> [TrafficToday] {
+        var days = Dictionary(held.map { ($0.day, $0) }, uniquingKeysWith: { $1 })
+        for row in rows { days[row.day] = row }
+        return Array(days.values.sorted { $0.day < $1.day }.suffix(kept))
+    }
+
+    static func load(from defaults: UserDefaults = .standard) -> [TrafficToday] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([TrafficToday].self, from: $0) } ?? []
+    }
+
+    static func save(_ value: [TrafficToday], to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
+    }
+}
+
+/// What 最近 7 天 draws: today and the six days before it, oldest first.
+struct TrafficWeek: Equatable {
+    struct Day: Identifiable, Equatable {
+        /// `今天` or the weekday.
+        var label: String
+        /// Nil when nothing is known of the day: no bar and no number, never a 0.
+        var traffic: TrafficToday?
+        var id: String { label }
+        var proxy: Int64 { traffic?.proxy ?? 0 }
+    }
+
+    var days: [Day]
+    var proxy: Int64 { days.reduce(0) { $0 + $1.proxy } }
+
+    /// The bar's height as a share of the week's largest day.
+    func share(of day: Day) -> Double {
+        let peak = days.map(\.proxy).max() ?? 0
+        return peak > 0 ? Double(day.proxy) / Double(peak) : 0
+    }
+
+    /// Nil unless a day before today carried proxied traffic: today alone is already its own tile.
+    static func make(history: [TrafficToday], today: TrafficToday?, on date: Date = Date(), calendar: Calendar = .current) -> TrafficWeek? {
+        let known = Dictionary(history.map { ($0.day, $0) }, uniquingKeysWith: { $1 })
+        let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let days: [Day] = (0..<7).reversed().compactMap { back in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: date) else { return nil }
+            if back == 0 { return Day(label: "今天", traffic: today) }
+            return Day(label: names[calendar.component(.weekday, from: day) - 1], traffic: known[TrafficToday.dayName(of: day, calendar: calendar)])
+        }
+        guard days.dropLast().contains(where: { $0.proxy > 0 }) else { return nil }
+        return TrafficWeek(days: days)
+    }
+}
+
 extension TrafficTracker {
     /// Design review: a minute of earlier rates, so the sparkline has a shape from the first frame.
     mutating func seedHistory(_ rates: [Double], endingAt end: Date) {

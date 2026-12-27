@@ -65,6 +65,7 @@ struct OverviewPage: View {
         } else {
             let blocking = OverviewEvents.hasBlocking(problems.problems)
             OverviewTiles(model: model, isActive: isActive)
+            OverviewWeekCard()
             // What blocks traffic is the first thing to see under the tiles; a history of changes stays at the bottom.
             if blocking { OverviewEventsCard() }
             OverviewHealthSection(check: check, isActive: isActive).id(OverviewHealthSection.scrollID)
@@ -203,15 +204,21 @@ private struct OverviewHealthSection: View {
 struct OverviewSection<Content: View>: View {
     let title: String
     var help: String?
+    var trailing: String?
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-                .help(help ?? "")
+            HStack {
+                Text(title).fontWeight(.semibold)
+                Spacer(minLength: 8)
+                if let trailing { Text(trailing).monospacedDigit() }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
+            .padding(.trailing, 12)
+            .help(help ?? "")
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .surface()
@@ -289,7 +296,7 @@ private struct OverviewTiles: View {
         if let exit {
             Button { nav.showGroup(CoreDefaults.selectGroup) } label: { OverviewExitTile(content: exit) }
                 .buttonStyle(SurfaceButtonStyle())
-                .help(exit.isStopped ? "开启后使用 \(exit.name)" : "打开节点选择")
+                .help(exit.isStopped && exit.groupLabel != nil ? "开启后使用 \(exit.name)" : "打开节点选择")
                 .frame(minWidth: Tile.minWidth)
         }
         if showsNetwork {
@@ -357,7 +364,7 @@ private struct BigNumber: View {
     }
 }
 
-/// The node 节点选择 uses (or will use, grey, while AppRoute is off), as the tile's one large value.
+/// The node 节点选择 uses (or will use, while AppRoute is off: it can still be changed, so it is not grey), as the tile's one large value.
 private struct OverviewExitTile: View {
     let content: ExitCardContent
 
@@ -371,19 +378,16 @@ private struct OverviewExitTile: View {
             HStack(spacing: 8) {
                 if let flag = content.flag {
                     Text(flag).font(.system(size: Tile.valueSize))
-                        .grayscale(content.isStopped ? 1 : 0)
-                        .opacity(content.isStopped ? 0.55 : 1)
                 }
                 Text(content.name)
                     .font(.system(size: Tile.valueSize, weight: .semibold))
-                    .foregroundStyle(content.isStopped ? .secondary : .primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .minimumScaleFactor(0.7)
             }
         } footer: {
             if content.isStopped {
-                StatusBadge(word: "已停止", help: "开启后使用这个节点")
+                StatusBadge(word: "已停止", help: content.groupLabel == nil ? "开启后直连" : "开启后使用这个节点")
             } else if let delay = content.delay, delay != .unknown {
                 DelayText(state: delay)
             }
@@ -464,28 +468,25 @@ private struct TileLabelStyle: LabelStyle {
     }
 }
 
-/// Today's bytes through AppRoute: the total, the proxy share as a ring (代理 in the accent colour, 直连 grey) and the proxy amount.
-/// What is not counted, and the direct amount, are the tile's tooltip. Absent while the core does not say (never a 0 for unknown).
+/// Today's bytes through AppRoute, the same figures as on the iPhone and Android: the proxied amount, its share as a ring (代理 in
+/// the accent colour, 直连 grey), the direct amount below. What is not counted is the tile's tooltip. Absent while the core does not say (never a 0 for unknown).
 private struct OverviewTodayTile: View {
     let today: TrafficToday
 
     var body: some View {
         TileLines {
-            Text("今日流量")
+            Text("今日代理")
         } value: {
             HStack(spacing: 8) {
-                BigNumber(text: ByteText.format(today.total))
+                BigNumber(text: ByteText.format(today.proxy))
                 Spacer(minLength: 4)
                 ring
             }
         } footer: {
-            HStack(spacing: 4) {
-                Circle().fill(Color.accentColor).frame(width: 7, height: 7).accessibilityHidden(true)
-                Text("代理 \(ByteText.format(today.proxy))").monospacedDigit().foregroundStyle(.secondary)
-            }
+            if today.direct > 0 { Text("直连 \(ByteText.format(today.direct))").monospacedDigit().foregroundStyle(.secondary) }
         }
         .surface()
-        .help("只统计经过 AppRoute 的流量，设为直连的应用和本地网络不计入\n直连 \(ByteText.format(today.direct))")
+        .help("只统计经过 AppRoute 的流量，设为直连的应用和本地网络不计入")
         .accessibilityElement(children: .combine)
     }
 
@@ -500,6 +501,47 @@ private struct OverviewTodayTile: View {
         }
         .frame(width: 36, height: 36)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: 最近 7 天
+
+/// The proxied bytes of the last seven days as bars, the week's sum beside the title. Also while AppRoute is off; absent until a day
+/// before today carried traffic. Plain shapes, no chart framework, for seven bars.
+private struct OverviewWeekCard: View {
+    @EnvironmentObject private var controller: ProxyController
+
+    private static let barHeight: CGFloat = 56
+
+    var body: some View {
+        if let week = controller.trafficWeek {
+            OverviewSection(title: "最近 7 天代理", trailing: ByteText.format(week.proxy)) {
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(week.days) { day in column(day, share: week.share(of: day)) }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 12)
+            }
+        }
+    }
+
+    private func column(_ day: TrafficWeek.Day, share: Double) -> some View {
+        VStack(spacing: 4) {
+            Text(day.proxy > 0 ? ByteText.format(day.proxy) : " ").monospacedDigit().foregroundStyle(.secondary)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.accentColor)
+                .frame(width: 28, height: day.proxy > 0 ? max(3, Self.barHeight * share) : 0)
+            Text(day.label).foregroundStyle(day.label == "今天" ? .primary : .secondary)
+        }
+        .font(.system(size: 11))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, minHeight: Self.barHeight + 36, alignment: .bottom)
+        .contentShape(Rectangle())
+        .help(day.traffic.map { $0.direct > 0 ? "直连 \(ByteText.format($0.direct))" : "" } ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(day.label)
+        .accessibilityValue(day.proxy > 0 ? "代理 \(ByteText.format(day.proxy))" : "没有代理流量")
     }
 }
 

@@ -12,7 +12,7 @@ extension CoreDefaults {
 
 enum DefaultProfile {
     /// Where our compiled rule sets are published (the `release` branch of approute-rules): `<base>/<geosite|geoip>/<source>.txt`.
-    static let base = "https://github.com/fly-go-run/approute-rules/raw/release"
+    static let base = ProxyDefaults.base
     /// The address the built-in sets had until V2-R1 (MetaCubeX meta-rules-dat, `.mrs`); a saved profile still holding one of these
     /// is moved over by `RuleDataMigration`.
     static let legacyBase = "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo"
@@ -28,40 +28,24 @@ enum DefaultProfile {
         ("美国节点", "🇺🇸|US|USA|America|america|United States|美国|凤凰城|洛杉矶|西雅图|芝加哥|纽约|沪美|美"),
     ]
 
-    private struct Entry {
-        var kind: Kind
-        /// approute-rules file name (without `.txt`); the same names MetaCubeX used, so the old address follows from it.
-        var source: String
-        /// Rule-set name in the profile; differs from `source` where the file name is not a clean identifier.
-        var name: String
-        var target: String
-
-        enum Kind: String { case geosite, geoip }
-        var behavior: RoutingProfile.RuleSet.Behavior { kind == .geosite ? .domain : .ipcidr }
-
-        init(_ kind: Kind, _ source: String, as name: String? = nil, _ target: String) {
-            self.kind = kind
-            self.source = source
-            self.name = "\(kind.rawValue)-\(name ?? source)"
-            self.target = target
-        }
+    private static let entries = ProxyDefaults.routes.map { row in
+        let domain = row.name.hasPrefix("geosite-")
+        let path = (domain ? "geosite/" : "geoip/") + row.source
+        let set = RoutingProfile.RuleSet(name: row.name, url: "\(base)/\(path).txt",
+                                         behavior: domain ? .domain : .ipcidr, format: .text)
+        return (set: set, target: row.target, noResolve: row.noResolve, path: path)
     }
 
     /// The specific foreign-AI service groups that sit before `foreignAI` (`其他国外 AI`).
-    static let claude = "Claude"
-    static let openAI = "OpenAI"
-    static let gemini = "Gemini"
-    static let specificForeignAIGroups = [claude, openAI, gemini]
+    static let specificForeignAIGroups = ProxyDefaults.services.filter { $0.initial == foreignAI }.map { $0.name }
 
     /// The ten built-in service groups, in the order 规则 lists them. Other groups, imported or made by the owner, are never
     /// labelled as services.
-    static let serviceGroups = [claude, openAI, gemini, foreignAI, "国内 AI", "流媒体", "Telegram", "谷歌服务", "微软服务", "苹果服务"]
-
-    /// The service groups that start on DIRECT (the rest start on 节点选择 or 其他国外 AI).
-    static let directServiceGroups: Set<String> = ["国内 AI", "微软服务", "苹果服务"]
+    static let serviceGroups = ProxyDefaults.services.map { $0.name }
+    static let directServiceGroups = Set(ProxyDefaults.services.filter { $0.initial == direct }.map { $0.name })
 
     /// The catch-all foreign-AI group. Formerly 「国外 AI」 (and 「AI」 before UI6b2).
-    static let foreignAI = "其他国外 AI"
+    static let foreignAI = ProxyDefaults.foreignAI
     /// Previous name of `foreignAI` before Claude / OpenAI / Gemini were split out.
     static let legacyForeignAI = "国外 AI"
     private static let direct = "DIRECT"
@@ -69,70 +53,19 @@ enum DefaultProfile {
 
     /// The default initial member of a built-in service group.
     static func defaultChoice(for serviceGroup: String) -> String {
-        if directServiceGroups.contains(serviceGroup) { return direct }
-        if specificForeignAIGroups.contains(serviceGroup) { return foreignAI }
-        return proxy
+        ProxyDefaults.services.first { $0.name == serviceGroup }?.initial ?? proxy
     }
 
-    /// 1. domain pass, 2. IP sets that need no lookup (`no-resolve`), 3. the one resolving set. Order is the match order.
-    private static let domainPass: [Entry] = [
-        Entry(.geosite, "private", direct),
-        // Domestic AI first: it starts on DIRECT.
-        Entry(.geosite, "category-ai-cn", as: "ai-cn", "国内 AI"),
-        // Specific foreign AI services before the catch-all `geosite-ai` (`category-ai-!cn`), so users can route Claude,
-        // OpenAI and Gemini independently while every other foreign AI still falls into 其他国外 AI.
-        Entry(.geosite, "anthropic", Self.claude),
-        Entry(.geosite, "openai", Self.openAI),
-        Entry(.geosite, "google-deepmind", as: "gemini", Self.gemini),
-        Entry(.geosite, "category-ai-!cn", as: "ai", Self.foreignAI),
-        Entry(.geosite, "youtube", "流媒体"), Entry(.geosite, "netflix", "流媒体"), Entry(.geosite, "disney", "流媒体"),
-        Entry(.geosite, "hbo", "流媒体"), Entry(.geosite, "spotify", "流媒体"),
-        Entry(.geosite, "telegram", "Telegram"),
-        Entry(.geosite, "google", "谷歌服务"),
-        // GitHub before Microsoft: every GitHub domain is also in geosite-microsoft, which would send it to 微软服务.
-        Entry(.geosite, "github", proxy),
-        Entry(.geosite, "microsoft", "微软服务"),
-        Entry(.geosite, "apple", "苹果服务"),
-        Entry(.geosite, "geolocation-!cn", as: "global", proxy),
-        Entry(.geosite, "cn", direct),
-    ]
-    private static let noResolveIPs: [Entry] = [
-        Entry(.geoip, "private", direct),
-        Entry(.geoip, "telegram", "Telegram"),
-        Entry(.geoip, "google", "谷歌服务"),
-    ]
-    private static let resolvingIPs: [Entry] = [Entry(.geoip, "cn", direct)]
+    /// Netflix's legacy IP provider had no replacement.
+    static let legacyRuleSetMoves: [(old: String, new: String?)] = entries.map {
+        ("\(legacyBase)/\($0.path).mrs", $0.set.url)
+    } + [("\(legacyBase)/geoip/netflix.mrs", nil)]
 
-    /// The built-in sets of V2-R1 and earlier: the old MetaCubeX address of each and the address that replaces it. Netflix's IP set
-    /// has no replacement (no usable source; the domains alone route Netflix): the set and its rule are removed.
-    static let legacyRuleSetMoves: [(old: String, new: String?)] = (domainPass + noResolveIPs + resolvingIPs).map {
-        (url(base: legacyBase, $0, ext: "mrs"), url(base: base, $0, ext: "txt"))
-    } + [(url(base: legacyBase, Entry(.geoip, "netflix", "流媒体"), ext: "mrs"), nil)]
-
-    private static func url(base: String, _ entry: Entry, ext: String) -> String {
-        "\(base)/\(entry.kind.rawValue)/\(entry.source).\(ext)"
-    }
-
-    /// The names of the built-in rule sets: a rule set with any other name is the owner's own (RS1).
-    static let builtinRuleSetNames: Set<String> = Set((domainPass + noResolveIPs + resolvingIPs).map(\.name))
-
-    /// What the 规则 page calls each built-in rule set (the set's own name is a file name).
-    static let ruleSetTitles: [String: String] = [
-        "geosite-private": "局域网域名", "geosite-ai-cn": "国内 AI",
-        "geosite-anthropic": "Claude", "geosite-openai": "OpenAI", "geosite-gemini": "Gemini", "geosite-ai": "其他国外 AI",
-        "geosite-youtube": "YouTube", "geosite-netflix": "Netflix", "geosite-disney": "Disney+", "geosite-hbo": "HBO",
-        "geosite-spotify": "Spotify", "geosite-telegram": "Telegram 域名", "geosite-google": "谷歌服务",
-        "geosite-github": "GitHub", "geosite-microsoft": "微软服务", "geosite-apple": "苹果服务",
-        "geosite-global": "国外网站", "geosite-cn": "中国大陆域名",
-        "geoip-private": "局域网 IP", "geoip-telegram": "Telegram IP", "geoip-google": "谷歌 IP", "geoip-cn": "中国大陆 IP",
-    ]
-
-    /// The three specific foreign-AI rule sets (used both by `make()` and by `ServiceRouting.migrateForeignAISplit`).
-    static let specificForeignAIRuleSets: [(set: RoutingProfile.RuleSet, target: String)] = [
-        (RoutingProfile.RuleSet(name: "geosite-anthropic", url: "\(base)/geosite/anthropic.txt", behavior: .domain, format: .text), claude),
-        (RoutingProfile.RuleSet(name: "geosite-openai", url: "\(base)/geosite/openai.txt", behavior: .domain, format: .text), openAI),
-        (RoutingProfile.RuleSet(name: "geosite-gemini", url: "\(base)/geosite/google-deepmind.txt", behavior: .domain, format: .text), gemini),
-    ]
+    static let builtinRuleSetNames = Set(entries.map { $0.set.name })
+    static let ruleSetTitles = Dictionary(uniqueKeysWithValues: ProxyDefaults.routes.map { ($0.name, $0.title) })
+    static let specificForeignAIRuleSets: [(set: RoutingProfile.RuleSet, target: String)] = entries
+        .filter { specificForeignAIGroups.contains($0.target) }
+        .map { ($0.set, $0.target) }
 
     /// Reconstruct the old defaults when a previous build saved rules without
     /// their profile, or a manual node already owns one of the new group names.
@@ -143,37 +76,20 @@ enum DefaultProfile {
         // A service group holds 节点选择, 自动选择, DIRECT and every node (`allNodesFilter`), so 规则 can point it at one node
         // directly; specific AI groups also include 其他国外 AI first so they inherit it unless customised.
         let groups = serviceGroups.filter(included).map { name in
-            let startsDirect = directServiceGroups.contains(name)
-            let isSpecificAI = specificForeignAIGroups.contains(name)
-            let members: [String]
-            let initial: String
-            if startsDirect {
-                members = [direct, proxy, CoreDefaults.autoGroup]
-                initial = direct
-            } else if isSpecificAI {
-                members = [foreignAI, proxy, CoreDefaults.autoGroup, direct]
-                initial = foreignAI
-            } else {
-                members = [proxy, CoreDefaults.autoGroup, direct]
-                initial = proxy
-            }
+            let initial = defaultChoice(for: name)
+            let members = [initial] + [proxy, CoreDefaults.autoGroup, direct].filter { $0 != initial }
             return RoutingProfile.Group(name: target(name), type: .select, members: members, initial: initial, filter: RoutingProfile.allNodesFilter)
         }
 
-        let domains = domainPass.filter { included($0.target) }
-        let entries = domains + noResolveIPs + resolvingIPs
-        let ruleSets = entries.map {
-            RoutingProfile.RuleSet(name: $0.name, url: url(base: base, $0, ext: "txt"), behavior: $0.behavior, format: .text)
-        }
-
+        let routes = entries.filter { included($0.target) }
+        let ruleSets = routes.map { $0.set }
         var rules = ["# AppRoute 内置默认规则"]
-        rules += domains.map { "RULE-SET,\($0.name),\(target($0.target))" }
-        rules += noResolveIPs.map { "RULE-SET,\($0.name),\($0.target),no-resolve" }
-        // Not no-resolve: a domain that matched nothing above is resolved once here and judged by IP.
-        rules += resolvingIPs.map { "RULE-SET,\($0.name),\($0.target)" }
-        rules.append("MATCH,\(proxy)")
+        rules += routes.map {
+            "RULE-SET,\($0.set.name),\(target($0.target))" + ($0.noResolve ? ",no-resolve" : "")
+        }
+        rules.append(ProxyDefaults.matchGlobal)
 
-        let profile = RoutingProfile(groups: groups, ruleSets: ruleSets, systemDNSDomains: ["+.apple.com", "+.icloud.com"])
+        let profile = RoutingProfile(groups: groups, ruleSets: ruleSets, systemDNSDomains: ProxyDefaults.systemDNS)
         return (profile, rules.joined(separator: "\n") + "\n")
     }
 

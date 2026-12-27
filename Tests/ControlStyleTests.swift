@@ -56,10 +56,4 @@ final class ControlStyleTests: XCTestCase {
         XCTAssertTrue(SegmentedSelection.isSettled(pending: nil, bound: OutboundMode.rule))
         XCTAssertEqual(SegmentedSelection.refusalDelay, .seconds(1))
     }
-
-    func testHeaderTextStylesAreTheSizesOfTheMockup() {
-        // SectionHeader uses `.body` (sections, card titles) and `.subheadline` (list columns): 13 and 11 pt on macOS.
-        XCTAssertEqual(NSFont.preferredFont(forTextStyle: .body).pointSize, 13)
-        XCTAssertEqual(NSFont.preferredFont(forTextStyle: .subheadline).pointSize, 11)
-    }
 }

@@ -170,7 +170,7 @@ final class SubscriptionContractTests: XCTestCase {
         XCTAssertFalse(text.contains("sub.example.com"))
     }
 
-    func testSecretURLStoreAndJSON() throws {
+    func testSecretURLStore() {
         let store = SecretURLStore()
         XCTAssertNil(store.current, "nothing known: the core keeps what it has")
         store.set(nil)
@@ -181,11 +181,5 @@ final class SubscriptionContractTests: XCTestCase {
         XCTAssertEqual(store.current, [:], "an empty map clears")
         store.set(nil)
         XCTAssertEqual(store.current, [:], "nil never overwrites")
-
-        XCTAssertEqual(SecretURLs.json([:]), "")
-        let json = SecretURLs.json(["b": "https://e.com/?x=1", "a": "https://e.com/?y=2"])
-        XCTAssertEqual(json, #"{"a":"https://e.com/?y=2","b":"https://e.com/?x=1"}"#)
-        let back = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String]
-        XCTAssertEqual(back, ["b": "https://e.com/?x=1", "a": "https://e.com/?y=2"])
     }
 }

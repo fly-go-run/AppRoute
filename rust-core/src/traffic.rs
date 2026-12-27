@@ -636,6 +636,27 @@ mod tests {
     const BEFORE_MIDNIGHT: u64 = 1_797_523_170_000;
 
     #[test]
+    fn compact_traffic_sample_counts_both_directions_without_history() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let home = dir("sample");
+        let core = crate::Core::start(r#"{"version":1,"rules":"MATCH,DIRECT"}"#).unwrap();
+        assert!(attach(&core.state, core.worker(), &home, WRITE_INTERVAL_MS));
+        let meters = &core.state.meters;
+        meters.direct.udp_up.store(12, Relaxed);
+        meters.proxy.tcp_up.store(44, Relaxed);
+        meters.direct.tcp_down.store(101, Relaxed);
+        meters.proxy.udp_down.store(21, Relaxed);
+        let raw = core.control(r#"{"op":"trafficSample"}"#).unwrap();
+        let sample: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            sample,
+            serde_json::json!({"up":56,"down":122,"today":65,"todayDirect":113,"selected":null,"auto":null})
+        );
+        drop(core);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn a_stopped_core_writes_what_it_counted() {
         let home = dir("stop");
         let core =

@@ -37,15 +37,46 @@
 // | 2 path moved | cleared   | reset                     | reset            | those on an address no longer in `addresses` | yes |
 // | 3 another    | cleared   | reset                     | reset            | all closed      | yes          |
 //
+// On same-path recovery, mobile groups can reuse a recent healthy result.
 // The macOS readiness check runs on 0, 3 and on any return from offline.
 use super::{json, Ordering, Value};
 use crate::engine::State;
 use std::{collections::HashSet, net::IpAddr, sync::Arc};
 
-/// The levels of `change` above 0 (the same network).
-const OFFLINE: u64 = 1;
-const PATH: u64 = 2;
-const OTHER: u64 = 3;
+/// The wire values are stable across native, TUN and gateway adapters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u64)]
+pub(crate) enum NetworkChange {
+    Same = 0,
+    Offline = 1,
+    Path = 2,
+    Other = 3,
+}
+
+impl NetworkChange {
+    fn parse(online: bool, change: Option<u64>) -> Result<Self, String> {
+        match (online, change) {
+            (true, Some(0)) => Ok(Self::Same),
+            (false, Some(1)) => Ok(Self::Offline),
+            (true, Some(2)) => Ok(Self::Path),
+            (true, Some(3)) => Ok(Self::Other),
+            _ => Err("invalid change".into()),
+        }
+    }
+
+    fn moves_path(self) -> bool {
+        matches!(self, Self::Path | Self::Other)
+    }
+
+    fn diagnostic(self) -> Option<&'static str> {
+        match self {
+            Self::Same => Some("same"),
+            Self::Offline => None,
+            Self::Path => Some("interfaces"),
+            Self::Other => Some("major"),
+        }
+    }
+}
 
 impl State {
     pub(crate) fn network(
@@ -95,18 +126,11 @@ impl State {
         }
         let level = if event {
             let online = req["online"].as_bool().ok_or("missing connectivity")?;
-            let change = req["change"]
-                .as_u64()
-                .filter(|v| *v <= OTHER)
-                .ok_or("invalid change")?;
-            if online == (change == OFFLINE) {
-                return Err("invalid change".into());
-            }
-            Some(change)
+            Some(NetworkChange::parse(online, req["change"].as_u64())?)
         } else {
             None
         };
-        if level == Some(OFFLINE) && dns {
+        if level == Some(NetworkChange::Offline) && dns {
             return Err("invalid DNS update".into());
         }
         let upstreams = if let Some(value) = req.get("upstreams") {
@@ -137,23 +161,26 @@ impl State {
         };
         // A sleep, an outage or a change: today's traffic is written now.
         self.sample_traffic(handle);
-        let online = change != OFFLINE;
+        let online = change != NetworkChange::Offline;
         let back = online && !*self.network.borrow();
         let changed = online != *self.network.borrow();
-        if changed || change >= PATH {
+        if changed || change.moves_path() {
             let mut row = json!({"connectivity":if online {"online"} else {"offline"}});
-            if online {
-                row["change"] = json!(["same", "", "interfaces", "major"][change as usize]);
+            if let Some(label) = change.diagnostic() {
+                row["change"] = json!(label);
             }
             self.book.diagnostic("network-change", row);
         }
         if let Some(d) = &self.desktop {
-            d.readiness.network(self, handle, online, changed, change);
+            d.readiness.network(self, handle, changed, change);
         }
-        if changed || change >= PATH {
+        if change.moves_path() {
+            self.probe_path.fetch_add(1, Ordering::Release);
+        }
+        if changed || change.moves_path() {
             self.network.send_replace(online);
         }
-        if !(back || change >= PATH) {
+        if !(back || change.moves_path()) {
             return Ok(json!({"kept":total,"closed":0}));
         }
         for n in p.nodes.values() {
@@ -163,8 +190,8 @@ impl State {
             }
         }
         let closed = match change {
-            OTHER => self.book.close(None),
-            PATH => {
+            NetworkChange::Other => self.book.close(None),
+            NetworkChange::Path => {
                 let live: HashSet<IpAddr> = req["addresses"]
                     .as_array()
                     .into_iter()
@@ -173,7 +200,7 @@ impl State {
                     .collect();
                 self.book.close_gone(&live)
             }
-            _ => 0,
+            NetworkChange::Same | NetworkChange::Offline => 0,
         };
         self.reset_udp();
         Ok(json!({"kept":total.saturating_sub(closed),"closed":closed}))
@@ -292,6 +319,7 @@ mod tests {
         for (req, sessions, udp, woken, after) in steps {
             node.failures.store(2, Ordering::Release);
             let udp_before = core.state.udp_epoch.load(Ordering::Acquire);
+            let probe_before = core.state.probe_path.load(Ordering::Acquire);
             let reply = core.control(req).unwrap();
             assert!(reply.contains("\"kept\""), "{req}: {reply}");
             assert_eq!(
@@ -302,6 +330,12 @@ mod tests {
             assert_eq!(
                 core.state.udp_epoch.load(Ordering::Acquire) != udp_before,
                 udp,
+                "{req}"
+            );
+            let level = serde_json::from_str::<serde_json::Value>(req).unwrap()["change"].as_u64();
+            assert_eq!(
+                core.state.probe_path.load(Ordering::Acquire) != probe_before,
+                level.is_some_and(|v| v >= super::NetworkChange::Path as u64),
                 "{req}"
             );
             assert_eq!(online.has_changed().unwrap(), woken, "{req}");

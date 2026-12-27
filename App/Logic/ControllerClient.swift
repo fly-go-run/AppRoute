@@ -16,6 +16,8 @@ protocol ControllerAPI: Sendable {
     func trafficSummary() async throws -> TrafficSummaryResponse
     /// The core's latest sealed minute of traffic per app and exit; nil before its first one.
     func trafficMinute() async throws -> TrafficMinute?
+    /// The core's traffic per local day, today included.
+    func trafficDays() async throws -> [TrafficToday]
     func ruleProviders() async throws -> RuleProvidersResponse
     /// Asks the core to download one rule set again now.
     func updateRuleProvider(name: String) async throws
@@ -24,6 +26,7 @@ protocol ControllerAPI: Sendable {
 extension ControllerAPI {
     /// Stand-ins that have no traffic to report need not implement it.
     func trafficMinute() async throws -> TrafficMinute? { nil }
+    func trafficDays() async throws -> [TrafficToday] { [] }
     func line(of node: String, refresh: Bool) async throws -> NodeLine? { nil }
     func quality(of node: String) async throws -> NodeQuality? { nil }
     func trafficSummary() async throws -> TrafficSummaryResponse {
@@ -119,6 +122,10 @@ struct ControllerClient: ControllerAPI {
         makeRequest(method: "GET", segments: ["traffic", "minute"], timeout: 5)
     }
 
+    func trafficDaysRequest() -> URLRequest {
+        makeRequest(method: "GET", segments: ["traffic", "days"], timeout: 5)
+    }
+
     func ruleProvidersRequest() -> URLRequest {
         makeRequest(method: "GET", segments: ["providers", "rules"])
     }
@@ -201,6 +208,15 @@ struct ControllerClient: ControllerAPI {
             throw ControllerError.malformedResponse
         }
         return decoded
+    }
+
+    func trafficDays() async throws -> [TrafficToday] {
+        let (data, response) = try await transport(trafficDaysRequest())
+        try Self.check(response)
+        guard let decoded = try? Self.decoder.decode(TrafficDaysResponse.self, from: data) else {
+            throw ControllerError.malformedResponse
+        }
+        return decoded.days
     }
 
     func ruleProviders() async throws -> RuleProvidersResponse {
