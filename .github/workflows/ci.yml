@@ -68,13 +68,13 @@ jobs:
         run: scripts/build-rust-core.sh android
 
   rust-cross-linux:
-    name: Rust Core Cross Build (Linux and R66S arm64)
+    name: Rust Core Cross Build (Linux arm64 and amd64)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.91.1
         with:
-          targets: aarch64-unknown-linux-musl
+          targets: aarch64-unknown-linux-musl, x86_64-unknown-linux-musl
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.16.0
@@ -87,7 +87,7 @@ jobs:
       - name: Build standalone proxy and router daemon
         run: |
           scripts/build-rust-core.sh linux arm64
-          scripts/build-rust-core.sh router arm64
+          scripts/build-router.sh
 
   macos-build-and-tests:
     name: macOS Build & Swift Unit Tests

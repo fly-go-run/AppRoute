@@ -9,7 +9,9 @@ configure_linux_musl() {
   # Zig 0.16 supplies its own malloc when it drives the link. Let rustc
   # resolve -lc from the target's self-contained musl archives instead.
   export "CARGO_TARGET_$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')_LINKER=rust-lld"
-  if [[ "$(uname -s)" != Linux || "$(uname -m)" != "${target%%-*}" ]]; then
+  # A glibc host of the same architecture (CI's x86_64 Ubuntu) has no musl C
+  # compiler either, so only a host without Zig relies on its own.
+  if [[ "$(uname -s)" != Linux || "$(uname -m)" != "${target%%-*}" ]] || command -v zig >/dev/null; then
     scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$CARGO_TARGET_DIR/zig-cache}"
     export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-$CARGO_TARGET_DIR/zig-local}"
