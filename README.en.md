@@ -7,7 +7,7 @@
 <p align="center">Give every app its own route. An open-source proxy client for Mac, Android, iPhone and OpenWrt.</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg"><b>Download for Mac</b></a>
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.4/AppRoute-0.1.4-arm64.dmg"><b>Download for Mac</b></a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk"><b>Download for Android</b></a>
   &nbsp;&nbsp;&nbsp;
@@ -60,7 +60,7 @@ When the node you picked for an app goes down, the app falls back to a direct co
 
 | Platform | Requirements | Get it |
 | --- | --- | --- |
-| Mac | macOS 15 or later, Apple silicon | [DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg), notarized by Apple |
+| Mac | macOS 15 or later, Apple silicon | [DMG 0.1.4](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.4/AppRoute-0.1.4-arm64.dmg), notarized by Apple |
 | Android | Android 10 or later, ARM64 | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk), [install guide](Android/README.md) |
 | Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64), [setup guide](deploy/linux/README.md) |
 | iPhone | iOS 18 or later | [Build and sign it yourself](docs/ios-sideload.md) |

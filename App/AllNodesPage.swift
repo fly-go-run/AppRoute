@@ -17,6 +17,8 @@ private struct NodeTableRow: Identifiable {
     var protocolText: String
     var hostPort: String
     var delay: DelayState
+    /// When `delay` was measured, only while it is outdated (`DelayFreshness`).
+    var delayOutdatedAt: Date? = nil
     var note: ChainRules.Note?
     var isNode: Bool
 
@@ -235,7 +237,7 @@ struct AllNodesDetail: View {
                 .width(min: 130, ideal: 170)
             if isServing {
                 TableColumn("延迟", value: \.delayKey) { row in
-                    if row.isNode { NodeDelayCell(state: row.delay, note: row.note) }
+                    if row.isNode { NodeDelayCell(state: row.delay, outdatedAt: row.delayOutdatedAt, note: row.note) }
                 }
                 .width(min: 56, ideal: 64, max: 80)
                 .alignment(.numeric)
@@ -314,7 +316,8 @@ struct AllNodesDetail: View {
         let needle = query.trimmingCharacters(in: .whitespaces)
         var rows = list.nodes.map { entry in
             NodeTableRow(id: entry.name, name: entry.name, protocolText: entry.protocolLabel, hostPort: entry.hostPort,
-                         delay: serving ? nodes.delay(of: entry.name) : .unknown, note: serving ? nodes.chainNotes[entry.name] : nil,
+                         delay: serving ? nodes.delay(of: entry.name) : .unknown,
+                         delayOutdatedAt: serving ? nodes.delayOutdatedAt(of: entry.name) : nil, note: serving ? nodes.chainNotes[entry.name] : nil,
                          isNode: true)
         }
         if !needle.isEmpty {
@@ -336,7 +339,8 @@ struct AllNodesDetail: View {
         let needle = query.trimmingCharacters(in: .whitespaces)
         var rows = section.nodes.map { node in
             NodeTableRow(id: node.id, name: node.name, protocolText: node.protocolLabel, hostPort: node.hostPort,
-                         delay: serving ? nodes.delay(of: node.id) : .unknown, note: serving ? nodes.chainNotes[node.id] : nil, isNode: true)
+                         delay: serving ? nodes.delay(of: node.id) : .unknown,
+                         delayOutdatedAt: serving ? nodes.delayOutdatedAt(of: node.id) : nil, note: serving ? nodes.chainNotes[node.id] : nil, isNode: true)
         }
         if !needle.isEmpty { rows = rows.filter { [$0.name, $0.hostPort, $0.protocolText].contains { $0.localizedCaseInsensitiveContains(needle) } } }
         rows.sort(using: sortOrder)

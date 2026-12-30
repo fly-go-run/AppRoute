@@ -260,7 +260,8 @@ private struct OverviewSampler: View {
             .task(id: gate) {
                 guard gate.isOpen else { return }
                 let visibility = visibility
-                await nodes.poll(api: controller.controllerAPI, isHidden: { visibility.isHidden },
+                await nodes.poll(api: controller.controllerAPI, showsExitDelay: { controller.outboundMode != .direct },
+                                 isHidden: { visibility.isHidden },
                                  waitUntilVisible: { await visibility.waitUntilVisible() })
             }
     }
@@ -389,7 +390,7 @@ private struct OverviewExitTile: View {
             if content.isStopped {
                 StatusBadge(word: "已停止", help: content.groupLabel == nil ? "开启后直连" : "开启后使用这个节点")
             } else if let delay = content.delay, delay != .unknown {
-                DelayText(state: delay)
+                DelayText(state: delay, outdatedAt: content.delayOutdatedAt)
             }
         }
     }

@@ -222,7 +222,16 @@ actor SampleController: ControllerAPI {
         response.proxies["GLOBAL"]?.all?.append(contentsOf: legacyRegionGroups.map(\.0))
     }
 
-    func proxies() async throws -> ProxiesResponse { response }
+    /// The sample's delays always read as just measured, or as hours old with `--delays-outdated`.
+    func proxies() async throws -> ProxiesResponse {
+        var response = response
+        let time = Date().addingTimeInterval(LaunchOptions.delaysOutdated ? -3 * 3600 : 0).formatted(.iso8601)
+        for (name, entry) in response.proxies {
+            guard let last = entry.history?.last else { continue }
+            response.proxies[name]?.history = [ProxyEntry.Sample(time: time, delay: last.delay)]
+        }
+        return response
+    }
 
     func select(group: String, node: String) async throws {
         response.proxies[group]?.now = node

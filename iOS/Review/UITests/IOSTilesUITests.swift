@@ -41,6 +41,24 @@ final class IOSTilesUITests: XCTestCase {
         XCTAssertEqual(directLabel, "直连")
     }
 
+    /// A latency measured hours ago is grey; VoiceOver, which has no colour, says it on both pages.
+    func testAnOutdatedLatencyIsReadAsOutdated() {
+        let app = launch(["-demo", "connected", "-demoTab", "nodes", "-demoShow", "outdated"])
+        let selected = tile(app, "66cloud AnyTLS")
+        let appeared = selected.waitForExistence(timeout: 15)
+        XCTAssertTrue(appeared)
+        let label = selected.label
+        XCTAssertTrue(label.hasSuffix("449 ms，已过期"), label)
+        app.terminate()
+
+        let overview = launch(["-demo", "connected", "-demoShow", "outdated"])
+        let exit = overview.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "节点选择")).firstMatch
+        let exitAppeared = exit.waitForExistence(timeout: 15)
+        XCTAssertTrue(exitAppeared)
+        let exitLabel = exit.label
+        XCTAssertTrue(exitLabel.contains("449 ms，已过期"), exitLabel)
+    }
+
     func testTwoColumnsThenOneAtAccessibilitySizes() {
         let app = launch(["-demo", "connected", "-demoTab", "nodes"])
         let first = tile(app, "自动选择")

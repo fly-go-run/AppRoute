@@ -93,7 +93,10 @@ final class IOSProxyManager {
     /// The groups the core listed last, for the pages while off (IUI2, `IOSProxyManager+Remembered.swift`).
     let remembered = IOSRememberedGroups.forApp()
     let localIndex = LocalNodeIndex()
-    var testedDelays: [String: DelayState] = [:]
+    /// Delays measured by hand, until the core has a newer sample; change them through `updateDelays`.
+    private(set) var manualDelays = ManualDelays()
+    /// The nodes whose shown delay is outdated, by the time it was measured.
+    private(set) var outdatedDelays: [String: Date] = [:]
     var liveConnections: [LiveConnectionEntry] = []
     var ruleProviders: [RuleProvidersResponse.Provider] = []
     var uploadRateBytesPerSec: Int64 = 0
@@ -254,7 +257,7 @@ final class IOSProxyManager {
 
     var policyGroups: [GroupSnapshot] {
         guard let resp = proxiesResponse else { return [] }
-        return resp.policyGroups(tested: testedDelays, profile: state.profile)
+        return resp.policyGroups(tested: manualDelays.states, outdated: outdatedDelays, profile: state.profile)
     }
 
     var primarySelectGroup: GroupSnapshot? {
@@ -803,7 +806,19 @@ final class IOSProxyManager {
                 proxiesResponse = resp
                 remembered.remember(live: policyGroups)
             }
+            // Also for the same answer: a delay grows old without the core saying anything new.
+            updateDelays { $0.dropSuperseded(by: resp) }
         }
+    }
+
+    /// Changes the delays measured by hand and what is outdated with them. Written only when different: an `@Observable` write
+    /// redraws every page that reads it.
+    func updateDelays(_ change: (inout ManualDelays) -> Void) {
+        var manual = manualDelays
+        change(&manual)
+        if manual != manualDelays { manualDelays = manual }
+        let outdated = proxiesResponse?.outdatedDelays(manual: manual, freshness: DelayFreshness(maxAge: DelayFreshness.phoneMaxAge)) ?? [:]
+        if outdated != outdatedDelays { outdatedDelays = outdated }
     }
 
     func selectNode(group: String, node: String) async {
@@ -822,17 +837,11 @@ final class IOSProxyManager {
 
     func testDelay(of node: String) async {
         guard isRunning else { return }
-        testedDelays[node] = .testing
-        do {
-            let result = try await controllerClient.delay(of: node)
-            switch result {
-            case .milliseconds(let ms): testedDelays[node] = .milliseconds(ms)
-            case .timeout: testedDelays[node] = .timeout
-            case .failed: testedDelays[node] = .failed
-            }
-        } catch {
-            testedDelays[node] = .failed
-        }
+        updateDelays { $0.begin(node) }
+        let outcome = (try? await controllerClient.delay(of: node).state) ?? .failed
+        // Switched off meanwhile: the results went with the session.
+        guard isRunning else { return }
+        updateDelays { $0.record(outcome, for: node) }
     }
 
     func testAllNodes(in group: GroupSnapshot) async {
@@ -841,27 +850,16 @@ final class IOSProxyManager {
         guard !targets.isEmpty else { return }
         isTestingNodes = true
         let client = controllerClient
-        for name in targets {
-            testedDelays[name] = .testing
-        }
+        updateDelays { delays in targets.forEach { delays.begin($0) } }
         let task = Task { [weak self] in
             // Bound concurrency to 4 to stay safely below iOS PacketTunnel's 50 MiB Jetsam ceiling during TLS/QUIC handshakes.
             await Bounded.forEach(targets, limit: 4) { name in
                 guard !Task.isCancelled else { return }
-                let outcome: DelayState
-                do {
-                    switch try await client.delay(of: name) {
-                    case .milliseconds(let ms): outcome = .milliseconds(ms)
-                    case .timeout: outcome = .timeout
-                    case .failed: outcome = .failed
-                    }
-                } catch {
-                    outcome = .failed
-                }
+                let outcome = (try? await client.delay(of: name).state) ?? .failed
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard let self, self.isRunning else { return }
-                    self.testedDelays[name] = outcome
+                    self.updateDelays { $0.record(outcome, for: name) }
                 }
             }
         }
@@ -1689,7 +1687,7 @@ final class IOSProxyManager {
             liveConfig.disconnected(starting: startingVPN)
             proxiesResponse = nil
             liveConnections = []
-            testedDelays = [:]
+            updateDelays { $0 = ManualDelays() }
             tailscaleStatus = nil
             runtimeSnapshot = nil
             ruleProviders = []

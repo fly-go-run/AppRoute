@@ -75,7 +75,7 @@ struct NodesPage: View {
         .task(id: pollGate) {
             guard pollGate.isOpen else { return }
             let visibility = visibility
-            await nodes.poll(api: controller.controllerAPI, isHidden: { visibility.isHidden },
+            await nodes.poll(api: controller.controllerAPI, showsExitDelay: { true }, isHidden: { visibility.isHidden },
                              waitUntilVisible: { await visibility.waitUntilVisible() })
         }
         .onChange(of: controller.configuration.profile, initial: true) {
@@ -577,13 +577,23 @@ struct NodesSearchEmptyState: View {
 
 /// Monospaced delay: fast green, normal in the text colour, slow and timeout orange (owner, 2026-11-08: grey read too dim); also used by
 /// the menu bar panel. The normal level is the hierarchical primary, so on a selected tile it takes the tile's text tone.
+/// An outdated delay (`DelayFreshness`) is grey whatever its level, and the tooltip says when it was measured.
 struct DelayText: View {
     let state: DelayState
+    var outdatedAt: Date? = nil
     /// On the menu bar panel's accent selection fill every colour but white would be unreadable.
     @Environment(\.menuRowHighlighted) private var onSelection
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        if let outdatedAt {
+            figure.help("测速时间：\(MeasuredText.format(outdatedAt))")
+        } else {
+            figure
+        }
+    }
+
+    @ViewBuilder private var figure: some View {
         if let text = state.text {
             Text(text)
                 .monospacedDigit()
@@ -594,6 +604,7 @@ struct DelayText: View {
     }
 
     private var style: AnyShapeStyle {
+        if outdatedAt != nil { return AnyShapeStyle(.secondary) }
         switch state.level {
         case .fast: return AnyShapeStyle(DelayColors.fast(scheme))
         case .normal: return AnyShapeStyle(.primary)

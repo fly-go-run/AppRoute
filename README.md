@@ -7,7 +7,7 @@
 <p align="center">每个应用，各走各的线路。开源的代理客户端，支持 Mac、Android、iPhone 和 OpenWrt。</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg"><b>下载 Mac 版</b></a>
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.4/AppRoute-0.1.4-arm64.dmg"><b>下载 Mac 版</b></a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk"><b>下载 Android 版</b></a>
   &nbsp;&nbsp;&nbsp;
@@ -58,7 +58,7 @@
 
 | 平台 | 要求 | 获取方式 |
 | --- | --- | --- |
-| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.1.3](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-0.1.3-arm64.dmg)，已通过 Apple 公证 |
+| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.1.4](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.4/AppRoute-0.1.4-arm64.dmg)，已通过 Apple 公证 |
 | Android | Android 10 或更高版本，ARM64 | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk)，[安装说明](Android/README.md) |
 | Linux、OpenWrt | ARM64 或 AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64)、[AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64)，[部署指南](deploy/linux/README.md) |
 | iPhone | iOS 18 或更高版本 | [自行构建和签名](docs/ios-sideload.md) |

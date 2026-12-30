@@ -123,11 +123,11 @@ struct OverviewTabView: View {
         let viaGroup = group.current.flatMap { current in group.rows.first { $0.name == current && $0.isGroup } }
         let label = viaGroup.map(\.displayName) ?? IOSDisplay.outbound(group.name)
         return exitTile(label: label, target: IOSDisplay.outbound(group.currentNode ?? group.current ?? ""),
-                        delay: group.currentDelay)
+                        delay: group.currentDelay, isDelayOutdated: group.currentDelayOutdatedAt != nil)
     }
 
     /// Looks the same for the remembered exit while off: it can still be changed, so its name is not grey.
-    private func exitTile(label: String, target: String, delay: DelayState) -> some View {
+    private func exitTile(label: String, target: String, delay: DelayState, isDelayOutdated: Bool = false) -> some View {
         Button(action: showNodes) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -146,7 +146,7 @@ struct OverviewTabView: View {
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .multilineTextAlignment(.leading)
-                IOSDelayLabel(state: delay)
+                IOSDelayLabel(state: delay, isOutdated: isDelayOutdated)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)

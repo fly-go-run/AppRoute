@@ -90,7 +90,8 @@ struct MenuBarPanel: View {
             // The controller is only asked while the panel is open and routing is on, like the 节点 page; also on the node page.
             .task(id: PollKey(active: pollsControllerWhenVisible && isVisible)) {
                 guard pollsControllerWhenVisible, isVisible else { return }
-                await nodes.poll(api: controller.controllerAPI)
+                // 直连 shows no node, so there is no delay to keep up to date.
+                await nodes.poll(api: controller.controllerAPI, showsExitDelay: { controller.outboundMode != .direct })
             }
             .onChange(of: nodePage) { pageSearch = "" }
             // A group that is gone closes its page, so the page does not open by itself when the group comes back.
@@ -338,7 +339,7 @@ struct MenuBarPanel: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
                 if let delay = exitDelay(exit) {
-                    DelayText(state: delay).font(.system(size: 13))
+                    DelayText(state: delay, outdatedAt: selectGroup?.currentDelayOutdatedAt).font(.system(size: 13))
                 }
             }
             .frame(minHeight: 24)
@@ -396,7 +397,7 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(member.help)
             }
-            if let failure { DelayText(state: failure) }
+            if let failure { DelayText(state: failure, outdatedAt: group.currentDelayOutdatedAt) }
             // An automatic group does not open, but keeps the chevron's width so the values line up.
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .bold))

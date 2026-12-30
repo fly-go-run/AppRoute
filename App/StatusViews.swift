@@ -97,6 +97,7 @@ struct NodeNameCell: View {
 /// A node's delay cell: the delay, or in its place `链路无效` when the chain cannot work (the delay would measure nothing).
 struct NodeDelayCell: View {
     let state: DelayState
+    var outdatedAt: Date? = nil
     let note: ChainRules.Note?
 
     var body: some View {
@@ -105,7 +106,7 @@ struct NodeDelayCell: View {
         } else if let note, note.isProblem {
             StatusBadge(word: "链路无效", help: note.text)
         } else {
-            DelayText(state: state)
+            DelayText(state: state, outdatedAt: outdatedAt)
         }
     }
 }

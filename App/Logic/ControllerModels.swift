@@ -26,6 +26,9 @@ struct ProxyEntry: Decodable, Equatable, Sendable {
     /// Fixed option names reported by the native core; never values or credentials.
     var unsupported: [String]?
 
+    /// A node a delay test measures: not a group or a built-in, and without options the core does not support.
+    var isTestable: Bool { (unsupported?.isEmpty ?? true) && !ProxyTypeLabel.isGroupOrBuiltin(type) }
+
     /// Core-internal group: marked hidden by the controller, or carrying the fallback suffix the core uses for its
     /// direct-fallback groups or the entry suffix of a landing node's entry group.
     var isHiddenFromUser: Bool {
@@ -101,12 +104,57 @@ enum DelayResult: Equatable, Sendable {
     }
 }
 
+/// Delays the app measured itself (测速). One holds until the core has a newer sample of the same node, so a result measured by
+/// hand is never pinned over the core's later checks.
+struct ManualDelays: Equatable, Sendable {
+    private(set) var states: [String: DelayState] = [:]
+    /// When each was measured; a test still running has none.
+    private(set) var times: [String: Date] = [:]
+
+    mutating func begin(_ name: String) {
+        states[name] = .testing
+        times.removeValue(forKey: name)
+    }
+
+    mutating func record(_ state: DelayState, for name: String, at date: Date = Date()) {
+        states[name] = state
+        times[name] = date
+    }
+
+    mutating func dropSuperseded(by response: ProxiesResponse) {
+        for (name, date) in times {
+            guard let latest = response.proxies[name]?.history?.last?.measuredAt, latest > date else { continue }
+            states.removeValue(forKey: name)
+            times.removeValue(forKey: name)
+        }
+    }
+}
+
+/// When a measured delay no longer says how the node does now: it is too old, or it was measured on another network.
+struct DelayFreshness: Equatable, Sendable {
+    /// Twice the core's automatic interval on the platform (`url_test_interval_secs`: 300 s on the Mac, 1800 s on the iPhone), so a
+    /// group in use, which is measured every interval, never shows an outdated delay.
+    static let macMaxAge: TimeInterval = 600
+    static let phoneMaxAge: TimeInterval = 3600
+
+    var maxAge: TimeInterval
+    /// When the device last joined a different network, if it did while the app ran.
+    var networkChangedAt: Date? = nil
+
+    func isOutdated(_ measuredAt: Date, now: Date = Date()) -> Bool {
+        if let networkChangedAt, measuredAt < networkChangedAt { return true }
+        return now.timeIntervalSince(measuredAt) > maxAge
+    }
+}
+
 struct NodeRow: Identifiable, Equatable, Sendable {
     var id: String { name }
     var name: String
     /// Protocol as the core reports it, already made readable (`ProxyTypeLabel`).
     var type: String
     var delay: DelayState
+    /// When `delay` was measured, only while it is outdated (`DelayFreshness`).
+    var delayOutdatedAt: Date? = nil
     var isCurrent: Bool
     /// False for groups and DIRECT: a delay test would measure something other than a node.
     var isTestable: Bool
@@ -193,6 +241,8 @@ struct GroupSnapshot: Identifiable, Equatable, Sendable {
     /// The node that finally carries traffic: `current`, followed through nested groups.
     var currentNode: String?
     var currentDelay: DelayState
+    /// When `currentDelay` was measured, only while it is outdated (`DelayFreshness`).
+    var currentDelayOutdatedAt: Date? = nil
     var rows: [NodeRow]
     var availability: Availability = .available
     /// An automatic group listed from memory while AppRoute is off: which member it uses is not known until it runs, so the list
@@ -314,6 +364,21 @@ extension ProxiesResponse {
         return .unknown
     }
 
+    /// When the sample `delay(of:tested:)` shows was measured; nil without one and while a test runs.
+    func measuredAt(of name: String, manual: ManualDelays) -> Date? {
+        if manual.states[name] != nil { return manual.times[name] }
+        return proxies[name]?.history?.last?.measuredAt
+    }
+
+    /// The nodes whose shown delay is outdated, with the time it was measured.
+    func outdatedDelays(manual: ManualDelays, freshness: DelayFreshness, now: Date = Date()) -> [String: Date] {
+        var outdated: [String: Date] = [:]
+        for (name, entry) in proxies where entry.isTestable {
+            if let date = measuredAt(of: name, manual: manual), freshness.isOutdated(date, now: now) { outdated[name] = date }
+        }
+        return outdated
+    }
+
     /// Follows `now` through nested groups to the node that carries traffic. Stops at a name that is not a
     /// group, and on a cycle.
     func leaf(of name: String) -> String {
@@ -331,25 +396,29 @@ extension ProxiesResponse {
     }
 
     /// Builds the member list of one group. A group member shows the delay of the node it currently resolves to.
-    func snapshot(group: String, tested: [String: DelayState] = [:], notes: [String: ChainRules.Note] = [:]) -> GroupSnapshot? {
+    func snapshot(group: String, tested: [String: DelayState] = [:], outdated: [String: Date] = [:],
+                  notes: [String: ChainRules.Note] = [:]) -> GroupSnapshot? {
         guard let entry = proxies[group], let members = entry.all, let kind = PolicyGroupKind(type: entry.type) else { return nil }
         let rows = members.filter { proxies[$0]?.isHiddenFromUser != true }.map { name -> NodeRow in
             let member = proxies[name]
             let type = member?.type ?? ""
             let isGroup = member?.all != nil
+            let measured = isGroup ? leaf(of: name) : name
             return NodeRow(name: name, type: ProxyTypeLabel.text(for: type),
-                           delay: delay(of: isGroup ? leaf(of: name) : name, tested: tested),
+                           delay: delay(of: measured, tested: tested),
+                           delayOutdatedAt: outdated[measured],
                            isCurrent: name == entry.now,
-                           isTestable: member != nil && (member?.unsupported?.isEmpty ?? true) && !ProxyTypeLabel.isGroupOrBuiltin(type), isGroup: isGroup, chainNote: notes[name])
+                           isTestable: member?.isTestable ?? false, isGroup: isGroup, chainNote: notes[name])
         }
         let node = entry.now.map { leaf(of: $0) }
         return GroupSnapshot(name: group, kind: kind, current: entry.now, currentNode: node,
-                             currentDelay: node.map { delay(of: $0, tested: tested) } ?? .unknown, rows: rows)
+                             currentDelay: node.map { delay(of: $0, tested: tested) } ?? .unknown,
+                             currentDelayOutdatedAt: node.flatMap { outdated[$0] }, rows: rows)
     }
 
     /// Every selector / url-test / fallback group, in the order the core lists them (GLOBAL's member list
     /// is the config order); without GLOBAL, the app's own select group first, then the rest by name.
-    func policyGroups(tested: [String: DelayState] = [:], notes: [String: ChainRules.Note] = [:],
+    func policyGroups(tested: [String: DelayState] = [:], outdated: [String: Date] = [:], notes: [String: ChainRules.Note] = [:],
                       profile: RoutingProfile? = nil) -> [GroupSnapshot] {
         let storedGroups = profile?.groups ?? []
         let storedNames = Set(storedGroups.map(\.name))
@@ -374,13 +443,14 @@ extension ProxiesResponse {
         return names
             .sorted { (rank($0), $0) < (rank($1), $1) }
             .compactMap { name in
-                if var group = snapshot(group: name, tested: tested, notes: notes) {
+                if var group = snapshot(group: name, tested: tested, outdated: outdated, notes: notes) {
                     if hollowNames.contains(name) {
                         group.availability = .empty
                         group.rows = []
                         group.current = nil
                         group.currentNode = nil
                         group.currentDelay = .unknown
+                        group.currentDelayOutdatedAt = nil
                     }
                     return group
                 }

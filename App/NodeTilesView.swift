@@ -370,7 +370,7 @@ struct NodeTileView: View, Equatable {
                     if tile.delay == .testing {
                         ProgressView().controlSize(.mini).accessibilityLabel("测速中")
                     } else if tile.delay != .unknown || tile.chainNote?.isProblem == true {
-                        NodeDelayCell(state: tile.delay, note: tile.chainNote).fixedSize().layoutPriority(1)
+                        NodeDelayCell(state: tile.delay, outdatedAt: tile.delayOutdatedAt, note: tile.chainNote).fixedSize().layoutPriority(1)
                     }
                 }
                 .font(.system(size: 11))
@@ -445,7 +445,7 @@ struct NodeTileView: View, Equatable {
                 Text(speed).monospacedDigit().foregroundStyle(secondaryText).fixedSize().help("经节点下载速度")
             }
             if tile.delay != .unknown || tile.chainNote?.isProblem == true {
-                NodeDelayCell(state: tile.delay, note: tile.chainNote).fixedSize().layoutPriority(1)
+                NodeDelayCell(state: tile.delay, outdatedAt: tile.delayOutdatedAt, note: tile.chainNote).fixedSize().layoutPriority(1)
             }
         }
     }

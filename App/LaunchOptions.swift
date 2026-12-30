@@ -83,6 +83,9 @@ enum LaunchOptions {
     /// so the page stays in its testing state (design review).
     static let menuBarTesting = ProcessInfo.processInfo.arguments.contains("--menubar-testing")
 
+    /// `--delays-outdated` (with `--fixture sample`): the sample core measured its delays hours ago (design review).
+    static let delaysOutdated = ProcessInfo.processInfo.arguments.contains("--delays-outdated")
+
     /// `--problems one|several|vpn` (with `--fixture sample`): the menu bar panel shows synthetic problems; without it the sample has none (design review).
     static let problems = value(after: "--problems")
 

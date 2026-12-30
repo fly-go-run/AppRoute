@@ -343,7 +343,7 @@ struct NodesTabView: View {
             return .member(IOSDisplay.outbound(now))
         }
         if ProxyTypeLabel.builtinName(row.name) != nil { return .none }
-        return .delay(row.delay)
+        return .delay(row.delay, isOutdated: row.delayOutdatedAt != nil)
     }
 
     // MARK: - Section titles

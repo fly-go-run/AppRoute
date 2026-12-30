@@ -93,7 +93,7 @@ struct NodeInspector: View {
                 NodeConnectionRows(server: entry.server, port: entry.port, transport: entry.transport, security: entry.security, sni: entry.sni,
                                    flow: entry.flow)
                 if controller.isCoreServing(visible: pageIsActive) {
-                    LabeledContent("延迟") { DelayText(state: nodes.delay(of: entry.name)) }
+                    LabeledContent("延迟") { DelayText(state: nodes.delay(of: entry.name), outdatedAt: nodes.delayOutdatedAt(of: entry.name)) }
                     if let measuredAt = nodes.lastMeasuredAt(for: entry.name) {
                         LabeledContent("测速时间", value: MeasuredText.format(measuredAt))
                     }
@@ -181,7 +181,7 @@ struct SubscriptionNodeInspector: View {
                 NodeConnectionRows(server: node.server, port: node.port, transport: node.transport, security: node.security, sni: node.sni,
                                    flow: node.flow)
                 if controller.isCoreServing(visible: pageIsActive) {
-                    LabeledContent("延迟") { DelayText(state: nodes.delay(of: node.id)) }
+                    LabeledContent("延迟") { DelayText(state: nodes.delay(of: node.id), outdatedAt: nodes.delayOutdatedAt(of: node.id)) }
                     if let measuredAt = nodes.lastMeasuredAt(for: node.id) {
                         LabeledContent("测速时间", value: MeasuredText.format(measuredAt))
                     }

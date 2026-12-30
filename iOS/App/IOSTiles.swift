@@ -64,7 +64,7 @@ extension View {
 struct IOSNodeTile: View {
     enum Detail: Equatable {
         case none
-        case delay(DelayState)
+        case delay(DelayState, isOutdated: Bool)
         /// A group member: the member it currently uses.
         case member(String)
     }
@@ -75,7 +75,7 @@ struct IOSNodeTile: View {
 
     private var hasDetail: Bool {
         switch detail {
-        case .none, .delay(.unknown): return false
+        case .none, .delay(.unknown, _): return false
         default: return true
         }
     }
@@ -113,8 +113,8 @@ struct IOSNodeTile: View {
                 .font(.subheadline)
                 .foregroundStyle(secondary)
                 .lineLimit(1)
-        case .delay(let state):
-            IOSDelayLabel(state: state, secondary: secondary)
+        case .delay(let state, let isOutdated):
+            IOSDelayLabel(state: state, isOutdated: isOutdated, secondary: secondary)
         }
     }
 }

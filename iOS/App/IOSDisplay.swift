@@ -80,9 +80,10 @@ enum IOSDisplay {
 
 /// Latency is the one coloured value: green up to 500 ms, orange from 1000 ms and 超时, the text colour between
 /// (`IOSColors`). Colours are concrete so a row inside a `Button` is never tinted blue. The one latency view: 概览's exit
-/// and every tile.
+/// and every tile. An outdated one (`DelayFreshness`) is grey like the words that are not a measurement.
 struct IOSDelayLabel: View {
     let state: DelayState
+    var isOutdated = false
     /// The words that are not a measurement (失败, 不支持): grey, or the selection's colour on a selected tile.
     var secondary: Color = Color(.secondaryLabel)
 
@@ -97,11 +98,12 @@ struct IOSDelayLabel: View {
         case .milliseconds(let ms):
             Text(verbatim: "\(ms) ms")
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(IOSColors.delay(ms: ms))
+                .foregroundStyle(isOutdated ? secondary : IOSColors.delay(ms: ms))
+                .accessibilityLabel(Text(verbatim: isOutdated ? "\(ms) ms，已过期" : "\(ms) ms"))
         case .timeout:
             Text("超时")
                 .font(.subheadline)
-                .foregroundStyle(IOSColors.slow)
+                .foregroundStyle(isOutdated ? secondary : IOSColors.slow)
         case .failed:
             Text("失败")
                 .font(.subheadline)

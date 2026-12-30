@@ -20,6 +20,8 @@ struct NodeTile: Equatable, Identifiable, Sendable {
     var resolved: String?
     /// `.unknown` shows nothing: untested, and every state while AppRoute is off. The line stays reserved.
     var delay: DelayState
+    /// When `delay` was measured, only while it is outdated (`DelayFreshness`).
+    var delayOutdatedAt: Date? = nil
     var chainNote: ChainRules.Note?
     /// Actionable line warning on the tile (`网关接管`, LR2); nil for ordinary lines and while AppRoute is off.
     var line: String? = nil
@@ -92,6 +94,7 @@ struct NodeTile: Equatable, Identifiable, Sendable {
         }
         return NodeTile(id: row.name, title: row.displayName, kind: kind, resolved: resolved,
                         delay: kind == .node && showsDelay && row.delay != .unknown ? row.delay : .unknown,
+                        delayOutdatedAt: kind == .node && showsDelay ? row.delayOutdatedAt : nil,
                         chainNote: kind == .node ? row.chainNote : nil, line: kind == .node && showsDelay ? row.line : nil,
                         downloadSpeed: kind == .node && showsDelay ? row.downloadSpeed : nil,
                         isCurrent: row.isCurrent,

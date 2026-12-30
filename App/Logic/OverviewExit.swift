@@ -86,6 +86,8 @@ struct ExitCardContent: Equatable {
     var flag: String?
     /// nil: 直连, a node that is not measured, or AppRoute off.
     var delay: DelayState?
+    /// When `delay` was measured, only while it is outdated (`DelayFreshness`).
+    var delayOutdatedAt: Date? = nil
     /// The group's name under the hero; nil in 直连 mode.
     var groupLabel: String?
     /// AppRoute is off: the card says what the next start will use, with 已停止 below.
@@ -114,6 +116,7 @@ struct ExitCardContent: Equatable {
             name: shown,
             flag: node.flatMap { isBuiltin ? nil : NodeFlag.emoji(for: ProxyTypeLabel.displayName($0)) },
             delay: isRunning && liveGroup != nil && !isBuiltin ? group.currentDelay : nil,
+            delayOutdatedAt: isRunning && liveGroup != nil && !isBuiltin ? group.currentDelayOutdatedAt : nil,
             groupLabel: name,
             isStopped: !isRunning)
     }

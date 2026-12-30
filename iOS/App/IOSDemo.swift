@@ -100,11 +100,11 @@ enum IOSDemo {
         }
         connect(manager)
         manager.tailscaleStatus = tailscale
-        manager.testedDelays = ["家宽 VLESS": .failed]
+        manager.updateDelays { $0.record(.failed, for: "家宽 VLESS") }
         if IOSDemoLaunch.show == "testing" {
             manager.isTestingNodes = true
             for name in ["新加坡 01 · sub-a1", "香港 02 · sub-a1", "日本 02 · sub-a1", "首尔 01 · sub-b2"] {
-                manager.testedDelays[name] = .testing
+                manager.updateDelays { $0.begin(name) }
             }
         }
         if IOSDemoLaunch.show == "select-error" { manager.selectError = "刷新节点列表后重试" }
@@ -162,7 +162,7 @@ enum IOSDemo {
         manager.vpnStatus = .disconnected
         manager.connectedDate = nil
         manager.proxiesResponse = nil
-        manager.testedDelays = [:]
+        manager.updateDelays { $0 = ManualDelays() }
         manager.liveConnections = []
         manager.todayTraffic = nil
         manager.storedToday = today
@@ -222,7 +222,8 @@ enum IOSDemo {
 
     private static func proxies(profile: RoutingProfile) -> ProxiesResponse {
         var entries: [String: ProxyEntry] = [:]
-        let time = ISO8601DateFormatter().string(from: Date())
+        // `-demoShow outdated`: measured hours ago, so every latency is grey.
+        let time = ISO8601DateFormatter().string(from: Date().addingTimeInterval(IOSDemoLaunch.show == "outdated" ? -3 * 3600 : 0))
         for node in nodes {
             entries[node.name] = ProxyEntry(name: node.name, type: node.type, history: node.delay.map { [.init(time: time, delay: $0)] })
         }

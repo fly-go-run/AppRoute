@@ -37,6 +37,11 @@ final class NodeStore: ObservableObject {
     @Published private(set) var testingQualities: Set<String> = []
     /// The nodes whose last quality check failed to reach the core.
     @Published private(set) var failedQualities: Set<String> = []
+    /// The exit's delay is measured again, while a surface shows it, once it is older than this; a failed one sooner, because the
+    /// first try after a network change often comes before the network is ready.
+    static let exitDelayMaxAge: TimeInterval = 300
+    static let failedExitDelayMaxAge: TimeInterval = 60
+
     /// Bumped when the network changes; an answer asked for before is dropped.
     private var lineGeneration = 0
 
@@ -58,8 +63,13 @@ final class NodeStore: ObservableObject {
     private let memory: RememberedGroupsStore?
     private let memoryQueue = DispatchQueue(label: "AppRoute.RememberedGroups", qos: .utility)
     private var response: ProxiesResponse?
-    private var tested: [String: DelayState] = [:]
-    private var testedAt: [String: Date] = [:]
+    private var manual = ManualDelays()
+    private var freshness = DelayFreshness(maxAge: DelayFreshness.macMaxAge)
+    /// The nodes whose shown delay is outdated, by the time it was measured.
+    private var outdated: [String: Date] = [:]
+    /// The running measurement of the exit's delay (`refreshExitDelay`), and the last one asked for.
+    private var exitDelayTask: Task<Void, Never>?
+    private var exitDelayAsked: (node: String, at: Date)?
     /// Bumped on every switch so a poll that was already in flight cannot put the old selection back.
     private var selectionEpoch = 0
     private var pendingSwitches = 0
@@ -82,8 +92,9 @@ final class NodeStore: ObservableObject {
     /// Refreshes now and then every few seconds until the calling task is cancelled
     /// (the view's `.task` is cancelled when the view disappears or the proxy stops).
     /// `isHidden`: no request while true, the loop keeps waiting (`WindowVisibilityFlag`).
-    func poll(api: any ControllerAPI, interval: Duration = NodeStore.pollInterval, isHidden: @MainActor () -> Bool = { false },
-              waitUntilVisible: (@MainActor () async -> Void)? = nil) async {
+    /// `showsExitDelay`: the caller shows the exit's delay, so an old one is measured again (`refreshExitDelay`).
+    func poll(api: any ControllerAPI, interval: Duration = NodeStore.pollInterval, showsExitDelay: @MainActor () -> Bool = { false },
+              isHidden: @MainActor () -> Bool = { false }, waitUntilVisible: (@MainActor () async -> Void)? = nil) async {
         while !Task.isCancelled {
             if isHidden() {
                 if let waitUntilVisible {
@@ -94,7 +105,32 @@ final class NodeStore: ObservableObject {
                 continue
             }
             await refresh(api: api)
+            if !Task.isCancelled, showsExitDelay() { refreshExitDelay(api: api) }
             try? await Task.sleep(for: interval)
+        }
+    }
+
+    /// Measures the node 节点选择 uses again when its delay is old or from another network. The core only measures automatic groups
+    /// in use, so with a node chosen by hand nothing else renews it. One node, one request at a time, never awaited by the poll; the
+    /// core keeps the result as the node's last sample, the next poll reads it, and the old figure stays until then.
+    private func refreshExitDelay(api: any ControllerAPI, now: Date = Date()) {
+        guard exitDelayTask == nil, !isTesting, loadError == nil, let response,
+              let node = groups.first(where: { $0.name == CoreDefaults.selectGroup })?.currentNode,
+              response.proxies[node]?.isTestable == true, !testingQualities.contains(node),
+              let measuredAt = lastMeasuredAt(for: node) else { return }
+        var due = freshness
+        if case .milliseconds = delay(of: node) { due.maxAge = Self.exitDelayMaxAge } else { due.maxAge = Self.failedExitDelayMaxAge }
+        guard due.isOutdated(measuredAt, now: now) else { return }
+        // A request the core never answered leaves the old sample: not asked again on every tick.
+        if let asked = exitDelayAsked, asked.node == node, now.timeIntervalSince(asked.at) < Self.failedExitDelayMaxAge { return }
+        exitDelayAsked = (node, now)
+        let generation = lineGeneration
+        exitDelayTask = Task { [weak self] in
+            _ = try? await api.delay(of: node)
+            guard let self else { return }
+            exitDelayTask = nil
+            // Started on the network before: the core has stored it with a time after the change, so the mark moves past it.
+            if generation != lineGeneration { freshness.networkChangedAt = Date() }
         }
     }
 
@@ -105,12 +141,7 @@ final class NodeStore: ObservableObject {
             guard epoch == selectionEpoch, pendingSwitches == 0 else { return }
             response = fetched
             // A later automatic health check supersedes a manual test instead of leaving its latency pinned forever.
-            for (name, date) in testedAt {
-                if let latest = fetched.proxies[name]?.history?.last?.measuredAt, latest > date {
-                    tested.removeValue(forKey: name)
-                    testedAt.removeValue(forKey: name)
-                }
-            }
+            manual.dropSuperseded(by: fetched)
             if loadError != nil { loadError = nil }
             rebuild()
             remember()
@@ -170,10 +201,7 @@ final class NodeStore: ObservableObject {
         guard !isTesting, !names.isEmpty else { return }
         isTesting = true
         actionError = nil
-        for name in names {
-            tested[name] = .testing
-            testedAt.removeValue(forKey: name)
-        }
+        for name in names { manual.begin(name) }
         rebuild()
         await Bounded.forEach(names, limit: Self.testConcurrency) { [weak self] name in
             let result: DelayState
@@ -203,17 +231,18 @@ final class NodeStore: ObservableObject {
     }
 
     /// A different network is a different path: what was measured on the old one is gone, and an answer the core was still
-    /// working on for it is dropped when it arrives. The same network after a wake keeps its lines (the caller decides which).
-    func networkChanged() {
+    /// working on for it is dropped when it arrives. Delays stay as outdated ones until they are measured again. The same network
+    /// after a wake keeps everything (the caller decides which).
+    func networkChanged(now: Date = Date()) {
         lineGeneration += 1
-        guard !lines.isEmpty || !failedLines.isEmpty || !tracingLines.isEmpty
-            || !qualities.isEmpty || !failedQualities.isEmpty || !testingQualities.isEmpty else { return }
-        lines = [:]
-        failedLines = []
-        tracingLines = []
-        qualities = [:]
-        failedQualities = []
-        testingQualities = []
+        freshness.networkChangedAt = now
+        exitDelayAsked = nil
+        if !lines.isEmpty { lines = [:] }
+        if !failedLines.isEmpty { failedLines = [] }
+        if !tracingLines.isEmpty { tracingLines = [] }
+        if !qualities.isEmpty { qualities = [:] }
+        if !failedQualities.isEmpty { failedQualities = [] }
+        if !testingQualities.isEmpty { testingQualities = [] }
         rebuild(updateTargets: false)
     }
 
@@ -267,11 +296,9 @@ final class NodeStore: ObservableObject {
             if let found {
                 qualities[name] = found
                 if let state = found.medianDelayState {
-                    tested[name] = state
-                    testedAt[name] = found.measuredDate
+                    manual.record(state, for: name, at: found.measuredDate)
                 } else if found.attempts > 0, found.succeeded == 0 {
-                    tested[name] = .timeout
-                    testedAt[name] = found.measuredDate
+                    manual.record(.timeout, for: name, at: found.measuredDate)
                 }
                 rebuild(updateTargets: false)
             }
@@ -288,8 +315,7 @@ final class NodeStore: ObservableObject {
     func dismissActionError() { actionError = nil }
 
     private func record(_ state: DelayState, for name: String) {
-        tested[name] = state
-        testedAt[name] = Date()
+        manual.record(state, for: name)
         // A burst of results needs one list update, not one full rebuild per node.
         guard testPublishTask == nil else { return }
         testPublishTask = Task { [weak self] in
@@ -346,13 +372,13 @@ final class NodeStore: ObservableObject {
 
     /// The delay of a node as the lists show it (measured this session, else the core's last sample); unknown when the core
     /// does not list it.
-    func delay(of name: String) -> DelayState { response?.delay(of: name, tested: tested) ?? .unknown }
+    func delay(of name: String) -> DelayState { response?.delay(of: name, tested: manual.states) ?? .unknown }
+
+    /// When the delay `delay(of:)` gives was measured, only while it is outdated.
+    func delayOutdatedAt(of name: String) -> Date? { outdated[name] }
 
     /// Time for the same sample displayed by `delay`, never the time when the controller was polled.
-    func lastMeasuredAt(for name: String) -> Date? {
-        guard tested[name] != .testing else { return nil }
-        return testedAt[name] ?? response?.proxies[name]?.history?.last?.measuredAt
-    }
+    func lastMeasuredAt(for name: String) -> Date? { response?.measuredAt(of: name, manual: manual) }
 
     /// Whether the core says the named node can carry UDP; nil when it does not list the node (or the core is off).
     func supportsUDP(_ name: String) -> Bool? { response?.proxies[name]?.udp }
@@ -369,7 +395,9 @@ final class NodeStore: ObservableObject {
         } ?? [:]
         // Assign only what changed: a `@Published` write wakes every view that observes the store, hidden pages
         // included, and the 3 s poll usually brings the same answer.
-        var rebuilt = (response ?? ProxiesResponse(proxies: [:])).policyGroups(tested: tested, notes: notes, profile: profile)
+        outdated = response?.outdatedDelays(manual: manual, freshness: freshness) ?? [:]
+        var rebuilt = (response ?? ProxiesResponse(proxies: [:]))
+            .policyGroups(tested: manual.states, outdated: outdated, notes: notes, profile: profile)
         if !lines.isEmpty || !qualities.isEmpty {
             for g in rebuilt.indices {
                 for r in rebuilt[g].rows.indices {
