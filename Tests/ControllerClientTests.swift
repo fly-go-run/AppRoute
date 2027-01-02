@@ -75,7 +75,8 @@ final class ControllerClientTests: XCTestCase {
 
     func testNodeHistoryPreservesItsMeasurementTime() throws {
         let sample = ProxyEntry.Sample(time: "2026-10-07T10:00:00.123456789+08:00", delay: 86)
-        XCTAssertEqual(sample.measuredAt, ISO8601DateFormatter().date(from: "2026-10-07T02:00:00Z"))
+        let wholeSecond = try Date("2026-10-07T02:00:00Z", strategy: .iso8601)
+        XCTAssertEqual(try XCTUnwrap(sample.measuredAt).timeIntervalSince(wholeSecond), 0.123456789, accuracy: 0.000001)
         XCTAssertNil(ProxyEntry.Sample(time: "0001-01-01T00:00:00Z", delay: 0).measuredAt)
         XCTAssertNil(ProxyEntry.Sample(time: "unknown", delay: 86).measuredAt)
     }

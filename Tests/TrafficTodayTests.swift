@@ -2,6 +2,16 @@ import CryptoKit
 import XCTest
 
 final class TrafficTodayTests: XCTestCase {
+    func testLedgerUsesGregorianDatesInTheDevicesTimeZone() throws {
+        var calendar = Calendar(identifier: .buddhist)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))
+        let instant = try Date("2026-12-31T20:00:00Z", strategy: .iso8601)
+        let today = try XCTUnwrap(TrafficToday(day: "2027-01-01", proxy: 40, direct: 0))
+        XCTAssertEqual(today.valid(on: instant, calendar: calendar), today)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertNil(today.valid(on: instant, calendar: calendar))
+    }
+
     func testStatusCarriesTodaysTraffic() throws {
         let core = CoreStatusReport(running: true, traffic: TrafficToday(day: "2026-10-08", proxy: 123_456_789_012, direct: 42))
         let state = RoutingState(policies: [], coreRunning: true)

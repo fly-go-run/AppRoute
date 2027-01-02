@@ -52,13 +52,7 @@ Rust 版本按实际网络的 DNS 列表选择上游，切网时清理旧解析�
 
 统计读取失败时保留上一次成功的通知，首次记录错误类别，重试间隔最多 30 秒。确认隧道工作任务已经结束时，服务报告断开。打开界面后，节点列表和订阅详情由界面按需获取。
 
-编译调试版 Kotlin 后，在 Android 目录用 bash 运行以下主机测试，检查 Tailscale 登录链接、DNS 策略、后台采样和错误恢复。可在仓库根目录运行 `scripts/test-rust-jni.sh` 验证内核、通知数据和订阅缓存。
-
-```bash
-stdlib=("$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.1.21/*/kotlin-stdlib-2.1.21.jar)
-"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:${stdlib[0]}" tests/RustHostSmoke.java
-"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:${stdlib[0]}" tests/TrafficPollingSmoke.java
-```
+编译调试版 Kotlin 后，在仓库根目录运行 `bash Android/tests/run-host.sh`，检查配置导入、Tailscale 登录链接、DNS 策略和后台采样。运行 `scripts/test-rust-jni.sh` 可验证内核、通知数据和订阅缓存。
 
 ## 构建
 
@@ -95,7 +89,7 @@ sdkmanager --sdk_root="$ANDROID_HOME" 'platform-tools' 'platforms;android-36' 'b
 
 内核在应用打开时就运行（待机，不接管流量），离开应用一分钟后停止；VPN 打开时只是在这个内核前面接上 TUN，所以节点列表、测速、订阅下载和策略组选择不依赖是否连接。只导入节点时使用内置配置：大陆域名和 IP 直连，其余走节点选择。三种模式均接管 IPv4、IPv6 默认路由，使用内核 Fake IP DNS，过滤隧道 DNS 的 AAAA 应答。AppRoute 自身 UID 从 VPN 中排除，内核自己的连接（订阅、规则集下载、测速）不经过隧道。
 
-配置（含节点、订阅地址）用 Android Keystore 的 AES-GCM 密钥加密后保存在应用私有的 noBackupFilesDir。另一台设备的应用策略、出站模式块、Tailscale 和本地代理端口不导入。0.2 的节点文件在首次启动时转成配置，所选节点保留。关闭了本机控制器监听，个人配置不参与构建。代理和拦截需要知道连接属于哪个应用：仅在有应用设了这两种策略时，内核对每条新连接调用 `ConnectivityManager.getConnectionOwnerUid`（只有当前 VPN 应用可调用），查不到归属的按跟随默认处理。当前不支持始终开启 VPN 或系统级断网保护。
+配置（含节点、订阅地址）用 Android Keystore 的 AES-GCM 密钥加密后保存在应用私有的 noBackupFilesDir。配置文件带有 Android 应用策略或出站模式时，导入会替换对应设置。空策略表会清空本机策略，缺少该字段则保留。Tailscale 和本地代理端口不导入。0.2 的节点文件在首次启动时转成配置，所选节点保留。关闭了本机控制器监听，个人配置不参与构建。代理和拦截需要知道连接属于哪个应用：仅在有应用设了这两种策略时，内核对每条新连接调用 `ConnectivityManager.getConnectionOwnerUid`（只有当前 VPN 应用可调用），查不到归属时只允许访问隧道内置 DNS，其他连接会被拦截。当前不支持始终开启 VPN 或系统级断网保护。
 
 ## 验证
 

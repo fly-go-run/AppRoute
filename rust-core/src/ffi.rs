@@ -277,9 +277,10 @@ pub(crate) struct ArFlowOptions {
     source_port: u16,
     hint_port: u16,
     reserved: u32,
+    open_errno: *mut i32,
 }
 unsafe impl Extensible for ArFlowOptions {
-    const SIZES: &'static [usize] = &[64];
+    const SIZES: &'static [usize] = &[64, 72];
 }
 impl ArFlowOptions {
     /// An anonymous identity in `mode`, without hints.
@@ -297,7 +298,17 @@ impl ArFlowOptions {
             source_port: 0,
             hint_port: 0,
             reserved: 0,
+            open_errno: ptr::null_mut(),
         }
+    }
+
+    // Capture the error from the actual operation. Cleanup, callbacks and
+    // Swift string bridging can all overwrite the thread's errno.
+    unsafe fn open_failed(&self, error: std::io::Error) -> i32 {
+        if let Some(out) = self.open_errno.as_mut() {
+            *out = error.raw_os_error().unwrap_or(0);
+        }
+        -1
     }
 }
 
@@ -349,7 +360,7 @@ pub(crate) unsafe extern "C" fn ar_core_open_tcp(
             text(o.hint_ip).and_then(|ip| ip.parse().ok()),
             mode == AR_FLOW_DNS_BY_QUERY,
         )
-        .map_or(-1, IntoRawFd::into_raw_fd)
+        .map_or_else(|e| o.open_failed(e), IntoRawFd::into_raw_fd)
     })
 }
 
@@ -407,7 +418,7 @@ pub(crate) unsafe extern "C" fn ar_core_open_udp(
                 by_query: mode == AR_FLOW_DNS_BY_QUERY,
             },
         )
-        .map_or(-1, IntoRawFd::into_raw_fd)
+        .map_or_else(|e| o.open_failed(e), IntoRawFd::into_raw_fd)
     })
 }
 
@@ -1089,7 +1100,7 @@ mod tests {
             ],
             [4, 8, 16, 24, 32, 40, 48]
         );
-        assert_eq!(size_of::<ArFlowOptions>(), 64);
+        assert_eq!(size_of::<ArFlowOptions>(), 72);
         assert_eq!(
             [
                 offset_of!(ArFlowOptions, mode),
@@ -1102,8 +1113,9 @@ mod tests {
                 offset_of!(ArFlowOptions, source_port),
                 offset_of!(ArFlowOptions, hint_port),
                 offset_of!(ArFlowOptions, reserved),
+                offset_of!(ArFlowOptions, open_errno),
             ],
-            [4, 8, 16, 24, 32, 40, 48, 56, 58, 60]
+            [4, 8, 16, 24, 32, 40, 48, 56, 58, 60, 64]
         );
         assert_eq!(
             ArCoreOptions::SIZES.last(),
@@ -1247,6 +1259,10 @@ mod tests {
         };
         let rules = ArFlowOptions::anonymous(0);
         assert!(flow(rules));
+        assert!(flow(ArFlowOptions {
+            struct_size: 64,
+            ..rules
+        }));
         assert!(!flow(ArFlowOptions {
             reserved: 1,
             ..rules

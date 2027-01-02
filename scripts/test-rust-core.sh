@@ -20,6 +20,11 @@ if [[ $(uname -s) == Linux ]]; then features=(--no-default-features --features p
   cc -Wall -Werror -Iinclude tests/abi.c target/release/libapproute_rust.a \
     -lpthread -ldl -lm "${frameworks[@]}" -o target/release/abi-test
   target/release/abi-test
+  # Exercise the Apple batch bridge or the Linux fd adapter with isolated peers.
+  cc -Wall -Werror -O2 -Iinclude tests/mobile_recovery.c target/release/libapproute_rust.a \
+    -lpthread -ldl -lm "${frameworks[@]}" -o target/release/mobile-recovery
+  target/release/mobile-recovery
+  python3 -B ../scripts/test_stability.py
   # ABI1: the header against the core's and the Tailscale backend's exports, and the built core library.
   python3 ../scripts/check-abi.py --core target/release/libapproute_rust.a
   (cd ../scripts && python3 -B -m unittest -q test_check_abi)

@@ -83,6 +83,10 @@ final class DelayFreshnessTests: XCTestCase {
         var asked: [String] = []
         var answer: DelayResult? = .milliseconds(948)
         var waits = false
+        var path: UInt64?
+        var samplePath: UInt64?
+        var nodeID: UInt64?
+        var hasHistory = true
         let gate = AsyncStream.makeStream(of: Void.self)
 
         init(_ nodes: [String: (delay: Int, at: Date)], selected: String) {
@@ -93,11 +97,13 @@ final class DelayFreshnessTests: XCTestCase {
         func proxies() async throws -> ProxiesResponse {
             var proxies = nodes.reduce(into: [String: ProxyEntry]()) { result, node in
                 result[node.key] = ProxyEntry(name: node.key, type: "Vless",
-                                              history: [.init(time: node.value.at.formatted(.iso8601), delay: node.value.delay)])
+                                              history: hasHistory ? [.init(time: node.value.at.formatted(.iso8601),
+                                                                          delay: node.value.delay, path: samplePath)] : [],
+                                              probeID: nodeID)
             }
             proxies["DIRECT"] = ProxyEntry(name: "DIRECT", type: "Direct", history: [])
             proxies["节点选择"] = ProxyEntry(name: "节点选择", type: "Selector", now: selected, all: nodes.keys.sorted() + ["DIRECT"])
-            return ProxiesResponse(proxies: proxies)
+            return ProxiesResponse(proxies: proxies, probePath: path)
         }
 
         func delay(of node: String) async throws -> DelayResult {
@@ -194,5 +200,84 @@ final class DelayFreshnessTests: XCTestCase {
         await store.refresh(api: core)
         XCTAssertEqual(store.delay(of: "a"), .milliseconds(948))
         XCTAssertNotNil(store.delayOutdatedAt(of: "a"), "it was measured, at least in part, on the network before")
+    }
+
+    @MainActor func testManualProbeAcrossNetworkChange() async {
+        let core = Core(["a": (85, Date().addingTimeInterval(-150))], selected: "a")
+        core.waits = true
+        let store = NodeStore()
+        await store.refresh(api: core)
+        let task = Task { await store.testNodes(["a"], api: core) }
+        for _ in 0..<100 where core.asked.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(core.asked, ["a"])
+        store.networkChanged()
+        try? await Task.sleep(for: .milliseconds(20))
+        core.gate.continuation.yield()
+        await task.value
+        await store.refresh(api: core)
+        XCTAssertNotNil(store.delayOutdatedAt(of: "a"), "Manual result after network change still looks fresh: \(store.delay(of: "a"))")
+    }
+
+    @MainActor func testRemovedThenReaddedNode() async {
+        let core = Core(["a": (85, Date().addingTimeInterval(-150))], selected: "a")
+        let store = NodeStore()
+        await store.refresh(api: core)
+        await store.testNodes(["a"], api: core)
+        XCTAssertEqual(store.delay(of: "a"), .milliseconds(948))
+        core.nodes = [:]
+        core.selected = "DIRECT"
+        await store.configurationEdited(serving: true, api: core)
+        XCTAssertFalse(store.isListed("a"))
+        core.nodes = ["a": (55, Date().addingTimeInterval(-60))]
+        core.selected = "a"
+        await store.configurationEdited(serving: true, api: core)
+        XCTAssertEqual(store.delay(of: "a"), .milliseconds(55), "Reusing a name should not inherit the deleted node's manual result")
+    }
+
+    @MainActor func testTheFirstSampleIsOnlyRequestedOnceWhileVisible() async {
+        let core = Core(["a": (0, Date())], selected: "a")
+        core.hasHistory = false
+        let store = NodeStore()
+        await poll(store, core, shows: false)
+        XCTAssertTrue(core.asked.isEmpty)
+        await poll(store, core)
+        XCTAssertEqual(core.asked, ["a"])
+    }
+
+    @MainActor func testSameNameWithNewNodeIdentityDropsManualDelay() async {
+        let core = Core(["a": (85, Date())], selected: "a")
+        core.nodeID = 10
+        let store = NodeStore()
+        await store.refresh(api: core)
+        await store.testNodes(["a"], api: core)
+        core.nodes["a"] = (55, Date().addingTimeInterval(-60))
+        await store.refresh(api: core)
+        XCTAssertEqual(store.delay(of: "a"), .milliseconds(948))
+        core.nodeID = 11
+        await store.refresh(api: core)
+        XCTAssertEqual(store.delay(of: "a"), .milliseconds(55))
+    }
+
+    @MainActor func testChangedPathWithSameWiFiNameInvalidatesOnlyOldSamples() async {
+        let core = Core(["a": (85, Date())], selected: "a")
+        core.path = 1
+        core.samplePath = 1
+        let store = NodeStore()
+        await store.refresh(api: core)
+        await store.testNodes(["a"], api: core)
+        core.path = 2
+        await store.refresh(api: core)
+        XCTAssertNotNil(store.delayOutdatedAt(of: "a"))
+        core.samplePath = 2
+        await store.refresh(api: core)
+        XCTAssertNil(store.delayOutdatedAt(of: "a"))
+    }
+
+    func testMillisecondsAfterSwitch() throws {
+        let sample = ProxyEntry.Sample(time: "2027-01-01T00:00:00.900Z", delay: 54)
+        let switched = try Date("2027-01-01T00:00:00Z", strategy: .iso8601).addingTimeInterval(0.100)
+        let actual = try XCTUnwrap(sample.measuredAt)
+        let freshness = DelayFreshness(maxAge: 600, networkChangedAt: switched)
+        XCTAssertFalse(freshness.isOutdated(actual, now: switched.addingTimeInterval(1)), "The probe completed 800ms after the switch")
     }
 }

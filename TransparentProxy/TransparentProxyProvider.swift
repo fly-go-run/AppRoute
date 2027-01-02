@@ -32,12 +32,14 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     /// What happened on this Mac that the owner may ask about later (EV1): kept seven days in events.jsonl, metadata only.
     private let events = EventFileStore(url: SharedPaths.eventLog, fileMode: LogFileAccess.mode, restrict: { LogFileAccess.restrict($0) })
     private let networkDiagnostics = NetworkDiagnosticLog()
+    private lazy var descriptors = FlowDescriptorMonitor(log: networkDiagnostics, flows: coreFlows)
     private let networkEvents = OSAllocatedUnfairLock(initialState: NetworkEventRecorder())
     private let coreEvents = OSAllocatedUnfairLock(initialState: CoreEventTracker())
     private lazy var recordEvent: @Sendable (EventRecord) -> Void = { [events] record in events.append(record) }
     /// Path changes and sleep/wake -> `AppRouteCoreNetworkEvent`. One log line per event with the core's connection counts, no
     /// hostnames. Every wake is logged with its time, to measure dark wakes later.
-    private lazy var networkWatcher = NetworkWatcher(apply: { [logger, events, networkEvents] event, interface in
+    private lazy var networkWatcher = NetworkWatcher(apply: { [logger, events, networkEvents, descriptors] event, interface in
+        descriptors.record(.network)
         let answer = EmbeddedCore.networkEvent(event)
         let summary = answer ?? "core not reachable"
         logger.info("network \(event.logDescription, privacy: .public): \(summary, privacy: .public)")
@@ -183,9 +185,11 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         nonisolated(unsafe) let completionHandler = completionHandler
         nonisolated(unsafe) let provider = self
         nonisolated(unsafe) let configuration = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        let limitError = FlowDescriptors.prepare()
         lifecycle.activate()
         events.start()
         networkDiagnostics.start()
+        descriptors.record(.startup, code: limitError)
         // Policies and the paused flag come first and independent of the core: a restarted extension enforces
         // 禁止联网 and strict mode (and stays paused if it was) even if the core below cannot start.
         let routing = RoutingConfiguration(providerConfiguration: configuration)
@@ -284,6 +288,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         networkWatcher.stop()
         events.append(ExtensionEvents.stopped(reason: reason.rawValue, at: Date()))
         events.stop()
+        descriptors.record(.stop)
         networkDiagnostics.stop()
         nonisolated(unsafe) let completionHandler = completionHandler
         let stop = deactivation.stop
@@ -434,7 +439,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                     pump.start()
                     return true
                 } catch {
-                    logger.error("core refused a flow: \(error.localizedDescription, privacy: .public)")
+                    descriptors.failed(.tcp, error: error)
                     // A DNS flow that policy handed to the core must not fall back
                     // to the system resolver after a failed open.
                     if Self.isDNSPort(tcp.remoteFlowEndpoint) {
@@ -590,7 +595,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                     return (fd, token, flowID)
                 }
             },
-            openFailed: { [logger] error in logger.error("core refused a flow: \(error.localizedDescription, privacy: .public)") })
+            openFailed: { [descriptors] error in descriptors.failed(.udp, error: error) })
     }
 
     /// DNS4: a UDP flow to port 53 is never ended because of the core or a policy. `DNSFlowOwner` holds it and answers each

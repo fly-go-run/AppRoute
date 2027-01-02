@@ -33,7 +33,7 @@ private fun Fact(name: String, value: String) {
 }
 
 @Composable
-internal fun ImportDialog(summary: Summary, policies: Int?, replacing: Boolean, confirm: () -> Unit, dismiss: () -> Unit) {
+internal fun ImportDialog(summary: Summary, changes: ImportChanges, replacing: Boolean, confirm: () -> Unit, dismiss: () -> Unit) {
     // Nodes join the configuration (replacing only nodes imported the same way); a configuration file replaces it.
     val verb = if (replacing && summary.config) "替换" else "导入"
     val title = if (summary.config) "${verb}配置？" else "导入 ${summary.nodes} 个节点？"
@@ -52,8 +52,8 @@ internal fun ImportDialog(summary: Summary, policies: Int?, replacing: Boolean, 
                         if (summary.subscriptions > 0) Fact("订阅", "${summary.subscriptions} 个")
                     } else Fact("节点和订阅地址", "不包含")
                     if (summary.groups > 0) Fact("策略组", "${summary.groups} 个")
-                    if (policies != null && policies > 0) Fact("应用策略", "$policies 个")
-                    summary.mode?.takeIf { it.key != "rule" }?.let { Fact("出站模式", it.label) }
+                    changes.policyChange?.let { Fact("应用策略", it) }
+                    changes.modeChange?.let { Fact("出站模式", it) }
                 } else {
                     if (summary.replaced > 0) Text("替换之前导入的 ${summary.replaced} 个节点，覆盖对这些节点的本地修改。")
                     if (summary.reasons.isNotEmpty()) {

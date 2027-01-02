@@ -627,7 +627,7 @@ impl Group {
                                 .await
                                 .ok()
                                 .and_then(Result::ok);
-                        n.record_probe(measured);
+                        n.record_probe(measured, path.unwrap_or_default());
                         *saved = Some((Instant::now(), measured));
                         (idx, measured)
                     });
@@ -723,6 +723,7 @@ pub struct Probe(
     pub(crate) Arc<Node>,
     pub(crate) Option<Arc<crate::dns::Resolver>>,
     pub(crate) Duration,
+    pub(crate) u64,
 );
 
 impl Probe {
@@ -737,7 +738,7 @@ impl Probe {
         p.nodes
             .get("probe")
             .cloned()
-            .map(|node| Self(node, None, p.platform.budget.probe_timeout))
+            .map(|node| Self(node, None, p.platform.budget.probe_timeout, 0))
     }
 
     pub fn run(self, url: &str) -> io::Result<u64> {
@@ -758,16 +759,20 @@ impl Probe {
         });
         rt.shutdown_background();
         let measured = result.unwrap_or_else(|_| Err(ErrorKind::TimedOut.into()));
-        self.0.record_probe(measured.as_ref().ok().copied());
+        self.0.record_probe(measured.as_ref().ok().copied(), self.3);
         measured
     }
 }
 
 impl Node {
-    pub fn record_probe(&self, delay: Option<u64>) {
+    pub fn record_probe(&self, delay: Option<u64>, path: u64) {
         // A zero delay means a completed but failed probe to the clients.
         // An absent sample means this node has never been tested.
-        *self.last_probe.lock().unwrap() = Some((crate::control::now(), delay.unwrap_or(0)));
+        let mut history = self.last_probe.lock().unwrap();
+        // A late completion from the previous network cannot replace a newer path.
+        if !matches!(history.sample, Some((_, _, newer)) if newer > path) {
+            history.sample = Some((crate::control::now(), delay.unwrap_or(0), path));
+        }
     }
 
     pub fn record_health(&self, ok: bool) -> bool {

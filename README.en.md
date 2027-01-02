@@ -29,6 +29,8 @@ The interface is currently in Simplified Chinese.
 
 ### Routing by app
 
+Route by app on Mac and Android, by domain or IP address on a standard iPhone, or by device on OpenWrt.
+
 Send your browser through Hong Kong and git through Japan, and keep chat direct. Each app can use a proxy, connect directly or be blocked. Command-line tools can have their own setting too.
 
 <picture>

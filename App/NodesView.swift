@@ -75,7 +75,7 @@ struct NodesPage: View {
         .task(id: pollGate) {
             guard pollGate.isOpen else { return }
             let visibility = visibility
-            await nodes.poll(api: controller.controllerAPI, showsExitDelay: { true }, isHidden: { visibility.isHidden },
+            await nodes.poll(api: controller.controllerAPI, showsExitDelay: { controller.outboundMode != .direct }, isHidden: { visibility.isHidden },
                              waitUntilVisible: { await visibility.waitUntilVisible() })
         }
         .onChange(of: controller.configuration.profile, initial: true) {

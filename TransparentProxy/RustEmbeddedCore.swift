@@ -10,6 +10,10 @@ enum EmbeddedCore {
         var errorDescription: String? { message }
     }
 
+    struct OpenFailure: Error {
+        let code: Int32
+    }
+
     private final class Session: @unchecked Sendable {
         let core: OpaquePointer
         let generation: UInt64
@@ -467,9 +471,10 @@ enum EmbeddedCore {
         } else {
             destination = host
         }
+        var code: Int32 = 0
         let fd = CoreABI.openTCP(s.core, host: destination, port: port, mode: flags, identity: identity.abi,
-                                 token: token, sourcePort: sourcePort, hintIP: hint)
-        guard fd >= 0 else { throw Failure() }
+                                 token: token, sourcePort: sourcePort, hintIP: hint, openErrno: &code)
+        guard fd >= 0 else { throw OpenFailure(code: code) }
         return fd
     }
     static func openUDP(identity: CoreIdentity, sourcePort: UInt16, token: UInt64, flags: UInt32 = 0,
@@ -482,9 +487,10 @@ enum EmbeddedCore {
                   IPv4Address(ip) != nil || IPv6Address(ip) != nil else { return nil }
             return value
         }
+        var code: Int32 = 0
         let fd = CoreABI.openUDP(s.core, mode: flags, identity: identity.abi, token: token, sourcePort: sourcePort,
-                                 hintHost: peer?.host, hintIP: peer?.systemAddress, hintPort: peer?.port ?? 0)
-        guard fd >= 0 else { throw Failure() }
+                                 hintHost: peer?.host, hintIP: peer?.systemAddress, hintPort: peer?.port ?? 0, openErrno: &code)
+        guard fd >= 0 else { throw OpenFailure(code: code) }
         return fd
     }
     private static func preview(host: String, port: UInt16, network: String, identity: CoreIdentity,

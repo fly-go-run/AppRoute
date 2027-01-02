@@ -86,6 +86,9 @@ typedef struct ArFlowOptions {
     uint16_t source_port;
     uint16_t hint_port;           // UDP only, else 0
     uint32_t reserved;            // 0
+    // Optional, borrowed only for the open call. Initialize to zero.
+    // On OS failure receives its errno. Validation and policy errors have no errno.
+    int *open_errno;
 } ArFlowOptions;
 
 // ---- Lifecycle ----

@@ -17,12 +17,13 @@ _Static_assert(offsetof(ArCoreOptions, flags) == 4 && offsetof(ArCoreOptions, ho
                offsetof(ArCoreOptions, sources) == 16 && offsetof(ArCoreOptions, tailnet) == 24 &&
                offsetof(ArCoreOptions, tailnet_dial) == 32 && offsetof(ArCoreOptions, tailnet_dns) == 40 &&
                offsetof(ArCoreOptions, line_probe) == 48, "ArCoreOptions layout");
-_Static_assert(sizeof(ArFlowOptions) == 64, "ArFlowOptions size");
+_Static_assert(sizeof(ArFlowOptions) == 72, "ArFlowOptions size");
 _Static_assert(offsetof(ArFlowOptions, mode) == 4 && offsetof(ArFlowOptions, process) == 8 &&
                offsetof(ArFlowOptions, path) == 16 && offsetof(ArFlowOptions, user) == 24 &&
                offsetof(ArFlowOptions, token) == 32 && offsetof(ArFlowOptions, hint_host) == 40 &&
                offsetof(ArFlowOptions, hint_ip) == 48 && offsetof(ArFlowOptions, source_port) == 56 &&
-               offsetof(ArFlowOptions, hint_port) == 58 && offsetof(ArFlowOptions, reserved) == 60,
+               offsetof(ArFlowOptions, hint_port) == 58 && offsetof(ArFlowOptions, reserved) == 60 &&
+               offsetof(ArFlowOptions, open_errno) == 64,
                "ArFlowOptions layout");
 
 #define FLOW(m, u) (&(ArFlowOptions){.struct_size = sizeof(ArFlowOptions), .mode = (m), \

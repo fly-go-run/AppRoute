@@ -37,6 +37,29 @@ struct Config {
     time_zone: Option<serde_json::Value>,
 }
 
+// Copied together only when the private configuration identity matches on reload.
+// The controller gets a transient serial, never a digest of credentials.
+#[derive(Clone, Copy)]
+pub(crate) struct ProbeHistory {
+    pub id: u64,
+    pub sample: Option<(u64, u64, u64)>, // completion time, delay, path at start
+}
+
+impl Default for ProbeHistory {
+    fn default() -> Self {
+        use std::sync::{
+            atomic::{AtomicU64, Ordering},
+            LazyLock,
+        };
+        static NEXT: LazyLock<AtomicU64> =
+            LazyLock::new(|| AtomicU64::new(crate::control::now() * 1000));
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            sample: None,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
@@ -114,7 +137,7 @@ pub struct Node {
     #[serde(skip)]
     pub config_id: [u8; 32],
     #[serde(skip)]
-    pub last_probe: std::sync::Mutex<Option<(u64, u64)>>,
+    pub(crate) last_probe: std::sync::Mutex<ProbeHistory>,
     #[serde(skip)]
     pub secure: Option<crate::secure::Settings>,
     #[serde(skip)]

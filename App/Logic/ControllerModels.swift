@@ -3,14 +3,25 @@ import Foundation
 /// Decoded `GET /proxies` of the core's REST controller. Only the fields the app uses.
 struct ProxiesResponse: Decodable, Equatable, Sendable {
     var proxies: [String: ProxyEntry]
+    /// The core advances this on a path change, including moves between two unnamed Wi-Fi networks.
+    var probePath: UInt64?
+
+    func keepsNode(_ name: String, from previous: Self) -> Bool {
+        guard let old = previous.proxies[name], let current = proxies[name] else { return false }
+        return old.type == current.type && old.probeID == current.probeID
+    }
 }
 
 struct ProxyEntry: Decodable, Equatable, Sendable {
     struct Sample: Decodable, Equatable, Sendable {
         var time: String
         var delay: Int
+        var path: UInt64?
 
-        var measuredAt: Date? { RuleProvidersResponse.Provider.date(time) }
+        var measuredAt: Date? {
+            guard !time.hasPrefix("0001-") else { return nil }
+            return try? Date.ISO8601FormatStyle(includingFractionalSeconds: time.contains(".")).parse(time)
+        }
     }
     var name: String
     var type: String
@@ -19,6 +30,8 @@ struct ProxyEntry: Decodable, Equatable, Sendable {
     /// Groups only: member names in core order.
     var all: [String]?
     var history: [Sample]?
+    /// Opaque serial for this node configuration. Older cores omit it.
+    var probeID: UInt64?
     /// The core hides groups it creates for itself (the `<target> · 可回退` fallback groups); never list those.
     var hidden: Bool?
     /// Whether the core says the node (or the group's current member) can carry UDP.
@@ -121,11 +134,24 @@ struct ManualDelays: Equatable, Sendable {
         times[name] = date
     }
 
-    mutating func dropSuperseded(by response: ProxiesResponse) {
-        for (name, date) in times {
-            guard let latest = response.proxies[name]?.history?.last?.measuredAt, latest > date else { continue }
-            states.removeValue(forKey: name)
-            times.removeValue(forKey: name)
+    mutating func remove(_ name: String) {
+        states.removeValue(forKey: name)
+        times.removeValue(forKey: name)
+    }
+
+    mutating func dropSuperseded(by response: ProxiesResponse, replacing previous: ProxiesResponse? = nil) {
+        if let previous, previous.probePath != response.probePath {
+            self = ManualDelays()
+            return
+        }
+        for name in states.keys {
+            guard let node = response.proxies[name], previous.map({ response.keepsNode(name, from: $0) }) ?? true else {
+                remove(name)
+                continue
+            }
+            if let date = times[name], let latest = node.history?.last?.measuredAt, latest > date {
+                remove(name)
+            }
         }
     }
 }
@@ -374,7 +400,10 @@ extension ProxiesResponse {
     func outdatedDelays(manual: ManualDelays, freshness: DelayFreshness, now: Date = Date()) -> [String: Date] {
         var outdated: [String: Date] = [:]
         for (name, entry) in proxies where entry.isTestable {
-            if let date = measuredAt(of: name, manual: manual), freshness.isOutdated(date, now: now) { outdated[name] = date }
+            guard let date = measuredAt(of: name, manual: manual) else { continue }
+            let samplePath = entry.history?.last?.path
+            let moved = manual.states[name] == nil && samplePath != nil && samplePath != probePath
+            if moved || freshness.isOutdated(date, now: now) { outdated[name] = date }
         }
         return outdated
     }

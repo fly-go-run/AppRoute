@@ -68,6 +68,7 @@ final class TCPFlowPump: @unchecked Sendable, LiveFlowHandle {
     private var inFlightWrites = 0     // core -> flow writes currently in flight (double-buffered, max 2)
     private var flowReadDone = false   // the app finished sending (EOF from readData)
     private var coreReadDone = false   // the core finished sending (EOF on the fd)
+    private var flowWriteClosed = false
     private var readSuspended = false
     private var writeSuspended = false
     private var activeSources = 0      // dispatch sources whose cancel handler has not run yet; the fd outlives them
@@ -210,10 +211,7 @@ final class TCPFlowPump: @unchecked Sendable, LiveFlowHandle {
                             return
                         }
                         if coreReadDone {
-                            if inFlightWrites == 0 {
-                                flow.closeWriteWithError(nil)
-                                finishIfDone()
-                            }
+                            finishIfDone()
                         } else if readSuspended, inFlightWrites < Self.maxInFlightWrites {
                             readSuspended = false
                             readSource?.resume()
@@ -226,10 +224,7 @@ final class TCPFlowPump: @unchecked Sendable, LiveFlowHandle {
                 if count == 0 {
                     coreReadDone = true
                     cancelReadSource()
-                    if inFlightWrites == 0 {
-                        flow.closeWriteWithError(nil)
-                        finishIfDone()
-                    }
+                    finishIfDone()
                 } else if err != EAGAIN && err != EINTR {
                     abort(posixError(err))
                 }
@@ -244,7 +239,35 @@ final class TCPFlowPump: @unchecked Sendable, LiveFlowHandle {
     // MARK: closing
 
     private func finishIfDone() {
-        if flowReadDone && coreReadDone && inFlightWrites == 0 { close(error: nil) }
+        guard coreReadDone, inFlightWrites == 0 else { return }
+        if flowReadDone {
+            close(error: nil)
+        } else if !flowWriteClosed {
+            flowWriteClosed = true
+            flow.closeWriteWithError(nil)
+            checkCoreReader()
+        }
+    }
+
+    // EOF alone also occurs on a legitimate half-close. Like native_hangup in
+    // the core, probe the Unix peer without writing any bytes. Keep uploads
+    // alive as long as the peer can read, even if the app is currently idle.
+    private func checkCoreReader() {
+        guard !closed else { return }
+        var byte: UInt8 = 0
+        if Darwin.send(fd, &byte, 0, 0) < 0 {
+            switch errno {
+            case EPIPE, ECONNRESET, ENOTCONN:
+                close(error: nil)
+                return
+            default:
+                break
+            }
+        }
+        // The peer can finish draining uploads later without another read event.
+        queue.asyncAfter(deadline: .now() + .seconds(2)) { [weak self] in
+            self?.checkCoreReader()
+        }
     }
 
     private func abort(_ error: Error) {
@@ -255,7 +278,7 @@ final class TCPFlowPump: @unchecked Sendable, LiveFlowHandle {
         guard !closed else { return }
         closed = true
         flow.closeReadWithError(error)
-        flow.closeWriteWithError(error)
+        if !flowWriteClosed { flow.closeWriteWithError(error) }
         cancelReadSource()
         cancelWriteSource()
         pendingWrite = Data()

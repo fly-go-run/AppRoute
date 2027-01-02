@@ -280,7 +280,10 @@ async fn request(
             }
             return empty();
         }
-        ("GET", ["proxies"]) => json!({"proxies":proxies(&p)}),
+        ("GET", ["proxies"]) => {
+            let path = state.probe_path.load(std::sync::atomic::Ordering::Acquire);
+            json!({"proxies":proxies(&p), "probePath":path})
+        }
         ("GET", ["proxies", name]) => proxies(&p).get(*name).cloned().ok_or(404u16)?,
         ("PUT", ["proxies", name]) => {
             let input = json_body()?;
@@ -334,11 +337,12 @@ async fn request(
                 .clamp(1, 15000),
             );
             if *kind == "delay" {
+                let path = state.probe_path.load(std::sync::atomic::Ordering::Acquire);
                 let measurement = timeout(wait, target.check(&node, Some(&p.dns)))
                     .await
                     .map_err(|_| 504u16)
                     .and_then(|res| res.map_err(|_| 503u16));
-                node.record_probe(measurement.as_ref().ok().copied());
+                node.record_probe(measurement.as_ref().ok().copied(), path);
                 let ms = measurement?;
                 json!({"delay":ms})
             } else {
@@ -475,14 +479,11 @@ pub(crate) fn timestamp(ms: i64) -> String {
 fn proxies(p: &Policy) -> V {
     let mut out = json!({});
     for (name, node) in &p.nodes {
-        let history = node
-            .last_probe
-            .lock()
-            .unwrap()
-            .map(|(time, delay)| json!([{"delay": delay, "time": timestamp(time as i64)}]))
+        let probes = *node.last_probe.lock().unwrap();
+        let history = probes.sample
+            .map(|(time, delay, path)| json!([{"delay": delay, "time": timestamp(time as i64), "path":path}]))
             .unwrap_or_else(|| json!([]));
-        out[name] =
-            json!({"name":name,"type":node.kind,"history":history,"udp":node.supports_udp()});
+        out[name] = json!({"name":name,"type":node.kind,"probeID":probes.id,"history":history,"udp":node.supports_udp()});
     }
     for name in ["DIRECT", "REJECT"] {
         out[name] = json!({"name":name,"type":name.to_lowercase(),"history":[],"udp":true});

@@ -245,11 +245,10 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismiss() { preview = null }
 
-    fun replace() {
-        val item = preview ?: return
-        if (testing || busy) return
+    fun replace(item: Preview, changes: ImportChanges) {
+        if (item !== preview || testing || busy) return
         dismiss()
-        val next = item.summary.mode ?: mode
+        val next = changes.mode
         action("无法使用此配置") {
             withContext(engine) {
                 val doc = settings.unseal(item)
@@ -260,8 +259,8 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (empty) stopVpn()
             mode = next
-            item.policies?.let { replacePolicies(it) }
-            delays.clear()
+            changes.policies?.let { replacePolicies(it) }
+            cancelTests(clear = true)
             hasConfig = true
             refresh()
             reloadSources()
@@ -320,6 +319,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 } finally { doc.fill(0) }
             }
             if (empty) stopVpn()
+            cancelTests(clear = true)
             refresh()
             reloadSources()
         }
@@ -328,7 +328,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshSubscription(id: String) {
         action("更新失败") {
             check(withContext(Dispatchers.IO) { RustTunnel.refresh(id) })
-            delays.clear()
+            cancelTests(clear = true)
             refresh()
         }
     }
@@ -443,6 +443,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 if (e is SaveFailed) "save" else "failed"
             }
             if (outcome == null) {
+                cancelTests(clear = true)
                 if (empty) stopVpn()
                 hasConfig = true
                 refresh()
@@ -660,31 +661,41 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds only: what the demo's first node is referenced by, for the delete confirmation's screenshot. */
     private val demoReferences = NodeReferences(listOf("DOMAIN-SUFFIX" to "corp.example.com", "MATCH" to ""), listOf("家宽 VLESS"))
 
+    private val singleTests = mutableMapOf<String, Job>()
+
     fun cancelTests(clear: Boolean = false) {
         task?.cancel()
+        singleTests.values.toList().forEach { it.cancel() }
+        singleTests.clear()
         if (clear) delays.clear()
     }
 
     /** 测速 of one node, from its tile's long press. */
     fun measure(name: String) {
-        if (testing || busy || demo) return
+        if (testing || busy || demo || name in singleTests) return
         delays.remove(name)
-        viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                delays[name] = withContext(Dispatchers.IO) { RustTunnel.delay(name) }
+                val ms = withContext(Dispatchers.IO) { RustTunnel.delay(name) }
+                ensureActive()
+                delays[name] = ms
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 report("probe", e)
                 message = "测速失败"
+            } finally {
+                singleTests.remove(name, coroutineContext.job)
             }
         }
+        singleTests[name] = job
+        job.start()
     }
 
     fun measure() {
         val names = snapshot?.nodes ?: return
         if (testing || busy || demo) return
-        delays.clear()
+        cancelTests(clear = true)
         testing = true
         message = null
         task = viewModelScope.launch {

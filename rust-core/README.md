@@ -5,6 +5,8 @@ macOS、iOS、Android 和 Linux 路由器共用 Rust 内核。
 - **独立进程或库**用 Rust 实现规则、解析、TCP/UDP、TUN 和代理握手。运行不需要 Go、Mihomo、sing-box 或 Concord。依赖 Tokio、smoltcp、rustls、ring 等 [Cargo 包](DEPENDENCIES.md)。ring 包含 C 和汇编。系统套接字、VPN 权限、界面及平台回调仍由宿主提供。
 - **嵌入式客户端**用 Swift 或 Kotlin 调用 [C 接口](include/approute_rust.h)。macOS 和 iOS 的扩展链接 Rust 静态库。Android 通过 JNI 调用 Rust。内置 Tailscale 由 [rust-tailnet](../rust-tailnet/README.md)（tailscale-rs）提供，不需要 Go。切换前请先阅读下方的平台限制。
 
+[四端稳定性测试](tests/stability/README.md)模拟断网、节点无响应和资源紧张，记录恢复后的数据传输与资源占用。
+
 ## 在 macOS 上运行
 
 以下命令从 AppRoute 根目录执行。测试环境使用 Rust 1.91.1 和 Go 1.27.2。只运行独立版时需要 Rust 和原生编译器。

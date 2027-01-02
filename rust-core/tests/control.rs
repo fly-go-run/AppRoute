@@ -167,6 +167,41 @@ fn local_controller_auth_and_compatibility() {
         .1["candidateChain"],
         json!(["fixture"])
     );
+    let list = || fetch("GET", "/proxies", "local-secret", "").1;
+    let before = list();
+    let id = before["proxies"]["fixture"]["probeID"].as_u64().unwrap();
+    core.apply(&cfg.to_string()).unwrap();
+    assert_eq!(list()["proxies"]["fixture"]["probeID"], id);
+    rpc(&core, json!({"op":"network", "online":true, "change":0}));
+    assert_eq!(list()["probePath"], before["probePath"]);
+    rpc(&core, json!({"op":"network", "online":true, "change":3}));
+    assert_ne!(list()["probePath"], before["probePath"]);
+    let mut replacement = cfg.clone();
+    replacement["nodes"][0]["port"] = json!(8443);
+    core.apply(&replacement.to_string()).unwrap();
+    assert_ne!(list()["proxies"]["fixture"]["probeID"], id);
+
+    // Hold a probe across a network switch. A late failure cannot overwrite
+    // the new network's history. Both attempts stay on loopback.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    replacement["nodes"][0] = json!({"name":"fixture","type":"http","server":"127.0.0.1",
+                                     "port":listener.local_addr().unwrap().port()});
+    core.apply(&replacement.to_string()).unwrap();
+    let late = core.probe("fixture").unwrap();
+    rpc(&core, json!({"op":"network", "online":true, "change":3}));
+    let worker = std::thread::spawn(move || {
+        for _ in 0..2 {
+            drop(listener.accept().unwrap());
+        }
+    });
+    let url = "http://127.0.0.1/test";
+    assert!(core.probe("fixture").unwrap().run(url).is_err());
+    let current = list();
+    let sample = &current["proxies"]["fixture"]["history"][0];
+    assert_eq!(sample["path"], current["probePath"]);
+    assert!(late.run(url).is_err());
+    worker.join().unwrap();
+    assert_eq!(list()["proxies"]["fixture"]["history"][0], *sample);
     assert_eq!(
         fetch("DELETE", "/connections/42", "local-secret", "").0,
         "404"

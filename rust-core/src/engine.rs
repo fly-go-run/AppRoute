@@ -999,6 +999,9 @@ impl Core {
             policy.nodes.get(name)?.clone(),
             Some(policy.dns.clone()),
             self.state.platform.budget.probe_timeout,
+            self.state
+                .probe_path
+                .load(std::sync::atomic::Ordering::Acquire),
         ))
     }
 

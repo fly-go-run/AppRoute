@@ -500,3 +500,7 @@ mod tests {
         fake.join().unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/stability/router.rs"]
+mod stability;

@@ -107,7 +107,7 @@ final class IOSProxyManager {
     /// Today's traffic as the core last wrote it, read whenever the tunnel is off.
     var storedToday: TrafficToday? = nil
     /// What 概览 shows: the core's live value, else the stored one while it is still about today.
-    var todayShown: TrafficToday? { todayTraffic ?? storedToday?.valid() }
+    var todayShown: TrafficToday? { todayTraffic?.valid() ?? storedToday?.valid() }
 
     // Built-in Tailscale & Mobile Jetsam telemetry
     var tailscaleStatus: TailscaleStatus? = nil
@@ -801,13 +801,14 @@ final class IOSProxyManager {
 
     func refreshProxies() async {
         guard isRunning else { return }
-        if let resp = try? await controllerClient.proxies() {
-            if proxiesResponse != resp {
+        if let resp = try? await controllerClient.proxies(), isRunning, !Task.isCancelled {
+            let previous = proxiesResponse
+            if previous != resp {
                 proxiesResponse = resp
                 remembered.remember(live: policyGroups)
             }
             // Also for the same answer: a delay grows old without the core saying anything new.
-            updateDelays { $0.dropSuperseded(by: resp) }
+            updateDelays { $0.dropSuperseded(by: resp, replacing: previous) }
         }
     }
 
@@ -836,11 +837,14 @@ final class IOSProxyManager {
     }
 
     func testDelay(of node: String) async {
-        guard isRunning else { return }
+        guard isRunning, manualDelays.states[node] != .testing, !isTestingNodes else { return }
+        let path = proxiesResponse?.probePath
+        let id = proxiesResponse?.proxies[node]?.probeID
         updateDelays { $0.begin(node) }
         let outcome = (try? await controllerClient.delay(of: node).state) ?? .failed
         // Switched off meanwhile: the results went with the session.
-        guard isRunning else { return }
+        guard isRunning, manualDelays.states[node] == .testing,
+              path == proxiesResponse?.probePath, id == proxiesResponse?.proxies[node]?.probeID else { return }
         updateDelays { $0.record(outcome, for: node) }
     }
 
@@ -858,7 +862,7 @@ final class IOSProxyManager {
                 let outcome = (try? await client.delay(of: name).state) ?? .failed
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard let self, self.isRunning else { return }
+                    guard let self, self.isRunning, !Task.isCancelled, self.manualDelays.states[name] == .testing else { return }
                     self.updateDelays { $0.record(outcome, for: name) }
                 }
             }

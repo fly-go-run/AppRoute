@@ -40,9 +40,12 @@ jobs:
       - name: Check locked dependencies, lint and test native core
         run: scripts/test-rust-core.sh --native
 
+      - name: Exercise gateway outage and recovery
+        run: python3 scripts/stability.py --targets router
+
   # PL1-P0: every target the shared Rust core ships to must still build.
   rust-cross-ios:
-    name: Rust Core Cross Build (iOS)
+    name: iOS Core and Unsigned App
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -51,21 +54,33 @@ jobs:
           targets: aarch64-apple-ios
       - name: Build iOS static library
         run: scripts/build-rust-core.sh ios
+      - name: Build iOS app and packet tunnel
+        run: |
+          rustup toolchain install 1.96.1 --profile minimal --target aarch64-apple-ios --no-self-update
+          brew install xcodegen
+          APPROUTE_UNSIGNED=1 CONFIGURATION=Release scripts/build-ios.sh -quiet
 
   rust-cross-android:
-    name: Rust Core Cross Build (Android)
+    name: Android APK and Host Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.91.1
         with:
           targets: aarch64-linux-android
-      - name: Install the NDK the build script expects
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK and Tailscale toolchain
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Build Android shared library
-        run: scripts/build-rust-core.sh android
+          rustup toolchain install 1.96.1 --profile minimal --target aarch64-linux-android --no-self-update
+      - name: Build and verify debug APK with native libraries
+        run: scripts/build-android.sh
+      - name: Test import changes, DNS policy and traffic polling
+        run: bash Android/tests/run-host.sh
 
   rust-cross-linux:
     name: Rust Core Cross Build (Linux arm64 and amd64)

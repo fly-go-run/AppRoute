@@ -48,7 +48,10 @@ struct TrafficToday: Codable, Sendable, Equatable {
     }
 
     static func dayName(of date: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        // The ledger always uses Gregorian dates, even when the device displays another calendar.
+        var ledger = Calendar(identifier: .gregorian)
+        ledger.timeZone = calendar.timeZone
+        let parts = ledger.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 

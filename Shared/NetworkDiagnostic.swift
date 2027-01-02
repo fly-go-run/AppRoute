@@ -5,6 +5,7 @@ import os
 /// written back; strings must be one of these literal enums. Do not add addresses, error descriptions or node names.
 struct CoreNetworkDiagnostic: Codable, Equatable, Sendable {
     enum Event: String, Codable, Sendable {
+        case descriptors
         case providerStart = "provider-start", providerStop = "provider-stop"
         case coreStart = "core-start", coreStop = "core-stop", networkChange = "network-change"
         case probeStart = "probe-start", probeResult = "probe-result", probeCancel = "probe-cancel", tcpWindow = "tcp-window"
@@ -28,6 +29,17 @@ struct CoreNetworkDiagnostic: Codable, Equatable, Sendable {
     var source: Source?
     var dnsRole: DNSRole?
     var transport: Transport?
+    var descriptors: Descriptors?
+    struct Descriptors: Codable, Equatable, Sendable {
+        enum Reason: String, Codable, Sendable { case startup, network, open, stop }
+        var reason: Reason
+        var errorCode: Int32?
+        var open: Int?
+        var soft: UInt64?
+        var hard: UInt64?
+        var heldPorts: Int
+        var awaitingCoreEnd: Int
+    }
     var dns: DNSCounters?
     var udp: UDPCounters?
     var trigger: Trigger?

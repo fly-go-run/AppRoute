@@ -180,7 +180,10 @@ class MainActivity : ComponentActivity() {
             }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 8.dp))
         }
-        vm.preview?.let { ImportDialog(it.summary, it.policies?.size, vm.hasConfig, vm::replace, vm::dismiss) }
+        vm.preview?.let { item ->
+            val changes = ImportChanges(vm.mode, vm.policies, item.summary.mode, item.policies)
+            ImportDialog(item.summary, changes, vm.hasConfig, { vm.replace(item, changes) }, vm::dismiss)
+        }
         if (exporting) ExportDialog(vm) { exporting = false }
         if (vm.locked != null) PasswordDialog(vm.wrongPassword, vm.busy, vm::unlock, vm::typed, vm::cancelUnlock)
         subscription?.let { id -> SubscriptionDialog(vm, id.ifEmpty { null }) { subscription = null } }

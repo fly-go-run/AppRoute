@@ -44,6 +44,10 @@ final class NodeStore: ObservableObject {
 
     /// Bumped when the network changes; an answer asked for before is dropped.
     private var lineGeneration = 0
+    private var refreshSequence = 0
+    private var appliedSequence = 0
+    // Fallback for a name change observed before the core reports a new path.
+    private var crossedNetwork: [String: Date] = [:]
 
     /// The two values the kept pages 应用 and 规则 read; see `TargetState`.
     let targetState = TargetState()
@@ -116,11 +120,11 @@ final class NodeStore: ObservableObject {
     private func refreshExitDelay(api: any ControllerAPI, now: Date = Date()) {
         guard exitDelayTask == nil, !isTesting, loadError == nil, let response,
               let node = groups.first(where: { $0.name == CoreDefaults.selectGroup })?.currentNode,
-              response.proxies[node]?.isTestable == true, !testingQualities.contains(node),
-              let measuredAt = lastMeasuredAt(for: node) else { return }
+              response.proxies[node]?.isTestable == true, !testingQualities.contains(node) else { return }
         var due = freshness
         if case .milliseconds = delay(of: node) { due.maxAge = Self.exitDelayMaxAge } else { due.maxAge = Self.failedExitDelayMaxAge }
-        guard due.isOutdated(measuredAt, now: now) else { return }
+        // A visible, manually selected exit may never get its first automatic group check.
+        if let measuredAt = lastMeasuredAt(for: node), outdated[node] == nil, !due.isOutdated(measuredAt, now: now) { return }
         // A request the core never answered leaves the old sample: not asked again on every tick.
         if let asked = exitDelayAsked, asked.node == node, now.timeIntervalSince(asked.at) < Self.failedExitDelayMaxAge { return }
         exitDelayAsked = (node, now)
@@ -129,28 +133,50 @@ final class NodeStore: ObservableObject {
             _ = try? await api.delay(of: node)
             guard let self else { return }
             exitDelayTask = nil
-            // Started on the network before: the core has stored it with a time after the change, so the mark moves past it.
-            if generation != lineGeneration { freshness.networkChangedAt = Date() }
+            if generation != lineGeneration, self.response?.probePath == response.probePath,
+               self.response?.keepsNode(node, from: response) == true {
+                crossedNetwork[node] = Date()
+            }
         }
     }
 
     func refresh(api: any ControllerAPI) async {
         let epoch = selectionEpoch
+        refreshSequence += 1
+        let sequence = refreshSequence
         do {
             let fetched = try await api.proxies()
-            guard epoch == selectionEpoch, pendingSwitches == 0 else { return }
+            guard epoch == selectionEpoch, pendingSwitches == 0, sequence > appliedSequence else { return }
+            appliedSequence = sequence
+            if let previous = response { reconcileMeasurements(previous, fetched) }
+            manual.dropSuperseded(by: fetched, replacing: response)
             response = fetched
-            // A later automatic health check supersedes a manual test instead of leaving its latency pinned forever.
-            manual.dropSuperseded(by: fetched)
             if loadError != nil { loadError = nil }
             rebuild()
             remember()
         } catch is CancellationError {
             return
         } catch {
+            guard sequence > appliedSequence else { return }
             if loadError != error.localizedDescription { loadError = error.localizedDescription }
         }
         if !hasLoaded { hasLoaded = true }
+    }
+
+    /// Inspect only nodes with cached measurements. A subscription can replace hundreds at once.
+    private func reconcileMeasurements(_ previous: ProxiesResponse, _ current: ProxiesResponse) {
+        if previous.probePath != current.probePath {
+            crossedNetwork.removeAll()
+            resetPath()
+            return
+        }
+        func kept(_ name: String) -> Bool { current.keepsNode(name, from: previous) }
+        if let asked = exitDelayAsked, !kept(asked.node) { exitDelayAsked = nil }
+        if !lines.keys.allSatisfy(kept) { lines = lines.filter { kept($0.key) } }
+        if !qualities.keys.allSatisfy(kept) { qualities = qualities.filter { kept($0.key) } }
+        if !failedLines.allSatisfy(kept) { failedLines = failedLines.filter { kept($0) } }
+        if !failedQualities.allSatisfy(kept) { failedQualities = failedQualities.filter { kept($0) } }
+        if !crossedNetwork.isEmpty { crossedNetwork = crossedNetwork.filter { kept($0.key) } }
     }
 
     /// A stored configuration edit (NF2): the core is asked at once, so a deleted subscription's nodes leave the tiles without
@@ -201,28 +227,30 @@ final class NodeStore: ObservableObject {
         guard !isTesting, !names.isEmpty else { return }
         isTesting = true
         actionError = nil
+        let generation = lineGeneration
         for name in names { manual.begin(name) }
         rebuild()
         await Bounded.forEach(names, limit: Self.testConcurrency) { [weak self] name in
             let result: DelayState
             do { result = try await api.delay(of: name).state } catch { result = .failed }
-            await self?.record(result, for: name)
+            await self?.record(result, for: name, generation: generation)
         }
         // The last result must be visible before the testing indicator disappears.
         testPublishTask?.cancel()
         testPublishTask = nil
         rebuild(updateTargets: false)
         isTesting = false
-        await askLines(of: names, api: api)
+        if generation == lineGeneration { await askLines(of: names, api: api) }
     }
 
     /// After the delays, so they are never slower: the line of every node just tested, from the core's cache where it has one.
     /// A node that has no line (or whose measurement failed) is left as it is; nothing here reports an error.
     private func askLines(of names: [String], api: any ControllerAPI) async {
         let generation = lineGeneration
+        let entries = response?.proxies
         await Bounded.forEach(names, limit: Self.lineConcurrency) { [weak self] name in
             guard let found = try? await api.line(of: name, refresh: false) else { return }
-            await self?.recordLine(found, for: name, generation: generation)
+            await self?.recordLine(found, for: name, generation: generation, id: entries?[name]?.probeID)
         }
         guard generation == lineGeneration else { return }
         testPublishTask?.cancel()
@@ -234,8 +262,13 @@ final class NodeStore: ObservableObject {
     /// working on for it is dropped when it arrives. Delays stay as outdated ones until they are measured again. The same network
     /// after a wake keeps everything (the caller decides which).
     func networkChanged(now: Date = Date()) {
-        lineGeneration += 1
         freshness.networkChangedAt = now
+        resetPath()
+        rebuild(updateTargets: false)
+    }
+
+    private func resetPath() {
+        lineGeneration += 1
         exitDelayAsked = nil
         if !lines.isEmpty { lines = [:] }
         if !failedLines.isEmpty { failedLines = [] }
@@ -243,11 +276,10 @@ final class NodeStore: ObservableObject {
         if !qualities.isEmpty { qualities = [:] }
         if !failedQualities.isEmpty { failedQualities = [] }
         if !testingQualities.isEmpty { testingQualities = [] }
-        rebuild(updateTargets: false)
     }
 
-    private func recordLine(_ line: NodeLine, for name: String, generation: Int) {
-        guard generation == lineGeneration, lines[name] != line else { return }
+    private func recordLine(_ line: NodeLine, for name: String, generation: Int, id: UInt64?) {
+        guard generation == lineGeneration, response?.proxies[name]?.probeID == id, lines[name] != line else { return }
         lines[name] = line
         // A burst of results needs one list update, like the delays.
         guard testPublishTask == nil else { return }
@@ -263,12 +295,13 @@ final class NodeStore: ObservableObject {
     func detectLine(of name: String, api: any ControllerAPI) async {
         guard !tracingLines.contains(name) else { return }
         let generation = lineGeneration
+        let id = response?.proxies[name]?.probeID
         tracingLines.insert(name)
         failedLines.remove(name)
         defer { if generation == lineGeneration { tracingLines.remove(name) } }
         do {
             let found = try await api.line(of: name, refresh: true)
-            guard generation == lineGeneration else { return }
+            guard generation == lineGeneration, response?.proxies[name]?.probeID == id else { return }
             if let found {
                 lines[name] = found
                 rebuild(updateTargets: false)
@@ -276,7 +309,7 @@ final class NodeStore: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
-            if generation == lineGeneration { failedLines.insert(name) }
+            if generation == lineGeneration, response?.proxies[name]?.probeID == id { failedLines.insert(name) }
         }
     }
 
@@ -287,12 +320,13 @@ final class NodeStore: ObservableObject {
     func testQuality(of name: String, api: any ControllerAPI) async {
         guard !testingQualities.contains(name) else { return }
         let generation = lineGeneration
+        let id = response?.proxies[name]?.probeID
         testingQualities.insert(name)
         failedQualities.remove(name)
         defer { if generation == lineGeneration { testingQualities.remove(name) } }
         do {
             let found = try await api.quality(of: name)
-            guard generation == lineGeneration else { return }
+            guard generation == lineGeneration, response?.proxies[name]?.probeID == id else { return }
             if let found {
                 qualities[name] = found
                 if let state = found.medianDelayState {
@@ -305,7 +339,7 @@ final class NodeStore: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
-            if generation == lineGeneration { failedQualities.insert(name) }
+            if generation == lineGeneration, response?.proxies[name]?.probeID == id { failedQualities.insert(name) }
         }
     }
 
@@ -314,8 +348,14 @@ final class NodeStore: ObservableObject {
 
     func dismissActionError() { actionError = nil }
 
-    private func record(_ state: DelayState, for name: String) {
-        manual.record(state, for: name)
+    private func record(_ state: DelayState, for name: String, generation: Int) {
+        guard manual.states[name] == .testing else { return }
+        if generation != lineGeneration {
+            manual.remove(name)
+            crossedNetwork[name] = Date()
+        } else {
+            manual.record(state, for: name)
+        }
         // A burst of results needs one list update, not one full rebuild per node.
         guard testPublishTask == nil else { return }
         testPublishTask = Task { [weak self] in
@@ -396,6 +436,10 @@ final class NodeStore: ObservableObject {
         // Assign only what changed: a `@Published` write wakes every view that observes the store, hidden pages
         // included, and the 3 s poll usually brings the same answer.
         outdated = response?.outdatedDelays(manual: manual, freshness: freshness) ?? [:]
+        for (name, cutoff) in crossedNetwork {
+            guard let measured = lastMeasuredAt(for: name) else { continue }
+            if measured <= cutoff { outdated[name] = measured } else { crossedNetwork[name] = nil }
+        }
         var rebuilt = (response ?? ProxiesResponse(proxies: [:]))
             .policyGroups(tested: manual.states, outdated: outdated, notes: notes, profile: profile)
         if !lines.isEmpty || !qualities.isEmpty {

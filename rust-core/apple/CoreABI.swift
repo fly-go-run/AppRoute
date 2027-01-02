@@ -39,16 +39,17 @@ enum CoreABI {
     }
 
     static func openTCP(_ core: OpaquePointer, host: String, port: UInt16, mode: UInt32, identity: Identity,
-                        token: UInt64 = 0, sourcePort: UInt16 = 0, hintIP: String? = nil) -> Int32 {
+                        token: UInt64 = 0, sourcePort: UInt16 = 0, hintIP: String? = nil,
+                        openErrno: UnsafeMutablePointer<Int32>? = nil) -> Int32 {
         withFlow(mode: mode, identity: identity, token: token, sourcePort: sourcePort,
-                 hintHost: nil, hintIP: hintIP, hintPort: 0) { ar_core_open_tcp(core, host, port, $0) }
+                 hintHost: nil, hintIP: hintIP, hintPort: 0, openErrno: openErrno) { ar_core_open_tcp(core, host, port, $0) }
     }
 
     static func openUDP(_ core: OpaquePointer, mode: UInt32, identity: Identity, token: UInt64 = 0,
                         sourcePort: UInt16 = 0, hintHost: String? = nil, hintIP: String? = nil,
-                        hintPort: UInt16 = 0) -> Int32 {
+                        hintPort: UInt16 = 0, openErrno: UnsafeMutablePointer<Int32>? = nil) -> Int32 {
         withFlow(mode: mode, identity: identity, token: token, sourcePort: sourcePort,
-                 hintHost: hintHost, hintIP: hintIP, hintPort: hintPort) { ar_core_open_udp(core, $0) }
+                 hintHost: hintHost, hintIP: hintIP, hintPort: hintPort, openErrno: openErrno) { ar_core_open_udp(core, $0) }
     }
 
     private static func coreOptions(_ tailnet: Tailnet?) -> ArCoreOptions {
@@ -63,7 +64,7 @@ enum CoreABI {
     }
 
     private static func withFlow(mode: UInt32, identity: Identity, token: UInt64, sourcePort: UInt16,
-                                 hintHost: String?, hintIP: String?, hintPort: UInt16,
+                                 hintHost: String?, hintIP: String?, hintPort: UInt16, openErrno: UnsafeMutablePointer<Int32>?,
                                  _ body: (UnsafePointer<ArFlowOptions>) -> Int32) -> Int32 {
         withCStrings([identity.process, identity.path, identity.user, hintHost, hintIP]) { strings in
             var options = ArFlowOptions()
@@ -77,6 +78,7 @@ enum CoreABI {
             options.hint_ip = strings[4]
             options.source_port = sourcePort
             options.hint_port = hintPort
+            options.open_errno = openErrno
             return body(&options)
         }
     }
