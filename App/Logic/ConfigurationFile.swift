@@ -2,7 +2,7 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// What an `AppRoute 配置` file holds (MIG1, `docs/specs/MIG1-config-export-import.md`): the routing profile, rules, app policies, the
+/// What an `Rabbo 配置` file holds (MIG1, `docs/specs/MIG1-config-export-import.md`): the routing profile, rules, app policies, the
 /// outbound and enhanced modes and the menu bar groups; the nodes (share links, local YAML sources) and subscription addresses
 /// only when the export includes secrets, and then the file is encrypted. Not part of it: the controller port and secret,
 /// pending selections, Tailscale's state (the profile's Tailscale entry stays what this Mac has), logs and the extension's state.
@@ -50,7 +50,7 @@ struct ConfigurationDocument: Codable, Equatable, CustomStringConvertible, Custo
     /// The document for `configuration`. Without secrets the nodes and every address are left out, and so is the profile's
     /// Tailscale entry (a new Mac signs in again).
     /// `enhancedMode` is the switch itself (`EnhancedModeSwitch.isOn()`): the stored configuration only follows it at the next save, so
-    /// while AppRoute is stopped it can be stale.
+    /// while Rabbo is stopped it can be stale.
     static func make(from configuration: ProxyConfiguration, enhancedMode: Bool, menuBarGroups: [String]?, includeSecrets: Bool,
                      date: Date = Date(), appVersion: String) -> ConfigurationDocument {
         var profile = configuration.profile
@@ -135,10 +135,10 @@ struct ConfigurationDocument: Codable, Equatable, CustomStringConvertible, Custo
 /// The two forms of the file and the code that reads and writes them. Both are JSON: the plain one is the document itself, the
 /// encrypted one a small clear header (format, version, key derivation, rounds, salt) around the AES-GCM sealed document.
 enum ConfigurationFile {
-    static let plainFormat = "approute-configuration"
-    static let encryptedFormat = "approute-configuration-encrypted"
+    static let plainFormat = "rabbo-configuration"
+    static let encryptedFormat = "rabbo-configuration-encrypted"
     static let currentVersion = 1
-    static let fileExtension = "approute"
+    static let fileExtension = "rabbo"
     /// PBKDF2-SHA256 rounds a new file asks for (OWASP's 2023 figure for this PRF).
     static let rounds = 600_000
     /// What a file may ask for when it is read: a file edited to demand billions of rounds must not hang the app.
@@ -155,7 +155,7 @@ enum ConfigurationFile {
         var errorDescription: String? {
             switch self {
             case .unreadable: "无法读取此文件"
-            case .newer: "此文件来自更新的 AppRoute"
+            case .newer: "此文件来自更新的 Rabbo"
             case .wrongPassword: "密码不对"
             case .passwordRequired: "需要设置密码"
             }
@@ -297,12 +297,12 @@ enum ConfigurationFile {
         return encoder
     }
 
-    /// `AppRoute 配置 2026-10-09.approute`
+    /// `Rabbo 配置 2026-10-09.rabbo`
     static func fileName(date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return "AppRoute 配置 \(formatter.string(from: date)).\(fileExtension)"
+        return "Rabbo 配置 \(formatter.string(from: date)).\(fileExtension)"
     }
 }
 

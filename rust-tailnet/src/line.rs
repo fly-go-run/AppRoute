@@ -175,7 +175,8 @@ fn trace(server: Ipv4Addr) -> Option<(Vec<Hop>, Duration)> {
         .into();
     let mut sent = [None; LIMIT + 1];
     for (ttl, at) in sent.iter_mut().enumerate().skip(1) {
-        let mut b = *b"\x08\0\0\0\0\0\0\0approute";
+        // Type 8, echo request. The checksum below needs an even length.
+        let mut b = *b"\x08\0\0\0\0\0\0\0rabbo\0\0\0";
         b[4..6].copy_from_slice(&id.to_be_bytes());
         b[6..8].copy_from_slice(&((id << 5) | ttl as u16).to_be_bytes());
         let sum = b

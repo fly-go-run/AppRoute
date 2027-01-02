@@ -362,7 +362,7 @@ struct RulesPage: View {
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
             }
-            .background(CalmTheme.canvas(scheme))
+            .background(CalmTheme.canvas)
             .scrollBounceBehavior(.basedOnSize)
             .task {
                 guard LaunchOptions.isFixture else { return }

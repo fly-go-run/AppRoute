@@ -4,7 +4,7 @@ import XCTest
 final class HTTPModuleTests: XCTestCase {
     private let web = #"""
     #!name=Debug
-    [AppRoute]
+    [Rabbo]
     http-hosts = api.example.test, 127.0.0.1
     [MITM]
     hostname = %APPEND% api.example.test
@@ -139,7 +139,7 @@ final class HTTPModuleTests: XCTestCase {
         let browser = try XCTUnwrap(web.jobs.last)
         XCTAssertNotEqual(browser.webKey(hosts:web.networkHosts),browser.webKey(hosts:[]))
         for host in ["127.0.0.1","intranet.local","*.example.com","example.com:9000","http://example.org"] {
-            let raw = "[AppRoute]\nnetwork-hosts = \(host)\n[Panel]\ntest = title=Demo"
+            let raw = "[Rabbo]\nnetwork-hosts = \(host)\n[Panel]\ntest = title=Demo"
             XCTAssertFalse(RouteModule.parse(raw).problems.isEmpty)
         }
         let invalid = "[Script]\nx = type=cron,engine=webview,cronexp=\"* * * * *\",script-path=inline:x\n[Script Source]\nx = $done()"

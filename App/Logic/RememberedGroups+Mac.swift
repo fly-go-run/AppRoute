@@ -17,7 +17,7 @@ extension KnownNodes {
 }
 
 extension RememberedGroupsStore {
-    /// `~/Library/Application Support/AppRoute/groups.json`
+    /// `~/Library/Application Support/Rabbo/groups.json`
     static func defaultFileURL() -> URL {
         ConfigurationBackup.defaultFileURL().deletingLastPathComponent().appendingPathComponent("groups.json")
     }

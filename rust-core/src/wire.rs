@@ -161,7 +161,7 @@ pub async fn request(s: &mut TcpStream) -> io::Result<Request> {
             debug = req
                 .headers
                 .iter()
-                .any(|h| h.name.eq_ignore_ascii_case("X-AppRoute-Debug") && h.value == b"1");
+                .any(|h| h.name.eq_ignore_ascii_case("X-Rabbo-Debug") && h.value == b"1");
         }
         #[cfg(not(feature = "modules"))]
         if req.method != Some("CONNECT") {

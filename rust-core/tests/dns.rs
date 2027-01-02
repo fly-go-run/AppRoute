@@ -1,5 +1,5 @@
 #![cfg(feature = "proxy")]
-use approute_rust::Core;
+use rabbo_rust::Core;
 use serde_json::{json, Value};
 use simple_dns::{
     rdata::RData, Name, Packet, PacketFlag, Question, ResourceRecord, CLASS, RCODE, TYPE,

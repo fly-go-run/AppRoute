@@ -1,5 +1,5 @@
 #![cfg(feature = "proxy")]
-use approute_rust::{Core, Tunnel};
+use rabbo_rust::{Core, Tunnel};
 use serde_json::json;
 use simple_dns::{rdata::RData, Name, Packet, Question, CLASS, TYPE};
 use smoltcp::wire::{

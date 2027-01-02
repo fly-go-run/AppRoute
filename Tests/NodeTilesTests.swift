@@ -354,7 +354,7 @@ final class NodeTilesTests: XCTestCase {
         let tile = NodeTile.make(row("Sub 1"), groups: [], protocols: index, showsDelay: true)
         XCTAssertEqual(tile.protocolLabel, "Hysteria 2")
         XCTAssertEqual(tile.bottomLeading, "Hysteria 2")
-        // AppRoute off: the protocol stays, the delay goes.
+        // Rabbo off: the protocol stays, the delay goes.
         let off = NodeTile.make(row("Sub 1"), groups: [], protocols: index, showsDelay: false)
         XCTAssertEqual(off.bottomLeading, "Hysteria 2")
         XCTAssertEqual(off.delay, .unknown)

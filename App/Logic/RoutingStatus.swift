@@ -33,12 +33,12 @@ enum RoutingStatus {
     /// Shown instead of 运行中 while the extension runs but its core does not.
     static let coreDownTitle = "内核未运行"
 
-    /// A title that says AppRoute is on its way somewhere (not a state it stays in).
+    /// A title that says Rabbo is on its way somewhere (not a state it stays in).
     static func isTransitional(_ title: String) -> Bool {
         ["正在启动…", "正在停止…", "正在重连…", "正在准备内核…"].contains(title)
     }
 
-    /// The 开关 is on while AppRoute runs or is on its way.
+    /// The 开关 is on while Rabbo runs or is on its way.
     static func isOn(phase: RunPhase) -> Bool {
         switch phase {
         case .starting, .running, .reconnecting: return true

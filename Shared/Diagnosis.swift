@@ -55,7 +55,7 @@ struct DiagnosisResult: Codable, Equatable, Sendable {
     var steps: [DiagnosisStep]
 }
 
-/// What `AppRouteCoreDiagnose` reports, read tolerantly: the route as the preview reports it and the steps the core ran after the
+/// What `RabboCoreDiagnose` reports, read tolerantly: the route as the preview reports it and the steps the core ran after the
 /// policy (none when the rules close the flow). A step without a name is dropped.
 struct CoreDiagnosisReport: Decodable, Equatable, Sendable {
     var route: CorePreviewReport

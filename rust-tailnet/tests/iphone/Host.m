@@ -26,7 +26,7 @@ extern int GuestRust(int, char **);
     message.textAlignment = NSTextAlignmentCenter;
     message.numberOfLines = 0;
     message.backgroundColor = UIColor.systemBackgroundColor;
-    message.text = @"AppRoute · 本机连接测试\n未启用系统 VPN";
+    message.text = @"Rabbo · 本机连接测试\n未启用系统 VPN";
     [vc.view addSubview:message];
     [self.window makeKeyAndVisible];
 }

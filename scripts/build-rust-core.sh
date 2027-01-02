@@ -7,6 +7,8 @@ python3 "$root/scripts/sync-defaults.py" --check
 cd "$root/rust-core"
 export PATH="$HOME/.cargo/bin:$PATH"
 export CARGO_TARGET_DIR="$PWD/target"
+source "$root/scripts/rust-build-paths.sh"
+hide_build_paths "$root"
 
 case "${1:-host}" in
   # A Linux host builds what Linux ships: no HTTP modules, which only
@@ -44,8 +46,8 @@ case "${1:-host}" in
     source "$root/scripts/rust-linux-toolchain.sh"
     configure_linux_musl "$target"
     # Both Linux builds leave out the default `modules` feature (HTTP modules).
-    program=approute-rs features=proxy
-    if [[ "$1" == router ]]; then program=approuted features=router; fi
+    program=rabbo-rs features=proxy
+    if [[ "$1" == router ]]; then program=rabbod features=router; fi
     cargo build --locked --release --no-default-features --features "$features" \
       --bin "$program" --target "$target"
     binary="$CARGO_TARGET_DIR/$target/release/$program"
@@ -58,8 +60,8 @@ case "${1:-host}" in
       python3 ../scripts/check-rust-stack.py --objdump "$objdump" "$binary"
     fi
     mkdir -p "$router_out"
-    name="approute-rs-linux-$arch"
-    if [[ "$1" == router ]]; then name="approuted-rs-linux-$arch"; fi
+    name="rabbo-rs-linux-$arch"
+    if [[ "$1" == router ]]; then name="rabbod-rs-linux-$arch"; fi
     tmp="$(mktemp "$router_out/.$name.XXXXXX")"
     trap 'rm -f "$tmp" "$tmp.sha256"' EXIT
     if [[ "$(uname -s)" == Linux && "$(uname -m)" == "${target%%-*}" ]]; then
@@ -70,6 +72,7 @@ case "${1:-host}" in
       echo "llvm-strip unavailable, keeping symbols" >&2
       cp "$binary" "$tmp"
     fi
+    check_build_paths "$tmp"
     chmod 755 "$tmp"
     if command -v shasum >/dev/null; then
       hash="$(shasum -a 256 < "$tmp")"
@@ -88,16 +91,16 @@ esac
 case "${1:-host}" in
   android)
     python3 ../scripts/check-rust-stack.py --objdump "$ndk/toolchains/llvm/prebuilt/$host/bin/llvm-objdump" \
-      target/aarch64-linux-android/release/libapproute_rust.so
-    python3 ../scripts/check-abi.py --core target/aarch64-linux-android/release/libapproute_rust.so ;;
+      target/aarch64-linux-android/release/librabbo_rust.so
+    python3 ../scripts/check-abi.py --core target/aarch64-linux-android/release/librabbo_rust.so ;;
   ios)
     python3 ../scripts/check-rust-stack.py --objdump "$(xcrun -f llvm-objdump)" \
-      target/aarch64-apple-ios/release/libapproute_rust.a
-    python3 ../scripts/check-abi.py --core target/aarch64-apple-ios/release/libapproute_rust.a ;;
+      target/aarch64-apple-ios/release/librabbo_rust.a
+    python3 ../scripts/check-abi.py --core target/aarch64-apple-ios/release/librabbo_rust.a ;;
   host)
     if [[ "$(uname -sm)" == "Darwin arm64" ]]; then
       python3 ../scripts/check-rust-stack.py --objdump "$(xcrun -f llvm-objdump)" \
-        target/release/libapproute_rust.a
+        target/release/librabbo_rust.a
     fi
-    python3 ../scripts/check-abi.py --core target/release/libapproute_rust.a ;;
+    python3 ../scripts/check-abi.py --core target/release/librabbo_rust.a ;;
 esac

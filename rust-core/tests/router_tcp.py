@@ -1,5 +1,6 @@
-"""Run the real Linux approuted through REDIRECT in RR1's three disposable netns."""
+"""Run the real Linux rabbod through REDIRECT in RR1's three disposable netns."""
 import contextlib
+import json
 import os
 from pathlib import Path
 from select import select
@@ -48,9 +49,13 @@ def read(s, n):
 
 
 def event(process, expected):
-    assert select([process.stderr], [], [], 10)[0], "timed out waiting for " + expected
-    line = process.stderr.readline().decode()
-    assert expected in line, line
+    # Other lines may come first: the monitor reports the network in its own time.
+    seen = ""
+    while expected not in seen:
+        assert select([process.stderr], [], [], 10)[0], "timed out waiting for " + expected + " after " + seen
+        line = process.stderr.readline().decode()
+        assert line, seen
+        seen += line
 
 
 def dns(stack, ns, upstream, tcp):
@@ -155,6 +160,12 @@ def exercise(stack, client, router, upstream, binary, home):
                 ctrl.connect(("127.0.0.1", 19091))
                 ctrl.sendall(b"GET /version HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer netns\r\n\r\n")
                 assert b"200" in ctrl.recv(1024)
+            def ctl(*words, **env):
+                done = subprocess.run(["ip", "netns", "exec", router, binary, "ctl", *words], capture_output=True,
+                                      timeout=40, env={**os.environ, "RABBOD_CONF": str(config), **env})
+                assert not done.stderr, done.stderr
+                return done.returncode, json.loads(done.stdout)
+
             # The automatic group probes the same SOCKS node at startup.
             with node.accept()[0] as health:
                 health.settimeout(3)
@@ -177,6 +188,31 @@ def exercise(stack, client, router, upstream, binary, home):
                 assert probe.wait(4) == 0
             dns(stack, router, udp, tcp)
             check(mapped, b"remembered")
+            # AG1: the command for agents, asking the running daemon.
+            code, status = ctl("status")
+            assert code == 0 and status["data"]["core"] == "running" and not status["data"]["on"], status
+            code, rows = ctl("devices")
+            assert [d["name"] for d in rows["data"]["items"]] == ["tv", "locked"], rows
+            with connect(SERVER) as app, raw.accept()[0]:
+                code, rows = ctl("connections", "--device", CLIENT)
+                assert code == 0 and rows["data"]["total"] >= 1, rows
+                assert rows["data"]["items"][0]["host"] == "mapped.test", rows
+                del app
+            code, why = ctl("why", SERVER[0] + ":%d" % SERVER[1], "--device", "locked")
+            assert code == 0 and why["data"]["verdict"].startswith("blocked"), why
+            code, why = ctl("why", "%s:%d" % SERVER, "--device", "tv")
+            with raw.accept()[0] as remote:
+                assert remote.getpeername()[0] == WAN
+            assert why["data"]["verdict"] == "reachable" and why["data"]["route"]["chain"] == ["DIRECT"], why
+            code, why = ctl("why", "allow.test:5353", "--udp")
+            assert code == 0 and why["data"]["verdict"] == "preview_only", why
+            code, error = ctl("test", "nothing")
+            assert code == 1 and error["error"]["code"] == "not_found", error
+            code, error = ctl("status", RABBOD_CTRL_PORT="19099")
+            assert code == 3 and error["error"]["code"] == "not_running", error
+            code, error = ctl("status", RABBOD_CONF="/nonexistent")
+            assert code == 3 and error["error"]["code"] == "config_unreadable", error
+            assert NODE not in json.dumps([ctl(c) for c in ("nodes", "groups", "rules", "subs")])
             # Keep both endpoints open, then transfer through every flow.
             # Exceed the normal standalone core limit (1024) in the router.
             with contextlib.ExitStack() as batch:

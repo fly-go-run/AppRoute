@@ -137,7 +137,7 @@ final class RoutingState: @unchecked Sendable {
         /// closed while the core cannot take flows (`FlowDecision`, `tailnetDestination`).
         var tailscale: Bool = false
         /// 仅 Tailscale (TS5), as the profile the extension was given says: only the tailnet's flows go to the core, every other flow
-        /// goes back to the system whatever its app's policy is (AppRoute is off for them, like a stopped extension).
+        /// goes back to the system whatever its app's policy is (Rabbo is off for them, like a stopped extension).
         var tailscaleOnly: Bool = false
         /// The owner's intranet suffixes (IN1), as the profile the extension was given says. The DNS proxy forwards those names
         /// (with the built-in ones) instead of answering with a fake.

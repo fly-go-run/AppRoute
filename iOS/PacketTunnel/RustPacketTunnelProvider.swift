@@ -7,7 +7,7 @@ import os
 // Never log user traffic, interface addresses, node names, profiles or
 // subscription URLs. Keep filesystem I/O off the packet/control queues.
 private enum TunnelLog {
-    private static let queue = DispatchQueue(label: "AppRoute.RustTunnelLog", qos: .utility)
+    private static let queue = DispatchQueue(label: "Rabbo.RustTunnelLog", qos: .utility)
 
     static func record(_ event: String) {
         let time = Date()
@@ -50,14 +50,14 @@ private final class RustSession: @unchecked Sendable {
     private var closed = false
     // DNS and dial operations can take seconds. Bound pending work to one
     // call, and serialize core destruction behind it without blocking TUN I/O.
-    private let diagnostics = DispatchQueue(label: "AppRoute.RustDiagnostics", qos: .utility)
+    private let diagnostics = DispatchQueue(label: "Rabbo.RustDiagnostics", qos: .utility)
     private let diagnosticSlot = DispatchSemaphore(value: 1)
     private var ingress = IOSTunnelIngress()
     private var packetsOut: UInt64 = 0
     private var outputDropped: UInt64 = 0
     private let lock = NSLock()
     private let memory = IOSMemorySampler()
-    private let pressureQueue = DispatchQueue(label: "AppRoute.RustPressure", qos: .userInitiated)
+    private let pressureQueue = DispatchQueue(label: "Rabbo.RustPressure", qos: .userInitiated)
     private var pressureSource: DispatchSourceMemoryPressure?
     private var pressureGate = IOSMemoryPressureGate()
     private var lastPressure: UInt8?
@@ -71,7 +71,7 @@ private final class RustSession: @unchecked Sendable {
     /// Applies and source refreshes: the core downloads a source without a cache before it applies (PL2-M3), so never on
     /// the packet queue. `close` makes the core give up a download in flight (`ar_core_stop_inspections`) and the work
     /// still queued skip (`stopping`), then stops the core once `work` is through.
-    let work = DispatchQueue(label: "AppRoute.RustWork", qos: .utility)
+    let work = DispatchQueue(label: "Rabbo.RustWork", qos: .utility)
     private var lifetime = IOSTunnelLifetime()
     /// Set by `close`: work queued on `work` does nothing.
     var stopping: Bool { lock.withLock { lifetime.closing } }
@@ -105,7 +105,7 @@ private final class RustSession: @unchecked Sendable {
         } ?? false
         if !persisted {
             TunnelLog.record("fake-ip persistence unavailable")
-            NSLog("AppRoute: Fake-IP persistence unavailable")
+            NSLog("Rabbo: Fake-IP persistence unavailable")
         }
         guard let t = ar_tun_start(c, UInt16(IOSTunnelDefaults.mtu), "", "", "", false) else {
             ar_core_stop(c)
@@ -142,7 +142,7 @@ private final class RustSession: @unchecked Sendable {
                     currentTailnet = nil
                     currentNode = 0
                 }
-                NSLog("AppRoute: could not restore Tailscale after update")
+                NSLog("Rabbo: could not restore Tailscale after update")
             }
             return false
         }
@@ -156,7 +156,7 @@ private final class RustSession: @unchecked Sendable {
 
     // The Tailscale API may block. Do not hold up packet injection or retain
     // the core pointer. Stale calls can only address their own generation.
-    private let nodeQueue = DispatchQueue(label: "AppRoute.Tailnet", qos: .utility)
+    private let nodeQueue = DispatchQueue(label: "Rabbo.Tailnet", qos: .utility)
     func nodeRequest(_ action: Int32, completion: (@Sendable (Data?) -> Void)?) {
         nodeQueue.async { [nodeID] in
             let reply: IOSExtensionReply
@@ -364,9 +364,9 @@ private final class RustSession: @unchecked Sendable {
 private enum TunnelError: Error { case configuration, tunnel, cancelled }
 
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
-    private let queue = DispatchQueue(label: "AppRoute.RustTunnel", autoreleaseFrequency: .workItem)
+    private let queue = DispatchQueue(label: "Rabbo.RustTunnel", autoreleaseFrequency: .workItem)
     // A start reads and downloads sources (PL2-M3): off the queue, so a stop is never held up by it.
-    private let starts = DispatchQueue(label: "AppRoute.RustStart")
+    private let starts = DispatchQueue(label: "Rabbo.RustStart")
     private var generation: UInt64 = 0
     private var accepted: RustInput?
     private var starting: RustSources.Start?
@@ -396,7 +396,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private static func systemUpstreams() -> [String] {
         var buffer = [CChar](repeating: 0, count: 1024)
-        guard approute_ios_system_dns(&buffer, buffer.count) > 0 else { return [] }
+        guard rabbo_ios_system_dns(&buffer, buffer.count) > 0 else { return [] }
         let list = String(decoding: buffer.prefix(while: { $0 != 0 }).map(UInt8.init(bitPattern:)), as: UTF8.self)
         return IOSSystemDNS.upstreams(list)
     }
@@ -519,7 +519,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
-    #if APPROUTE_MODULE_DEVICE_TEST
+    #if RABBO_MODULE_DEVICE_TEST
     private var checkIP: String?
     #endif
     private var restPort = IOSTunnelDefaults.controllerPort
@@ -531,14 +531,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func startTunnel(options: [String:NSObject]? = nil,
                               completionHandler: @escaping @Sendable (Error?) -> Void) {
-        #if APPROUTE_MODULE_DEVICE_TEST
+        #if RABBO_MODULE_DEVICE_TEST
         let checkOptions = options?.compactMapValues { $0 as? String }
         #endif
         queue.async { [self] in
             do {
                 guard current == nil else { throw TunnelError.tunnel }
                 TunnelLog.record("start")
-                #if APPROUTE_MODULE_DEVICE_TEST
+                #if RABBO_MODULE_DEVICE_TEST
                 var cfg = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration ?? [:]
                 checkIP = checkOptions?["checkIP"]
                 if let checkIP, IPv4Address(checkIP) != nil, let rules = checkOptions?["checkRules"],
@@ -626,7 +626,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         accepted = candidate
         keepRenames(session, candidate)
         let settings = buildTunnelSettings()
-        #if APPROUTE_MODULE_DEVICE_TEST
+        #if RABBO_MODULE_DEVICE_TEST
         if let checkIP {
             settings.ipv4Settings?.includedRoutes = [NEIPv4Route(destinationAddress:checkIP,subnetMask:"255.255.255.255")]
             settings.ipv4Settings?.excludedRoutes = []
@@ -687,7 +687,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             TunnelLog.record("tunnel failure generation=\(generation) ar_tun_read=-1")
             detach()
             retire(session) {}
-            cancelTunnelWithError(NSError(domain: "AppRoute.Tunnel", code: 1,
+            cancelTunnelWithError(NSError(domain: "Rabbo.Tunnel", code: 1,
                                           userInfo: [NSLocalizedDescriptionKey: "隧道读包异常，连接已结束"]))
         }
     }
@@ -723,7 +723,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func handleAppMessage(_ messageData: Data, completionHandler: (@Sendable (Data?) -> Void)?) {
         queue.async { [self] in
-            #if APPROUTE_MODULE_DEVICE_TEST
+            #if RABBO_MODULE_DEVICE_TEST
             if messageData == Data("module-check-active".utf8) {
                 completionHandler?(Data((checkIP == nil ? "normal" : "scoped").utf8))
                 return

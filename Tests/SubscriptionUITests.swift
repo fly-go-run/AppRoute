@@ -238,7 +238,7 @@ final class SubscriptionUITests: XCTestCase {
     // MARK: Storage
 
     func testBackupKeepsTheURLsInTheirOwnSecretItemAndNeverInTheFile() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-sub-backup-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rabbo-sub-backup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let links = MemorySecrets(), urls = MemorySecrets()
         let backup = ConfigurationBackup(fileURL: dir.appendingPathComponent("configuration.json"), secrets: links, urlSecrets: urls)
@@ -260,7 +260,7 @@ final class SubscriptionUITests: XCTestCase {
     }
 
     func testStateCacheHoldsNamesAndCountsOnlyAndIsPrivate() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-sub-cache-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rabbo-sub-cache-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let cache = SubscriptionStateCache(fileURL: dir.appendingPathComponent("subscriptions.json"))
         let state = SubscriptionState(id: "ab12", nodes: 1, used: 5, total: 10, expire: 99, updatedAt: 1000, error: "download",

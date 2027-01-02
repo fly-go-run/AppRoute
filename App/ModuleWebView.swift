@@ -54,7 +54,7 @@ final class ModuleWebView: NSObject, WKNavigationDelegate {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}}]"#
         let blocker = try await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "AppRouteOfflineModule", encodedContentRuleList: rules)
+            forIdentifier: "RabboOfflineModule", encodedContentRuleList: rules)
         guard let blocker else { throw error }
         configuration.userContentController.add(blocker)
         let view = WKWebView(frame: .zero, configuration: configuration)

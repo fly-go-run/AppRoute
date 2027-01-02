@@ -22,8 +22,8 @@ scripts/build-rust-core.sh router arm64
 stage="$(mktemp -d "$ROUTER_OUT_DIR/rr1-tests.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/tests"
-cp "$ROUTER_OUT_DIR"/approuted-rs-linux-arm64{,.sha256} rust-core/tests/fixtures/rr1.yaml "$stage/"
-cp "$ROUTER_OUT_DIR"/approute-rs-linux-arm64{,.sha256} rust-core/examples/local.json "$stage/"
+cp "$ROUTER_OUT_DIR"/rabbod-rs-linux-arm64{,.sha256} rust-core/tests/fixtures/rr1.yaml "$stage/"
+cp "$ROUTER_OUT_DIR"/rabbo-rs-linux-arm64{,.sha256} rust-core/examples/local.json "$stage/"
 (
   cd rust-core
   export CARGO_TARGET_DIR="$PWD/target"
@@ -44,9 +44,9 @@ for suite in "$stage"/tests/*; do
   check_linux_allocator "$suite"
 done
 run_tests='
-  sha256sum -c approute-rs-linux-arm64.sha256 approuted-rs-linux-arm64.sha256
-  ./approuted-rs-linux-arm64 -config rr1.yaml -check
-  ./approute-rs-linux-arm64 --check local.json
+  sha256sum -c rabbo-rs-linux-arm64.sha256 rabbod-rs-linux-arm64.sha256
+  ./rabbod-rs-linux-arm64 -config rr1.yaml -check
+  ./rabbo-rs-linux-arm64 --check local.json
   for suite in tests/*; do
     echo "$suite"
     "$suite" --quiet --test-threads=2
@@ -55,7 +55,7 @@ run_tests='
 if (( use_container )); then
   container run --rm --network none --cap-drop ALL -m 2G --mount "type=bind,source=$stage,target=/rr1,readonly" \
     -w /rr1 alpine:3.22 sh -ec "$run_tests"'
-      if timeout 5 ./approuted-rs-linux-arm64 -config rr1.yaml >/tmp/denied 2>&1; then exit 1; fi
+      if timeout 5 ./rabbod-rs-linux-arm64 -config rr1.yaml >/tmp/denied 2>&1; then exit 1; fi
       grep "cannot mark outbound sockets" /tmp/denied
     '
 else

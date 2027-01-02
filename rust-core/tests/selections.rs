@@ -10,7 +10,7 @@
 //! to the macOS app's `NodeRenames.applying` (Tests/NodeRenamesTests.swift
 //! reads it too).
 
-use approute_rust::{
+use rabbo_rust::{
     platform::{Platform, Target},
     sources::Store,
     Core,
@@ -43,7 +43,7 @@ struct Cases {
 struct Case {
     name: String,
     note: String,
-    /// An AppRoute profile (group members, chains) every start and apply
+    /// An Rabbo profile (group members, chains) every start and apply
     /// uses as it is: a host that never saved the new names.
     profile: Option<Value>,
     steps: Vec<Step>,

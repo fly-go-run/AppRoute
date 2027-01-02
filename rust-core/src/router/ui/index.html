@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AppRoute</title>
+<title>Rabbo</title>
 <style>
 :root {
   --bg: #ffffff; --side: #f4f4f6; --fg: rgba(0,0,0,.86); --fg2: rgba(0,0,0,.52); --fg3: rgba(0,0,0,.28);
@@ -181,7 +181,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 
 <div class="login hidden" id="login">
   <form id="login-form">
-    <h1>AppRoute</h1>
+    <h1>Rabbo</h1>
     <input class="field" id="pw" type="password" placeholder="密码" autocomplete="current-password" autofocus>
     <button class="btn primary" type="submit">登录</button>
     <div class="err" id="login-err"></div>
@@ -190,7 +190,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 
 <div class="app hidden" id="app">
   <nav class="side">
-    <div class="brand">AppRoute</div>
+    <div class="brand">Rabbo</div>
     <button class="nav" data-p="overview"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>概览</button>
     <button class="nav" data-p="nodes"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2.2 2 9.8 0 12M8 2c-2 2.2-2 9.8 0 12"/></svg>节点</button>
     <button class="nav" data-p="conns"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 5h10M9 2l3 3-3 3M14 11H4M7 8l-3 3 3 3"/></svg>连接</button>
@@ -306,8 +306,8 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   const $ = id => document.getElementById(id);
   const BASE = location.pathname.replace(/\/+$/, '').replace(/\/ui(?:\/.*)?$/, '');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let secret = localStorage.getItem('approute.secret') || '';
-  let page = localStorage.getItem('approute.page') || 'overview';
+  let secret = localStorage.getItem('rabbo.secret') || '';
+  let page = localStorage.getItem('rabbo.page') || 'overview';
   let proxies = {}, devices = {}, lastTotals = null, paused = false, filter = 'all', timer = null;
   let mode = null, modeBusy = false, pickOpen = false, rates = [], sigPick = '', sigGroups = '';
   const SELECT = '节点选择', SPARK_N = 30;
@@ -320,7 +320,10 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     if (res.status === 401) { showLogin(secret ? '密码不对' : ''); throw new Error('401'); }
     if (res.status === 204) return null;
     const t = await res.text();
-    if (!res.ok) throw new Error(t || res.status);
+    if (!res.ok) {
+      let reason; try { reason = JSON.parse(t).message; } catch {}
+      throw new Error(reason || t || res.status);
+    }
     return t ? JSON.parse(t) : null;
   }
 
@@ -566,7 +569,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     const udpTitle = tp.maxTotal ? `峰值 ${tp.peak || 0}（本机峰值 ${tp.localPeak || 0}），上限拒绝 ${tp.rejected || 0}，回环拦截 ${tp.loopbackDropped || 0}` : '';
     const directUDPSummary = du.limit ? `${du.active || 0} / ${du.limit}` : '';
     const directUDPTitle = du.limit ? `峰值 ${du.peak || 0}，上限拒绝 ${du.rejected || 0}` : '';
-    $('sy-core').innerHTML = row('版本', (v.version || '').replace(/^AppRoute /, '')) + row('运行', dur(m.uptimeSec || 0))
+    $('sy-core').innerHTML = row('版本', (v.version || '').replace(/^Rabbo /, '')) + row('运行', dur(m.uptimeSec || 0))
       + row('内存', bytes(m.memAlloc || 0), '已向系统申请 ' + bytes(m.memSys || 0)) + row('连接', m.activeConns)
       + row('UDP 会话', udpSummary, udpTitle) + row('DIRECT UDP', directUDPSummary, directUDPTitle);
     $('sy-ports').innerHTML = row('透明代理', `TCP ${cfg.redirPort}　UDP ${cfg.tproxyPort}`) + row('SOCKS5', cfg.socksListen) + row('DNS', cfg.dnsListen) + row('控制器', cfg.controllerListen);
@@ -578,7 +581,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   async function refreshProxies() { proxies = (await api('GET', '/proxies')).proxies || {}; }
   async function show(p) {
     if (!PAGES[p]) p = 'overview';
-    page = p; localStorage.setItem('approute.page', p);
+    page = p; localStorage.setItem('rabbo.page', p);
     document.querySelectorAll('.nav').forEach(b => b.classList.toggle('on', b.dataset.p === p));
     document.querySelectorAll('.page').forEach(s => s.classList.toggle('hidden', s.id !== 'p-' + p));
     clearInterval(timer);
@@ -606,8 +609,8 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     show(page);
   }
-  $('login-form').onsubmit = e => { e.preventDefault(); secret = $('pw').value; localStorage.setItem('approute.secret', secret); start(); };
-  $('logout').onclick = () => { secret = ''; localStorage.removeItem('approute.secret'); $('pw').value = ''; showLogin(''); };
+  $('login-form').onsubmit = e => { e.preventDefault(); secret = $('pw').value; localStorage.setItem('rabbo.secret', secret); start(); };
+  $('logout').onclick = () => { secret = ''; localStorage.removeItem('rabbo.secret'); $('pw').value = ''; showLogin(''); };
 
   // ---------- events ----------
   document.querySelectorAll('.nav').forEach(b => b.onclick = () => show(b.dataset.p));

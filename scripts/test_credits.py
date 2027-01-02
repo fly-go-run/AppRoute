@@ -17,7 +17,7 @@ class CreditsTests(unittest.TestCase):
             items = gen.entries(f.read())
         names = [i["name"] for i in items]
         self.assertNotIn("mihomo (Meta branch)", names)
-        self.assertIn("approute-rules rule sets (bundled snapshot)", names)
+        self.assertIn("rabbo-rules rule sets (bundled snapshot)", names)
         page = gen.render(items)
         self.assertNotIn('href="https://github.com/metacubex/mihomo"', page)
         self.assertTrue(all(i["url"] or i["includes"] for i in items), "every entry needs a project link or a member list")
@@ -43,8 +43,8 @@ class CreditsTests(unittest.TestCase):
                          [("A", "https://a.example/a", None), ("Group", None, "x/y (MIT), z/w (BSD-3-Clause)")])
 
     def test_trailing_parenthetical_is_not_displayed(self):
-        page = gen.render([{"name": "approute-rules rule sets (bundled snapshot)", "license": "MIT", "url": None}])
-        self.assertIn("approute-rules rule sets<", page)
+        page = gen.render([{"name": "rabbo-rules rule sets (bundled snapshot)", "license": "MIT", "url": None}])
+        self.assertIn("rabbo-rules rule sets<", page)
         self.assertNotIn("bundled snapshot", page)
 
     def test_markup_in_a_name_is_escaped(self):

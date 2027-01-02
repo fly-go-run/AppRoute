@@ -3,7 +3,7 @@ import XCTest
 /// V2-R1: saved profiles move from the MetaCubeX `.mrs` built-in sets to our own `text` sets.
 final class RuleDataMigrationTests: XCTestCase {
     private let old = "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo"
-    private let new = "https://github.com/fly-go-run/approute-rules/raw/release"
+    private let new = "https://github.com/fly-go-run/rabbo-rules/raw/release"
 
     /// The default as a build before V2-R1 stored it: `.mrs` sets at the MetaCubeX address, plus the Netflix IP set and its rule line.
     private func legacyConfiguration(extraSets: [RoutingProfile.RuleSet] = [], extraRules: String = "") -> ProxyConfiguration {

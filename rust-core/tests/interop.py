@@ -1,4 +1,4 @@
-"""Exercise AppRoute against local Mihomo and sing-box listeners with ephemeral TLS."""
+"""Exercise Rabbo against local Mihomo and sing-box listeners with ephemeral TLS."""
 import base64
 import hashlib
 import concurrent.futures
@@ -19,7 +19,7 @@ import threading
 from tun_fd import packet
 
 LOOP = "127.0.0.1"
-CORE = Path(__file__).resolve().parents[1] / "target/release/approute-rs"
+CORE = Path(__file__).resolve().parents[1] / "target/release/rabbo-rs"
 SERVER = Path(os.environ.get("MIHOMO_BIN", "/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo")).resolve()
 SING = Path(os.environ.get("SING_BOX_BIN",shutil.which("sing-box") or "/opt/homebrew/bin/sing-box")).resolve()
 TLS_NAME = "proxy.test"

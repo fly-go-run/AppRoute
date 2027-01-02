@@ -30,18 +30,18 @@ case "${1:-}" in
     adb=("$sdk/platform-tools/adb" -P "${ANDROID_ADB_SERVER_PORT:-5037}" -s "$serial")
     [[ "$("${adb[@]}" shell getprop ro.product.cpu.abi)" == arm64-v8a ]]
     out=target/aarch64-linux-android/release
-    test -s "$out/libapproute_rust.so"
+    test -s "$out/librabbo_rust.so"
     "$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android29-clang" \
-      -Wall -Werror -O2 -Iinclude "$source_file" -L"$out" -lapproute_rust \
+      -Wall -Werror -O2 -Iinclude "$source_file" -L"$out" -lrabbo_rust \
       -Wl,-z,max-page-size=16384 -o "$out/mobile-test"
     remote=$("${adb[@]}" shell mktemp -d /data/local/tmp/archeck.XXXXXXXX)
     [[ "$remote" =~ ^/data/local/tmp/archeck\.[A-Za-z0-9]{8}$ ]]
     cleanup_device() {
-      "${adb[@]}" shell rm -f "$remote/mobile-test" "$remote/libapproute_rust.so"
+      "${adb[@]}" shell rm -f "$remote/mobile-test" "$remote/librabbo_rust.so"
       "${adb[@]}" shell rmdir "$remote"
     }
     trap cleanup_device EXIT
-    "${adb[@]}" push "$out/libapproute_rust.so" "$out/mobile-test" "$remote/"
+    "${adb[@]}" push "$out/librabbo_rust.so" "$out/mobile-test" "$remote/"
     "${adb[@]}" shell chmod 700 "$remote/mobile-test"
     "${adb[@]}" shell "cd $remote && LD_LIBRARY_PATH=$remote ./mobile-test ${test_args[*]}"
     ;;
@@ -57,7 +57,7 @@ case "${1:-}" in
     export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="-isysroot $(xcrun --sdk iphonesimulator --show-sdk-path)"
     cargo rustc --locked --release --lib --target aarch64-apple-ios-sim --crate-type staticlib
     xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -Iinclude \
-        -Wall -Werror -O2 "$source_file" "$out/libapproute_rust.a" -lresolv -framework Security -framework CoreFoundation \
+        -Wall -Werror -O2 "$source_file" "$out/librabbo_rust.a" -lresolv -framework Security -framework CoreFoundation \
         -o "$binary"
     if xcrun simctl list devices | grep -F "($id) (Shutdown)" >/dev/null; then
         xcrun simctl boot "$id"

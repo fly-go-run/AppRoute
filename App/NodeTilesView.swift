@@ -54,7 +54,6 @@ struct NodeTileGrid: View {
     @Binding var scrollRequest: String?
 
     @AppStorage(FoldedSources.storageKey) private var folded = FoldedSources(ids: LaunchOptions.isFixture ? LaunchOptions.foldedSources : [])
-    @Environment(\.colorScheme) private var scheme
 
     @FocusState private var focused: String?
     /// The tile focus belongs to the owner: made by a click or by the keyboard. The system's focus on the first tile at launch is
@@ -114,7 +113,7 @@ struct NodeTileGrid: View {
                 .padding(.top, topPadding)
                 .padding(.bottom, 20)
             }
-            .background(CalmTheme.canvas(scheme))
+            .background(CalmTheme.canvas)
             .onKeyPress { press in handle(press, columns: columns) }
             .onChange(of: focused) { _, id in if let id { proxy.scrollTo(id) } }
             .onChange(of: sections.map(\.id), initial: true) { scrollToRequested(proxy) }
@@ -456,16 +455,15 @@ struct NodeTileView: View, Equatable {
 /// colour the owner set.
 enum NodeTileSelection {
     static func fill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0x2F / 255, green: 0x47 / 255, blue: 0x78 / 255) : Color(red: 0xDB / 255, green: 0xE1 / 255, blue: 0xFF / 255)
+        scheme == .dark ? Color(red: 0x2A / 255, green: 0x47 / 255, blue: 0x78 / 255) : Color(red: 0xD3 / 255, green: 0xE4 / 255, blue: 0xFC / 255)
     }
 
     static func text(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0xDB / 255, green: 0xE1 / 255, blue: 0xFF / 255) : Color(red: 0x00 / 255, green: 0x3D / 255, blue: 0xA9 / 255)
+        scheme == .dark ? Color(red: 0xD3 / 255, green: 0xE4 / 255, blue: 0xFC / 255) : Color(red: 0x00 / 255, green: 0x40 / 255, blue: 0x94 / 255)
     }
 
-    /// The panel's tiles and card sit on the menu bar's material: the system's fill, which follows the material and gets
-    /// darker with 增强对比度, where the window's fixed `Surface` tint would not show.
-    static let compactFill = AnyShapeStyle(.fill.quaternary)
+    /// The panel's tiles and card sit on the menu bar's material, where `Surface`'s own tint is too faint; stronger with 增强对比度.
+    static let compactFill = AnyShapeStyle(Color(nsColor: IconTint.panelFill))
 }
 
 /// A choosable tile: the `Surface` look (hairline, darker under the pointer and while pressed), the current member filled as
@@ -498,12 +496,12 @@ private struct NodeTileButtonBody: View {
                 shape
                     .fill(isCurrent ? AnyShapeStyle(NodeTileSelection.fill(scheme)) : rest)
                     .overlay {
-                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.075 : (isHovering && isEnabled ? 0.035 : 0)))
+                        shape.fill(configuration.isPressed ? CalmTheme.controlPress(scheme) : (isHovering && isEnabled ? CalmTheme.controlHover(scheme) : .clear))
                     }
             }
             .overlay {
                 if !compact, !isCurrent {
-                    shape.strokeBorder(isHovering && isEnabled ? Color.primary.opacity(0.14) : CalmTheme.cardBorder(scheme), lineWidth: 0.5)
+                    shape.strokeBorder(isHovering && isEnabled ? CalmTheme.controlHoverBorder(scheme) : CalmTheme.cardBorder(scheme), lineWidth: 0.5)
                 }
             }
             .onHover { isHovering = $0 }
@@ -514,6 +512,7 @@ private struct NodeTileButtonBody: View {
 /// switches the parent group.
 private struct OpenGroupButton: View {
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var isHovering = false
 
     var body: some View {
@@ -522,7 +521,7 @@ private struct OpenGroupButton: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(isHovering ? .secondary : .tertiary)
                 .frame(width: 22, height: 22)
-                .background(isHovering ? Color.primary.opacity(0.08) : .clear, in: Circle())
+                .background(isHovering ? CalmTheme.controlPress(scheme) : .clear, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

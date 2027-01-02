@@ -2,13 +2,13 @@
 //! PL2-M3 source conformance (docs/specs/PL2-control-plane-in-core.md).
 //!
 //! Every case in `conformance/sources.json` runs under each host profile
-//! through `approute_rust::sources`, the one implementation the router
+//! through `rabbo_rust::sources`, the one implementation the router
 //! (`router/sources.rs`) and the mobile hosts (`ar_sources_*`) share; the
 //! profiles differ only in their store: Android seals subscription bodies
 //! with the key its host hands over. Downloads are served by the case, never
 //! the network. Cache ages are file times; the backoff reads the case clock.
 
-use approute_rust::sources::{Downloaded, Fetch, Manager, Pass, Store, Subscription, Usage};
+use rabbo_rust::sources::{Downloaded, Fetch, Manager, Pass, Store, Subscription, Usage};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

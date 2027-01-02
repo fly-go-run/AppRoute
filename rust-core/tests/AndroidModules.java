@@ -1,4 +1,4 @@
-package org.approute.android;
+package top.recodex.rabbo;
 
 import java.io.File;
 import java.lang.reflect.Method;
@@ -79,7 +79,7 @@ public final class AndroidModules {
         try {
             byte[] preview = "{\"op\":\"preview\",\"network\":\"tcp\",\"host\":\"metrics.example.test\",\"port\":443}".getBytes(StandardCharsets.UTF_8);
             check(new String((byte[])call("control",core,preview)).contains("REJECT"));
-            check(request("hello").contains("Hello, AppRoute"));
+            check(request("hello").contains("Hello, Rabbo"));
             check(request("script").contains("\"result\":\"ok\""));
             check(request("ad").endsWith("{}"));
             byte[] status = "{\"op\":\"modulePanels\"}".getBytes(StandardCharsets.UTF_8);

@@ -735,22 +735,19 @@ impl State {
         Arc::get_mut(&mut next.dns)
             .ok_or("DNS already shared")?
             .keep_pool(&policy.dns)?;
+        for (name, group) in &next.groups {
+            if let Some(old) = policy.groups.get(name) {
+                group.inherit(old, &next.subscriptions);
+            }
+        }
+        // After the groups: a landing's entry group has its member back by now.
         for (name, node) in &next.nodes {
-            if let Some(old) = policy
-                .nodes
-                .get(name)
-                .filter(|old| old.config_id == node.config_id)
-            {
+            if let Some(old) = policy.nodes.get(name).filter(|old| node.same_path(old)) {
                 node.failures.store(
                     old.failures.load(std::sync::atomic::Ordering::Acquire),
                     std::sync::atomic::Ordering::Release,
                 );
                 *node.last_probe.lock().unwrap() = *old.last_probe.lock().unwrap();
-            }
-        }
-        for (name, group) in &next.groups {
-            if let Some(old) = policy.groups.get(name) {
-                group.inherit(old, &next.subscriptions);
             }
         }
         if let Some(s) = self.selections.get() {
@@ -1127,7 +1124,7 @@ impl Core {
         Ok(app)
     }
 
-    // Like AppRoute's transparent TCP entry, return a blocking socketpair
+    // Like Rabbo's transparent TCP entry, return a blocking socketpair
     // immediately. Dial errors surface to the pump as EOF, never as DIRECT.
     #[cfg(unix)]
     pub(crate) fn open(
@@ -1381,15 +1378,15 @@ mod sniff_tests {
 
     #[tokio::test]
     async fn router_inbound_preserves_sniffed_identity_and_strict_rules() {
-        let c = Core::start(r#"{"version":1,"strictDestinations":{"domains":["strict.test"]},"rules":"AND,((IN-NAME,approute-strict),(DOMAIN,strict.test)),REJECT\nAND,((IN-NAME,approute),(DOMAIN,allowed.test)),DIRECT\nMATCH,DIRECT"}"#).unwrap();
+        let c = Core::start(r#"{"version":1,"strictDestinations":{"domains":["strict.test"]},"rules":"AND,((IN-NAME,rabbo-strict),(DOMAIN,strict.test)),REJECT\nAND,((IN-NAME,rabbo),(DOMAIN,allowed.test)),DIRECT\nMATCH,DIRECT"}"#).unwrap();
         for name in ["redirect", "tproxy"] {
             let regular = flow("203.0.113.10", 443, name, false);
             let plan = sniffed_flow(&c, regular, &client_hello("allowed.test")).await;
             assert!(matches!(plan.exit, Exit::Direct));
-            assert!(plan.rule.contains("IN-NAME,approute"));
+            assert!(plan.rule.contains("IN-NAME,rabbo"));
             let plan = sniffed_flow(&c, regular, &client_hello("strict.test")).await;
             assert!(matches!(plan.exit, Exit::Reject));
-            assert!(plan.rule.contains("IN-NAME,approute-strict"));
+            assert!(plan.rule.contains("IN-NAME,rabbo-strict"));
             let plan = sniffed_flow(&c, strict(regular), &client_hello("allowed.test")).await;
             assert!(matches!(plan.exit, Exit::StrictDenied));
         }

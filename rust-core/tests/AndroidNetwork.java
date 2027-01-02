@@ -1,5 +1,5 @@
 import java.util.List;
-import org.approute.android.TunnelNetwork;
+import top.recodex.rabbo.TunnelNetwork;
 
 // PL2 M4: the Android tunnel's network levels (TunnelNetwork.change) on the
 // compiled Kotlin class. 3 another network, 2 the path moved within the same

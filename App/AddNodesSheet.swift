@@ -151,7 +151,7 @@ struct AddNodesSheet: View {
                 Button("测试") { runTests(rows) }
                     .disabled(testable(rows).isEmpty || tests.isRunning || isSaving || !controller.isCoreServing)
                     // A Table header takes no tooltip, so the chain note (only a replaced link can have an entry) lives on the button.
-                    .help(!controller.isCoreServing ? "AppRoute 运行时才能测试" : isReplacing ? "有入口的落地节点按直连测试" : "")
+                    .help(!controller.isCoreServing ? "Rabbo 运行时才能测试" : isReplacing ? "有入口的落地节点按直连测试" : "")
             }
             Button("取消", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)

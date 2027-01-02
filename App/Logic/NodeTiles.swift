@@ -18,14 +18,14 @@ struct NodeTile: Equatable, Identifiable, Sendable {
     var kind: Kind
     /// A group member: the node it currently resolves to, as secondary text. Nil when the group has none to show.
     var resolved: String?
-    /// `.unknown` shows nothing: untested, and every state while AppRoute is off. The line stays reserved.
+    /// `.unknown` shows nothing: untested, and every state while Rabbo is off. The line stays reserved.
     var delay: DelayState
     /// When `delay` was measured, only while it is outdated (`DelayFreshness`).
     var delayOutdatedAt: Date? = nil
     var chainNote: ChainRules.Note?
-    /// Actionable line warning on the tile (`网关接管`, LR2); nil for ordinary lines and while AppRoute is off.
+    /// Actionable line warning on the tile (`网关接管`, LR2); nil for ordinary lines and while Rabbo is off.
     var line: String? = nil
-    /// Formatted download speed from an on-demand quality test in this session (LR2); nil until measured or while AppRoute is off.
+    /// Formatted download speed from an on-demand quality test in this session (LR2); nil until measured or while Rabbo is off.
     var downloadSpeed: String? = nil
     var isCurrent: Bool
     /// The subscription a node comes from (`手动添加` for a stored node of its own); nil for groups and built-ins.
@@ -73,7 +73,7 @@ struct NodeTile: Equatable, Identifiable, Sendable {
 
     /// - Parameters:
     ///   - groups: the groups shown beside this one, to say what a group member currently resolves to.
-    ///   - showsDelay: false while AppRoute is off (the delays would be old).
+    ///   - showsDelay: false while Rabbo is off (the delays would be old).
     static func make(_ row: NodeRow, groups: [GroupSnapshot], protocols: NodeProtocolIndex, showsDelay: Bool) -> NodeTile {
         let builtin = ProxyTypeLabel.builtinName(row.name) != nil
         let kind: Kind = row.isGroup ? .group : (builtin ? .builtin : .node)

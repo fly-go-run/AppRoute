@@ -19,6 +19,8 @@ struct ContentView: View {
 
     var body: some View {
         splitView
+            // Under the toolbar too, where a page drawn by AppKit (连接) does not reach.
+            .containerBackground(CalmTheme.canvas, for: .window)
             .background(WindowVisibility {
                 controller.setSurface("main", visible: $0)
                 flows.setMainWindowVisible($0 || LaunchOptions.background)
@@ -362,6 +364,7 @@ private struct AppsListDivider: View {
 
 /// Settings opens its own scene, so it stays outside the list selection and page shortcuts.
 private struct SidebarSettingsLink: View {
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     var body: some View {
@@ -384,10 +387,10 @@ private struct SidebarSettingsLink: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: Capsule())
+        .background(hovering ? CalmTheme.controlHover(scheme) : .clear, in: Capsule())
         .contentShape(.focusEffect, Capsule())
         .onHover { hovering = $0 }
-        .help("打开 AppRoute 设置")
+        .help("打开 Rabbo 设置")
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
     }
@@ -418,6 +421,7 @@ private struct Sidebar: View {
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) { SidebarSettingsLink() }
         .background(ReleaseInitialSidebarFocus())
+        .paneTint()
         // Every other way to change the page (commands, 显示应用, the menu bar panel, links) moves the highlight here. A click
         // still waiting is dropped: the later change wins. Our own commit below arrives with the same value and changes nothing.
         .onChange(of: nav.page) {
@@ -447,8 +451,8 @@ private struct Sidebar: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                // The switch is AppRoute itself (owner, 2026-12-17), as the menu bar panel's title says; the name is never cut.
-                Text("AppRoute")
+                // The switch is Rabbo itself (owner, 2026-12-17), as the menu bar panel's title says; the name is never cut.
+                Text("Rabbo")
                     .font(.headline)
                     .lineLimit(1)
                     .fixedSize()
@@ -459,7 +463,7 @@ private struct Sidebar: View {
                     ProgressView().controlSize(.small).help(text).accessibilityLabel(text)
                 }
                 if controller.isExtensionReady {
-                    Toggle("AppRoute", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
+                    Toggle("Rabbo", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.regular)
@@ -545,7 +549,7 @@ private struct ActivationView: View {
                 ExtensionActivationActions(prominent: true)
             }
         }
-        .navigationTitle("AppRoute")
+        .navigationTitle("Rabbo")
     }
 
     private var title: String {
@@ -562,14 +566,14 @@ private struct ActivationView: View {
 
     private var message: String {
         if needsApplicationsFolder {
-            return "将 AppRoute.app 移入 /Applications 后重新打开，再激活系统扩展。"
+            return "将 Rabbo.app 移入 /Applications 后重新打开，再激活系统扩展。"
         }
         switch controller.extensionState {
-        case .awaitingApproval: return "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中允许 AppRoute"
-        case .disabled: return "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中打开 AppRoute"
+        case .awaitingApproval: return "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中允许 Rabbo"
+        case .disabled: return "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中打开 Rabbo"
         case .failed(let reason): return reason
         case .requesting, .deactivating: return ""
-        default: return "AppRoute 通过系统扩展识别每个连接属于哪个应用。"
+        default: return "Rabbo 通过系统扩展识别每个连接属于哪个应用。"
         }
     }
 }

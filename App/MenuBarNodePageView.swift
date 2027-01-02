@@ -89,7 +89,7 @@ struct MenuBarNodePageView: View {
             Text(group.name).font(.headline).lineLimit(1).truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            // Only while AppRoute runs: stopped, there is nothing to measure through.
+            // Only while Rabbo runs: stopped, there is nothing to measure through.
             if isLive, group.rows.contains(where: \.isTestable) {
                 Button(nodes.isTesting ? "测速中…" : "测速") {
                     Task { await nodes.testMembers(of: group.name, api: controller.controllerAPI) }

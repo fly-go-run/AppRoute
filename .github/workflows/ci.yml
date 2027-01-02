@@ -58,7 +58,7 @@ jobs:
         run: |
           rustup toolchain install 1.96.1 --profile minimal --target aarch64-apple-ios --no-self-update
           brew install xcodegen
-          APPROUTE_UNSIGNED=1 CONFIGURATION=Release scripts/build-ios.sh -quiet
+          RABBO_UNSIGNED=1 CONFIGURATION=Release scripts/build-ios.sh -quiet
 
   rust-cross-android:
     name: Android APK and Host Tests
@@ -133,12 +133,12 @@ jobs:
         run: brew install xcodegen
 
       - name: Build macOS app (unsigned, default open-source config)
-        run: APPROUTE_UNSIGNED=1 scripts/build.sh
+        run: RABBO_UNSIGNED=1 scripts/build.sh
 
-      - name: Run Swift unit tests (AppRouteTests)
+      - name: Run Swift unit tests (RabboTests)
         run: |
-          xcodebuild -project AppRoute.xcodeproj \
-            -scheme AppRoute \
+          xcodebuild -project Rabbo.xcodeproj \
+            -scheme Rabbo \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath .build-test \
             CODE_SIGNING_ALLOWED=NO \

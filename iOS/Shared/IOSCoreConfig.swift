@@ -1,6 +1,6 @@
 import Foundation
 
-/// App Group shared between AppRouteiOS and PacketTunneliOS.
+/// App Group shared between RabboiOS and PacketTunneliOS.
 enum IOSAppGroup {
     static var identifier: String { AppIdentifiers.iosAppGroupID }
 
@@ -112,7 +112,7 @@ struct IOSRuntimeSnapshot: Codable, Equatable, Sendable {
     var capacityDrops: [String: UInt64]? = nil
 }
 
-/// Request sent from AppRouteiOS to PacketTunneliOS via `NETunnelProviderSession.sendProviderMessage`.
+/// Request sent from RabboiOS to PacketTunneliOS via `NETunnelProviderSession.sendProviderMessage`.
 enum IOSExtensionRequest: Codable, Sendable {
     case status
     case runtimeStats
@@ -135,7 +135,7 @@ enum IOSExtensionRequest: Codable, Sendable {
     case freeMemory
 }
 
-/// Direct JSON decoded from `AppRouteCorePreviewRoute`.
+/// Direct JSON decoded from `RabboCorePreviewRoute`.
 struct IOSRoutePreview: Codable, Equatable, Sendable {
     var rule: String
     var payload: String?
@@ -143,7 +143,7 @@ struct IOSRoutePreview: Codable, Equatable, Sendable {
     var outcome: String
 }
 
-/// Direct JSON decoded from `AppRouteCoreDiagnose`.
+/// Direct JSON decoded from `RabboCoreDiagnose`.
 struct IOSDiagnosis: Codable, Equatable, Sendable {
     var rule: String?
     var payload: String?

@@ -62,7 +62,7 @@ pub extern "C" fn ArTsStop(id: u64) {}
 class CheckAbiTest(unittest.TestCase):
     def tree(self, changes=None):
         files = {
-            "rust-core/include/approute_rust.h": HEADER,
+            "rust-core/include/rabbo_rust.h": HEADER,
             "rust-core/src/ffi.rs": CORE,
             "rust-core/src/tailnet.rs": TAILNET_RS,
             "rust-tailnet/src/lib.rs": BACKEND_RS,
@@ -95,12 +95,12 @@ class CheckAbiTest(unittest.TestCase):
 
     def test_missing_declaration(self):
         header = HEADER.replace("void ar_core_stop(ArCore *);\n", "")
-        self.assertFinds(self.tree({"rust-core/include/approute_rust.h": header}),
+        self.assertFinds(self.tree({"rust-core/include/rabbo_rust.h": header}),
                          "ar_core_stop: exported by")
 
     def test_declared_but_not_exported(self):
         header = HEADER + "int ar_core_extra(const ArCore *);\n"
-        self.assertFinds(self.tree({"rust-core/include/approute_rust.h": header}),
+        self.assertFinds(self.tree({"rust-core/include/rabbo_rust.h": header}),
                          "ar_core_extra: declared but not exported by rust-core")
 
     def test_parameter_type(self):
@@ -128,7 +128,7 @@ class CheckAbiTest(unittest.TestCase):
         header = HEADER + "void ArMacClearLines(void);\n"
         lib = "#[cfg(target_os = \"macos\")]\nmod line;\n" + BACKEND_RS
         line = "#[unsafe(no_mangle)]\npub extern \"C\" fn ArMacClearLines() {}\n"
-        root = self.tree({"rust-core/include/approute_rust.h": header,
+        root = self.tree({"rust-core/include/rabbo_rust.h": header,
                           "rust-tailnet/src/lib.rs": lib, "rust-tailnet/src/line.rs": line})
         report = check_abi.Report()
         _, _, backend = check_abi.check_sources(root, report)

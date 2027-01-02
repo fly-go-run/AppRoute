@@ -10,7 +10,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(APPROUTE_IOS_APP_GROUP)</string>
+		<string>$(RABBO_IOS_APP_GROUP)</string>
 	</array>
 </dict>
 </plist>

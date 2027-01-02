@@ -1,44 +1,69 @@
 import SwiftUI
 
-/// Corner radii. One for every panel of the main window (`Surface`, MW1, owner 2026-12-17); `control` only for the drawn
-/// segmented control below, whose track is a control like the system's own, not a panel.
+/// The corner radius of every panel of the main window (`Surface`, MW1, owner 2026-12-17).
 enum CalmRadius {
-    static let card: CGFloat = 14
-    static let control: CGFloat = 10
+    static let card: CGFloat = 18
 }
 
-/// Shared color, surface, border, and semantic palette for AppRoute's Apple Calm Studio language.
-/// Light mode uses crisp white window canvas + whisper-soft lifted surfaces (#F7F7F9) with hairline borders;
-/// dark mode uses native dark canvas + softly lifted warm-charcoal surfaces with fine edge definition.
+/// The window's palette, taken from the app icon (RB1, owner 2027-01-02): a white with a trace of blue, a blue-black in dark mode,
+/// and panels, hairlines and hovers in the icon's blue at a low opacity (`IconTint`).
 @MainActor
 enum CalmTheme {
-    static func canvas(_ scheme: ColorScheme) -> Color {
-        Color(nsColor: .windowBackgroundColor)
+    static let canvas = Color(nsColor: IconTint.canvas)
+
+    /// The sidebar and the inspectors (`paneTint`): over their own material, which still shows through.
+    static func paneTint(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? tint(scheme, 0.05) : Color(red: 0xED / 255, green: 0xF5 / 255, blue: 1).opacity(0.6)
+    }
+
+    /// The same blue without the material, for a bar that content scrolls under.
+    static let paneSolid = Color(nsColor: IconTint.pane)
+
+    private static func tint(_ scheme: ColorScheme, _ opacity: Double) -> Color {
+        Color(nsColor: scheme == .dark ? IconTint.dark : IconTint.light).opacity(opacity)
     }
 
     static func cardFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.028)
+        tint(scheme, scheme == .dark ? 0.085 : 0.055)
     }
 
     static func cardBorder(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.07)
+        tint(scheme, scheme == .dark ? 0.14 : 0.10)
     }
 
     static func elevatedFill(_ scheme: ColorScheme) -> Color {
-        // Over the dark track (0.07) the selected segment needs a clear step up to read as selected, not only its weight.
+        // Over the dark track the selected segment needs a clear step up to read as selected, not only its weight.
         scheme == .dark ? Color.white.opacity(0.17) : Color.white
     }
 
     static func pillTrack(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.05)
+        tint(scheme, scheme == .dark ? 0.11 : 0.09)
     }
 
     static func divider(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.065)
+        tint(scheme, scheme == .dark ? 0.13 : 0.10)
     }
 
     static func rowHover(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.045) : Color.black.opacity(0.028)
+        tint(scheme, scheme == .dark ? 0.06 : 0.045)
+    }
+
+    /// What a clickable panel or tile adds to its fill under the pointer and while pressed.
+    static func controlHover(_ scheme: ColorScheme) -> Color {
+        tint(scheme, 0.06)
+    }
+
+    static func controlPress(_ scheme: ColorScheme) -> Color {
+        tint(scheme, 0.13)
+    }
+
+    static func controlHoverBorder(_ scheme: ColorScheme) -> Color {
+        tint(scheme, scheme == .dark ? 0.28 : 0.26)
+    }
+
+    /// The part of the overview's ring that is not proxied.
+    static func ringTrack(_ scheme: ColorScheme) -> Color {
+        tint(scheme, scheme == .dark ? 0.18 : 0.14)
     }
 
     static func elevatedShadow(_ scheme: ColorScheme) -> Color {
@@ -46,7 +71,7 @@ enum CalmTheme {
     }
 }
 
-/// Hairline inset divider matching AppRoute's Apple Calm cards.
+/// Hairline inset divider matching Rabbo's Apple Calm cards.
 struct CalmDivider: View {
     var inset: CGFloat = 12
     @Environment(\.colorScheme) private var scheme
@@ -88,7 +113,7 @@ struct CalmSegmentedPill<Value: Hashable>: View {
                             Text("\(count)")
                                 .font(.system(size: 11))
                                 .monospacedDigit()
-                                .foregroundStyle(isSelected ? .secondary : .tertiary)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: fillsWidth ? .infinity : nil)
@@ -96,26 +121,26 @@ struct CalmSegmentedPill<Value: Hashable>: View {
                     .padding(.vertical, 5.5)
                     .background {
                         if isSelected {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            Capsule()
                                 .fill(CalmTheme.elevatedFill(scheme))
                                 .shadow(color: CalmTheme.elevatedShadow(scheme), radius: 2, x: 0, y: 1)
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
-        .background(CalmTheme.pillTrack(scheme), in: RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous))
+        .background(CalmTheme.pillTrack(scheme), in: Capsule())
         .overlay(
-            RoundedRectangle(cornerRadius: CalmRadius.control, style: .continuous)
+            Capsule()
                 .strokeBorder(CalmTheme.cardBorder(scheme), lineWidth: 0.5)
         )
     }
 }
 
-/// The one panel under every card across AppRoute (Overview, Rules, Nodes, Apps, Connections, Menu Bar):
+/// The one panel under every card across Rabbo (Overview, Rules, Nodes, Apps, Connections, Menu Bar):
 /// subtle fill, crisp hairline border, clipped cleanly to the requested corner radius.
 struct Surface: ViewModifier {
     static let cornerRadius: CGFloat = CalmRadius.card
@@ -123,7 +148,6 @@ struct Surface: ViewModifier {
 
     @Environment(\.colorScheme) private var scheme
 
-    /// A grouped `Form` section measures 247 over a white window and 37 over a dark one (30): subtle tint.
     static func fill(_ scheme: ColorScheme) -> Color {
         CalmTheme.cardFill(scheme)
     }
@@ -137,7 +161,20 @@ struct Surface: ViewModifier {
     }
 }
 
+/// The pale blue of the sidebar and the inspectors, the two panes beside the canvas.
+private struct PaneTint: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.background { CalmTheme.paneTint(scheme).ignoresSafeArea() }
+    }
+}
+
 extension View {
+    func paneTint() -> some View {
+        modifier(PaneTint())
+    }
+
     func surface(radius: CGFloat = Surface.cornerRadius) -> some View {
         modifier(Surface(radius: radius))
     }
@@ -168,10 +205,10 @@ private struct SurfaceButtonBody: View {
                 shape
                     .fill(Surface.fill(scheme))
                     .overlay {
-                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.075 : (isHovering && isEnabled ? 0.035 : 0)))
+                        shape.fill(configuration.isPressed ? CalmTheme.controlPress(scheme) : (isHovering && isEnabled ? CalmTheme.controlHover(scheme) : .clear))
                     }
             }
-            .overlay(shape.strokeBorder(isHovering && isEnabled ? Color.primary.opacity(0.14) : CalmTheme.cardBorder(scheme), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(isHovering && isEnabled ? CalmTheme.controlHoverBorder(scheme) : CalmTheme.cardBorder(scheme), lineWidth: 0.5))
             .onHover { isHovering = $0 }
     }
 }

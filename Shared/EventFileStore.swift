@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Appends `EventRecord` lines to one file and keeps it to seven days and 2 MB (`EventLogCodec`). The extension writes
-/// `/Library/Application Support/AppRoute/events.jsonl` (0640 root:admin, like the flow log), the app its own file under
+/// `/Library/Application Support/Rabbo/events.jsonl` (0640 root:admin, like the flow log), the app its own file under
 /// the user's Application Support (0600). File state lives on one serial queue; pending admission has its own lock.
 /// A failed write drops that one event and never throws to the caller.
 final class EventFileStore: @unchecked Sendable {

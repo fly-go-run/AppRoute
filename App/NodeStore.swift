@@ -21,7 +21,7 @@ final class NodeStore: ObservableObject {
     /// The second line of each chained node (C1) by node name, for the lists that show nodes outside a group.
     @Published private(set) var chainNotes: [String: ChainRules.Note] = [:]
 
-    /// UX10: the groups the core last listed, as the list shows them while AppRoute is off (the profile's groups only).
+    /// UX10: the groups the core last listed, as the list shows them while Rabbo is off (the profile's groups only).
     @Published private(set) var remembered: [GroupSnapshot] = []
 
     /// LR1: the line of each node's path as the core last measured it for this session (kept while the app runs, shown only while the
@@ -65,7 +65,7 @@ final class NodeStore: ObservableObject {
     /// The nodes the stored configuration has (NF2), set by the view; nil until the configuration is read.
     private var knownNodes: KnownNodes?
     private let memory: RememberedGroupsStore?
-    private let memoryQueue = DispatchQueue(label: "AppRoute.RememberedGroups", qos: .utility)
+    private let memoryQueue = DispatchQueue(label: "Rabbo.RememberedGroups", qos: .utility)
     private var response: ProxiesResponse?
     private var manual = ManualDelays()
     private var freshness = DelayFreshness(maxAge: DelayFreshness.macMaxAge)
@@ -379,7 +379,7 @@ final class NodeStore: ObservableObject {
         rebuildRemembered()
     }
 
-    /// Keeps what the core lists for the next time AppRoute is off. Written only when it differs from what is kept (a poll tick
+    /// Keeps what the core lists for the next time Rabbo is off. Written only when it differs from what is kept (a poll tick
     /// usually brings the same groups; delays are not part of it).
     private func remember() {
         let live = RememberedGroups(live: groups)
@@ -394,7 +394,7 @@ final class NodeStore: ObservableObject {
         if remembered != shown { remembered = shown }
     }
 
-    /// Chooses a member of a remembered select group while AppRoute is off: the row changes at once and the choice is kept with
+    /// Chooses a member of a remembered select group while Rabbo is off: the row changes at once and the choice is kept with
     /// the groups. False when there was nothing to change; the caller then has nothing to hand to the next start either.
     func chooseRemembered(_ member: String, in group: String) -> Bool {
         guard let changed = rememberedModel.choosing(member, in: group) else { return false }

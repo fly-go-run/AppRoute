@@ -20,7 +20,7 @@ enum MenuBarGlyph {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = badge ? "AppRoute，需要处理" : "AppRoute"
+        image.accessibilityDescription = badge ? "Rabbo，需要处理" : "Rabbo"
         cache[key] = image
         return image
     }

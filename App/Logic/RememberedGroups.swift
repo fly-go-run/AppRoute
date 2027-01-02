@@ -1,7 +1,7 @@
 import Foundation
 
 /// UX10: the policy groups the core last listed, kept by the app so 节点与策略组 can show them (and take a choice in a
-/// select group) while AppRoute is off. Names, kinds, member order and the current member only: no delays, no server, no
+/// select group) while Rabbo is off. Names, kinds, member order and the current member only: no delays, no server, no
 /// credential.
 struct RememberedGroup: Codable, Equatable, Sendable {
     struct Member: Codable, Equatable, Sendable {
@@ -30,18 +30,18 @@ struct RememberedGroups: Codable, Equatable, Sendable {
         }
     }
 
-    /// The groups the list shows while AppRoute is off: the remembered ones the profile still has (the two built-in groups
+    /// The groups the list shows while Rabbo is off: the remembered ones the profile still has (the two built-in groups
     /// always exist), in the order the core listed them. A group renamed or removed meanwhile is left out, and a profile
     /// group that never ran is not here to begin with.
     ///
     /// `nodes` (NF2) takes out the members that are nodes the stored configuration no longer has, so a deleted subscription or
-    /// node leaves the tiles while AppRoute is off; nil (not read yet, fixtures) keeps every member.
+    /// node leaves the tiles while Rabbo is off; nil (not read yet, fixtures) keeps every member.
     func snapshots(profile: RoutingProfile?, nodes: KnownNodes? = nil) -> [GroupSnapshot] {
         let known = Set([CoreDefaults.selectGroup, CoreDefaults.autoGroup] + (profile?.groups.map(\.name) ?? []))
         let shown = groups.filter { known.contains($0.name) }.map { nodes?.filtering($0) ?? $0 }
         let byName = Dictionary(shown.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         return shown.map { group in
-            // An automatic group picks by itself while AppRoute runs: what it picked last time is not a fact now (UX10).
+            // An automatic group picks by itself while Rabbo runs: what it picked last time is not a fact now (UX10).
             let current = group.kind.isManual ? group.current : nil
             let node = current.map { leaf(of: $0, in: byName) }
             var snapshot = GroupSnapshot(name: group.name, kind: group.kind, current: current, currentNode: node, currentDelay: .unknown,

@@ -43,11 +43,11 @@ struct MacCoreSmoke {
             limit.rlim_cur = min(2048, limit.rlim_max)
             precondition(setrlimit(RLIMIT_NOFILE, &limit) == 0)
         }
-        let seeded = ProcessInfo.processInfo.environment["APPROUTE_LAB_STATE"]
+        let seeded = ProcessInfo.processInfo.environment["RABBO_LAB_STATE"]
         let homeDir = seeded.map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { if seeded == nil { try? FileManager.default.removeItem(at: homeDir) } }
-        if let fixture = ProcessInfo.processInfo.environment["APPROUTE_WEB_FIXTURE"] {
+        if let fixture = ProcessInfo.processInfo.environment["RABBO_WEB_FIXTURE"] {
             try await webFixture(home: homeDir, file: URL(fileURLWithPath:fixture))
             return
         }
@@ -114,12 +114,12 @@ struct MacCoreSmoke {
         try cancelDownloads(settings, home: homeDir.appendingPathComponent("cancel"))
         try await httpModules(home: homeDir.appendingPathComponent("http-module-lab"))
         try legacySources(settings, home: homeDir.appendingPathComponent("legacy-sources"))
-        if let url = ProcessInfo.processInfo.environment["APPROUTE_LAB_URL"] {
+        if let url = ProcessInfo.processInfo.environment["RABBO_LAB_URL"] {
             try offlineStart(settings, url: url + "/offline", home: homeDir)
             try await subscriptions(settings, url: url, home: homeDir)
         }
-        if let home = ProcessInfo.processInfo.environment["APPROUTE_LAB_HOME"],
-           let peer = ProcessInfo.processInfo.environment["APPROUTE_LAB_IP"] {
+        if let home = ProcessInfo.processInfo.environment["RABBO_LAB_HOME"],
+           let peer = ProcessInfo.processInfo.environment["RABBO_LAB_IP"] {
             try await tailnet(settings, app: app, home: home, peer: peer)
             try await mobileTailnet(home: home + "/mobile", peer: peer)
         }
@@ -669,7 +669,7 @@ extension MacCoreSmoke {
         var module = RouteModule(enabled: true, text: #"""
         [Rule]
         DOMAIN,demo.example.test,DIRECT
-        [AppRoute]
+        [Rabbo]
         http-hosts = demo.example.test
         [MITM]
         hostname = demo.example.test

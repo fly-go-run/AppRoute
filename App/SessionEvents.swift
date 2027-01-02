@@ -60,11 +60,11 @@ final class SessionEvents {
         pollTimer?.invalidate()
     }
 
-    /// `~/Library/Application Support/AppRoute/events.jsonl`
+    /// `~/Library/Application Support/Rabbo/events.jsonl`
     static func appEventsURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("AppRoute", isDirectory: true).appendingPathComponent("events.jsonl")
+        return base.appendingPathComponent("Rabbo", isDirectory: true).appendingPathComponent("events.jsonl")
     }
 
     /// Not for a fixture run: it must neither read nor write the owner's files.
@@ -163,13 +163,13 @@ final class SessionEvents {
         timeline.observe("Office Wi-Fi", at: ago(9))
         extensionRecords = [
             EventRecord(at: hours(98), kind: .network, text: "网络已切换", detail: "Wi-Fi\n保留 0 个连接", notable: true, key: "network:switched"),
-            EventRecord(at: hours(97.9), kind: .started, text: "AppRoute 已启动", key: "run"),
+            EventRecord(at: hours(97.9), kind: .started, text: "Rabbo 已启动", key: "run"),
             EventRecord(at: hours(75), kind: .wake, text: "已唤醒，连接已保留", detail: "休眠 8 小时 12 分钟\n网络未变\n保留 9 个连接", key: "wake"),
             EventRecord(at: hours(52), kind: .network, text: "网络接口已变化", detail: "Wi-Fi\n保留 14 个连接", key: "network:interfaces"),
             EventRecord(at: hours(30), kind: .coreFailed, text: "内核未能启动", detail: "第 12 行规则无效", notable: true, key: "core"),
             EventRecord(at: hours(29.9), kind: .coreRecovered, text: "内核已恢复", notable: true, key: "core"),
-            EventRecord(at: hours(26), kind: .stopped, text: "AppRoute 已停止", detail: "系统", notable: true, key: "run"),
-            EventRecord(at: hours(25.9), kind: .started, text: "AppRoute 已启动", key: "run"),
+            EventRecord(at: hours(26), kind: .stopped, text: "Rabbo 已停止", detail: "系统", notable: true, key: "run"),
+            EventRecord(at: hours(25.9), kind: .started, text: "Rabbo 已启动", key: "run"),
             EventRecord(at: hours(5), kind: .network, text: "网络中断 25 秒", notable: true, key: "network:outage"),
             EventRecord(at: hours(2), kind: .wake, text: "已唤醒，连接已保留", detail: "休眠 47 分钟\n网络未变\n保留 6 个连接", key: "wake"),
             EventRecord(at: ago(9), kind: .network, text: "网络已切换", detail: "Wi-Fi\n保留 2 个连接，关闭 5 个", notable: true, key: "network:switched"),
@@ -187,10 +187,10 @@ final class SessionEvents {
 }
 
 /// Tells when the active network changes. `NWPathMonitor` needs no entitlement; the name is the Wi-Fi's SSID when the system
-/// gives it (it needs Location access, which AppRoute does not ask for), else the interface's name as System Settings lists it.
+/// gives it (it needs Location access, which Rabbo does not ask for), else the interface's name as System Settings lists it.
 private final class NetworkWatcher: @unchecked Sendable {
     private let monitor = NWPathMonitor()
-    private let queue = DispatchQueue(label: "AppRoute.NetworkWatcher", qos: .utility)
+    private let queue = DispatchQueue(label: "Rabbo.NetworkWatcher", qos: .utility)
 
     init(onChange: @escaping @Sendable (NetworkInfo?) -> Void) {
         monitor.pathUpdateHandler = { path in onChange(Self.info(for: path)) }

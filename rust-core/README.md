@@ -1,19 +1,19 @@
-# AppRoute Rust 代理内核
+# Rabbo Rust 代理内核
 
 macOS、iOS、Android 和 Linux 路由器共用 Rust 内核。
 
 - **独立进程或库**用 Rust 实现规则、解析、TCP/UDP、TUN 和代理握手。运行不需要 Go、Mihomo、sing-box 或 Concord。依赖 Tokio、smoltcp、rustls、ring 等 [Cargo 包](DEPENDENCIES.md)。ring 包含 C 和汇编。系统套接字、VPN 权限、界面及平台回调仍由宿主提供。
-- **嵌入式客户端**用 Swift 或 Kotlin 调用 [C 接口](include/approute_rust.h)。macOS 和 iOS 的扩展链接 Rust 静态库。Android 通过 JNI 调用 Rust。内置 Tailscale 由 [rust-tailnet](../rust-tailnet/README.md)（tailscale-rs）提供，不需要 Go。切换前请先阅读下方的平台限制。
+- **嵌入式客户端**用 Swift 或 Kotlin 调用 [C 接口](include/rabbo_rust.h)。macOS 和 iOS 的扩展链接 Rust 静态库。Android 通过 JNI 调用 Rust。内置 Tailscale 由 [rust-tailnet](../rust-tailnet/README.md)（tailscale-rs）提供，不需要 Go。切换前请先阅读下方的平台限制。
 
 [四端稳定性测试](tests/stability/README.md)模拟断网、节点无响应和资源紧张，记录恢复后的数据传输与资源占用。
 
 ## 在 macOS 上运行
 
-以下命令从 AppRoute 根目录执行。测试环境使用 Rust 1.91.1 和 Go 1.27.2。只运行独立版时需要 Rust 和原生编译器。
+以下命令从 Rabbo 根目录执行。测试环境使用 Rust 1.91.1 和 Go 1.27.2。只运行独立版时需要 Rust 和原生编译器。
 
 ```sh
 scripts/build-rust-core.sh host
-rust-core/target/release/approute-rs rust-core/examples/local.json
+rust-core/target/release/rabbo-rs rust-core/examples/local.json
 ```
 
 [本地示例](examples/local.json)只允许到 IPv4 和 IPv6 回环地址的流量。监听地址为 `127.0.0.1:17890`。可以从另一个终端访问已运行的本地服务，下面以 8080 为例。
@@ -27,12 +27,12 @@ curl --noproxy '' --proxytunnel --proxy http://127.0.0.1:17890 http://127.0.0.1:
 
 ### 目前支持的配置
 
-独立版读取 AppRoute v1 JSON，也支持[有限的 Clash YAML](examples/clash.yaml)。在启动前用下列命令检查配置，检查过程不打开端口、不下载订阅、不发起健康检查。
+独立版读取 Rabbo v1 JSON，也支持[有限的 Clash YAML](examples/clash.yaml)。在启动前用下列命令检查配置，检查过程不打开端口、不下载订阅、不发起健康检查。
 
 ```sh
-rust-core/target/release/approute-rs --check rust-core/examples/enhanced.json
-rust-core/target/release/approute-rs --check rust-core/examples/clash.yaml
-rust-core/target/release/approute-rs --check rust-core/examples/transports.yaml
+rust-core/target/release/rabbo-rs --check rust-core/examples/enhanced.json
+rust-core/target/release/rabbo-rs --check rust-core/examples/clash.yaml
+rust-core/target/release/rabbo-rs --check rust-core/examples/transports.yaml
 ```
 
 | 字段 | 含义 |
@@ -45,15 +45,15 @@ rust-core/target/release/approute-rs --check rust-core/examples/transports.yaml
 | strict | 全局禁止 DIRECT。宿主还可以按流设置。strictDestinations 支持 domains 后缀与 cidrs 地址或网段（IPv4 映射网段同时保护两种写法；受保护域名应答里的局域网地址在应答有效期内也受保护，至少 60 秒） |
 | rules | 按行匹配，首条生效。空行及 # 注释忽略。独立配置无匹配时拒绝。目标可为 DIRECT、REJECT、节点或组 |
 | builtinRules | App 与路由器宿主的内置规则，见 [builtin.rs](src/builtin.rs)。platform 为 apple、android 或 router。内核在 rules 之前加入局域网直连段，排除 53 端口和 tailnet ULA，用户、模块和应用策略规则都不能覆盖；宿主强制走代理的应用也对局域网直连。apple 另加内置及 intranetDomains 的内网域名规则，并在应用策略段之后加入登录页检测和系统服务直连规则。android 会删除旧版写在默认规则前的四行局域网规则，保存的文本不变 |
-| ruleSets | 支持 domain、ipcidr、classical 的内联 payload。外部规则支持 text、yaml、list 和 domain/ipcidr 的 mrs。AppRoute 默认配置按 manifest.txt 中的 URL 加载编译时内置的 22 份快照 |
+| ruleSets | 支持 domain、ipcidr、classical 的内联 payload。外部规则支持 text、yaml、list 和 domain/ipcidr 的 mrs。Rabbo 默认配置按 manifest.txt 中的 URL 加载编译时内置的 22 份快照 |
 | shareLinks、sourceBodies | 分享链接文本，以及来源 ID 到完整正文的映射。正文可为分享链接、Base64、YAML 节点列表或 sing-box JSON 的 outbounds。只转换带 tag 的受支持代理节点，不导入 sing-box 路由或组。节点名称使用“名称 · ID”。可用 sources、filter 和 excludeFilter 选择成员 |
-| appProfile | AppRoute 路由配置对象或 JSON 文本，不能同时传独立 groups 或 ruleSets。补齐自动选择和节点选择，缺 MATCH 时添加 MATCH,节点选择。启动后自动组会通过节点请求 www.gstatic.com/generate_204 |
+| appProfile | Rabbo 路由配置对象或 JSON 文本，不能同时传独立 groups 或 ruleSets。补齐自动选择和节点选择，缺 MATCH 时添加 MATCH,节点选择。启动后自动组会通过节点请求 www.gstatic.com/generate_204 |
 | dns | 详见[示例](examples/enhanced.json)和下节 |
 | platform | 宿主可选的资源预算覆盖，只在启动时读取，重载校验但不改变。字段同 [budget.json](tests/conformance/budget.json)：relayChunkBytes、tcpKeepaliveIdleSecs、urlTestIntervalSecs、fallbackIntervalSecs、probeTimeoutSecs，以及支持模块的平台上的 moduleFetchBodyBytes、moduleBodyBytes、moduleHeapBytes。缺省字段取编译目标的默认值（[defaults.rs](src/platform/defaults.rs)），超出范围时拒绝启动 |
 
 规则包括 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、域名及进程名或路径的正则和通配符、NETWORK、IN-USER、IN-TYPE、IN-NAME、源和目的端口、IP-CIDR、IP-CIDR6、IP-SUFFIX、源地址匹配、RULE-SET 及嵌套 AND、OR、NOT。混合入口固定使用进程“本地代理”和用户 local-proxy。域名使用 ASCII 或 Punycode。遇到需要地址的规则时才执行查询。`no-resolve` 不触发查询，严格流不通过本地 DNS 为 IP 规则解析域名。规则查到的第一个 IP 会固定用于直连。上游握手失败不会自动切换到直连。
 
-Clash YAML 限制为回环地址、rule 模式、支持的节点与组、内联 rule-providers 和 rules。无完整 Mihomo 配置兼容保证。App 导入可按节点跳过不支持的选项，独立配置保持严格校验。可导入字符串端口和常见浏览器预设 fp、client-fingerprint。tfo、Hy2 带宽、TUIC reduce_rtt 和 AnyTLS 空闲池参数仅作兼容提示。规则支持 REJECT-DROP、端口星号、内置目录可映射的 GEOIP 与 GEOSITE。过滤器与正则规则支持以 ^ 开头的连续正负前瞻，最多 8 个，不支持嵌套前瞻。独立进程只读取启动配置。Android 的 Rust 管理接口可以解锁加密的 .approute 备份。订阅下载是独立的显式操作。订阅地址可用 HTTPS 或 HTTP（本机或局域网主机可以不用 TLS，由用户选择）。订阅下载器请求指定地址，HTTPS 逐跳校验证书，最多跟随 5 次重定向：同一主机和实际端口（主机不区分大小写，省略的端口按协议取 80/443），或同一主机从 HTTP 升到 HTTPS，从不从 HTTPS 降到 HTTP；也允许 GitHub 的 HTTPS /raw/ 链接跳到 raw.githubusercontent.com，单个正文上限 4 MiB，超时 10 秒。不支持压缩响应。Mac、iOS、Android 和路由器的订阅与外部规则集都由内核的订阅源（`ar_sources_open`，PL2-M3）读缓存、下载、按周期刷新和退避；运行中的下载优先经“节点选择”，只在策略允许时回退直连。允许直连的域名通过实际解析结果识别本机或局域网地址。严格模式或受保护域名不做直连 DNS 预查，已知内网名称及本地地址也不交给外部节点。启动时尚无运行策略的引导下载仍使用原有解析路径。内核下载不了的已存地址（如端口越界）只让该订阅失败。Android 的缓存加密，其他端不加密。真实地址、凭据和订阅文件不要提交。
+Clash YAML 限制为回环地址、rule 模式、支持的节点与组、内联 rule-providers 和 rules。无完整 Mihomo 配置兼容保证。App 导入可按节点跳过不支持的选项，独立配置保持严格校验。可导入字符串端口和常见浏览器预设 fp、client-fingerprint。tfo、Hy2 带宽、TUIC reduce_rtt 和 AnyTLS 空闲池参数仅作兼容提示。规则支持 REJECT-DROP、端口星号、内置目录可映射的 GEOIP 与 GEOSITE。过滤器与正则规则支持以 ^ 开头的连续正负前瞻，最多 8 个，不支持嵌套前瞻。独立进程只读取启动配置。Android 的 Rust 管理接口可以解锁加密的 .rabbo 备份。订阅下载是独立的显式操作。订阅地址可用 HTTPS 或 HTTP（本机或局域网主机可以不用 TLS，由用户选择）。订阅下载器请求指定地址，HTTPS 逐跳校验证书，最多跟随 5 次重定向：同一主机和实际端口（主机不区分大小写，省略的端口按协议取 80/443），或同一主机从 HTTP 升到 HTTPS，从不从 HTTPS 降到 HTTP；也允许 GitHub 的 HTTPS /raw/ 链接跳到 raw.githubusercontent.com，单个正文上限 4 MiB，超时 10 秒。不支持压缩响应。Mac、iOS、Android 和路由器的订阅与外部规则集都由内核的订阅源（`ar_sources_open`，PL2-M3）读缓存、下载、按周期刷新和退避；运行中的下载优先经“节点选择”，只在策略允许时回退直连。允许直连的域名通过实际解析结果识别本机或局域网地址。严格模式或受保护域名不做直连 DNS 预查，已知内网名称及本地地址也不交给外部节点。启动时尚无运行策略的引导下载仍使用原有解析路径。内核下载不了的已存地址（如端口越界）只让该订阅失败。Android 的缓存加密，其他端不加密。真实地址、凭据和订阅文件不要提交。
 
 自动选择默认容差 100 ms。未显式配置时，url-test 在 iOS 的间隔是 1800 秒，其他平台为 300 秒，闲置组可跳过周期探测。当前节点拨号失败时请求重测，有可用候选的普通自动组会尝试下一个节点。若握手迟迟没有结果，根据历史延迟等 0.8 至 2 秒再并行尝试，最多同时 3 个。只有胜者收到应用数据，手动固定节点、链式代理和明确拒绝的选择不会借此改成直连。
 
@@ -62,7 +62,7 @@ Clash YAML 限制为回环地址、rule 模式、支持的节点与组、内联 
 - dns.listenPort 在 127.0.0.1 提供 UDP 和 TCP DNS。tunServers 列出需要内置 DNS 处理的目的 IP，端口为 53。hosts 支持单个地址，routes 按最长域名后缀选择明文服务器，upstream 是默认服务器。支持 UDP 截断后重试 TCP 和正向地址记录缓存，最多 256 项。
 - fakeIpRange 支持 IPv4 /16 到 /29，从网络地址加 4 开始循环分配。fakeIpFilter 按后缀排除。模拟地址在分流前恢复成域名，未知映射拒绝。filterAAAA 抑制 AAAA，并对 SVCB 和 HTTPS 返回空答案，避免客户端通过 ipv6hint 取得 IPv6 地址。切换配置保留池，修改池范围或监听端口需要重启。池未跨进程持久化。
 - dns.secure 支持 dot 和 doh，使用 address 指定 IP 与端口，serverName 校验证书，caDer 可指定 Base64 DER 信任根，via 可指定代理或组。DoH 使用 HTTP/1.1 POST，默认 /dns-query。配置 secure 时优先加密解析，失败不会自动回退到明文。systemDomains 是真实地址查询时的系统解析例外。countrySet 指定代理域名先查直连答案时判断为国内地址的规则集，默认 geoip-cn。gateway（listen、blockHttpsSvcb、remoteDoh）让解析器以网关身份应答局域网客户端，只由路由器守护进程设置（RR2）：解析器在 listen 上监听，不再需要 listenPort，同时给出时两者端口必须相同。监听地址、网关模式和 fakeIpRange 在启动时固定，apply 改动它们会被拒绝，需要重启。代理服务器自身可能需要系统解析引导。严格请求仅允许本地答案或经过代理的加密上游。
-- 宿主负责创建和配置 TUN、系统路由和出站回环保护。Linux 可使用 `approute-rs --tun-fd FD CONFIG` 传入已继承的非阻塞裸 IP 文件描述符，MTU 1500，不能带包信息头。命令本身不修改路由。Android 通过 ar_tun_attach_fd 使用同样的通路，库会复制 fd。iOS 通过 ar_tun_inject、ar_tun_read 交换批量数据，关闭时先 cancel，等待读取线程结束后 stop。
+- 宿主负责创建和配置 TUN、系统路由和出站回环保护。Linux 可使用 `rabbo-rs --tun-fd FD CONFIG` 传入已继承的非阻塞裸 IP 文件描述符，MTU 1500，不能带包信息头。命令本身不修改路由。Android 通过 ar_tun_attach_fd 使用同样的通路，库会复制 fd。iOS 通过 ar_tun_inject、ar_tun_read 交换批量数据，关闭时先 cancel，等待读取线程结束后 stop。
 - TUN 使用 smoltcp 处理 IPv4/IPv6 TCP 与 UDP，正常内存压力下，每实例最多 256 个 TCP 会话（含最多 96 个半开连接）和 256 个普通 UDP 会话。半开超时 10 秒，半关闭且无进展超时 30 秒，收发队列均为空且无数据进展 300 秒时回收已建立连接。UDP 路由创建失败后短暂缓存 2 秒，切网或重载时清空。UDP 未收到回包时空闲 15 秒到期，收到回包后双向空闲 90 秒到期。满载时优先清理已过期会话，再按空闲时长回收无回包至少 10 秒或双向空闲至少 45 秒的 UDP 会话。TCP 满载时只替换长期空闲且收发队列为空的连接，正常压力下已建立连接的回收门槛为 180 秒。发往 tunServers 的 UDP DNS 查询单独处理，最多同时处理 64 个请求，完成后释放。iOS 进程余量低于 16 / 8 MiB 时分别降为偏紧 / 危险，回升到 10 / 18 MiB 后逐档解除。两端也可由宿主上报压力。偏紧和危险时 TCP、UDP 各自的新增准入上限降至 160 / 64，已有活跃连接继续工作。查看 traffic 中的 tunDnsBusy、tunUdpFull、tunTcpFull 可分别核对 DNS、UDP、TCP 因容量不足丢弃的次数，重传可能重复计数。批次最多 64 帧、512 KiB。iOS 入站拥塞时暂停读包，缩小批次并最多重试 5 次。出站发送前预留队列空间。tunInputFull 统计被拒绝的帧次（含重试），tunOutputFull 统计出站拥塞事件。iOS 容量快照的 tunInputDropped 和 tunOutputDropped 分别记录宿主最终放弃的入站帧和系统写入失败的出站帧。暂不支持 IP 分片、IPv6 扩展头和完整 ICMP。状态接口提供字节数、活跃连接、DNS 计数和策略组状态。手动测速的 ar_core_probe 或 ar_link_probe 会复制节点引用，调用 ar_probe_run_and_free 消费一次。默认通过节点访问 www.gstatic.com/generate_204，最多四路并发，Android 手动测速限时七秒，其他平台五秒。计数不跨进程保存。
 
 TUN 和 macOS 透明代理中按地址打开的 TCP 连接，若目标端口为 443、8443（TLS）或 80、8080 至 8880（HTTP），内核先读取 TLS SNI 或 HTTP Host，再用该域名重新匹配规则。这样自带 HTTPDNS 的应用（如抖音图片）也能命中域名规则。首字节最多等 1 秒，其余部分最多再等 1 秒。读到的字节原样先发给出口。IP 规则使用应用连接的地址，不另行解析域名。代理出口收到域名。直连先连应用选择的地址，失败或 2 秒未连上时再解析域名，与原连接并发补拨（SN1）。内网后缀、有单独 DNS 路由或交给系统解析的域名只连应用地址。严格流的 IP 规则同样使用应用地址，仍禁止直连。本地网络、Tailnet、Fake-IP、主机强制路由和截获的 DNS 不嗅探。同一目标连续读不出域名时，10 分钟内不再等待。
@@ -122,7 +122,7 @@ macOS 透明代理按 DNS 查询名或应用策略选择出口。非严格的内
 
 ### 本机控制器和连接记录
 
-默认不开放管理端口。独立进程由宿主同时设置 `APPROUTE_CONTROLLER_PORT` 和 `APPROUTE_CONTROLLER_SECRET`，端口 0 表示自动分配。Apple 宿主使用 `ar_core_listen`。上述宿主只接受 IPv4 回环连接，每个请求需要 Authorization Bearer 认证。Linux 路由器的管理入口见 RR1d。密钥来自宿主，不放进订阅。HTTP 头部上限 16 KiB，正文上限 64 KiB，最多 32 个并行请求。
+默认不开放管理端口。独立进程由宿主同时设置 `RABBO_CONTROLLER_PORT` 和 `RABBO_CONTROLLER_SECRET`，端口 0 表示自动分配。Apple 宿主使用 `ar_core_listen`。上述宿主只接受 IPv4 回环连接，每个请求需要 Authorization Bearer 认证。Linux 路由器的管理入口见 RR1d。密钥来自宿主，不放进订阅。HTTP 头部上限 16 KiB，正文上限 64 KiB，最多 32 个并行请求。
 
 | 操作 | 入口 |
 | --- | --- |
@@ -143,7 +143,7 @@ SOCKS5 UDP 由同一个 TCP 控制连接管理。固定客户端 IP 和端口，
 
 ### 接入宿主
 
-[C 接口](include/approute_rust.h)是唯一的头文件，`scripts/check-abi.py` 核对它与内核和 Tailscale 后端（rust-tailnet）的导出，以及构建产物按类别（`--core`、`--tailnet`）应有的导出（ABI1）。用 `ar_core_start` 创建实例，`ar_core_apply` 原子替换配置，两者的 `ArCoreOptions` 带宿主目录、订阅源和 Tailscale 回调，可传 NULL。`ar_core_open_tcp` 接收目标端点和 `ArFlowOptions`（进程名、路径、应用标识、模式），返回由调用方关闭的阻塞 fd。拨号在后台完成，后续失败会关闭对端。停止调用并等待所有 API 调用返回后，用 `ar_core_stop` 释放实例。参见[可运行的 C 示例](tests/abi.c)。
+[C 接口](include/rabbo_rust.h)是唯一的头文件，`scripts/check-abi.py` 核对它与内核和 Tailscale 后端（rust-tailnet）的导出，以及构建产物按类别（`--core`、`--tailnet`）应有的导出（ABI1）。用 `ar_core_start` 创建实例，`ar_core_apply` 原子替换配置，两者的 `ArCoreOptions` 带宿主目录、订阅源和 Tailscale 回调，可传 NULL。`ar_core_open_tcp` 接收目标端点和 `ArFlowOptions`（进程名、路径、应用标识、模式），返回由调用方关闭的阻塞 fd。拨号在后台完成，后续失败会关闭对端。停止调用并等待所有 API 调用返回后，用 `ar_core_stop` 释放实例。参见[可运行的 C 示例](tests/abi.c)。
 
 `ar_core_open_udp` 接收同样的 `ArFlowOptions`，返回阻塞的 Unix SOCK_DGRAM fd。使用 [UDPWire](../TransparentProxy/Logic/UDPWire.swift) 的地址、端口和负载格式，一个消息对应一个数据报。应用关闭前发送单字节零，再关闭 fd。内核尽力发送双字节关闭通知，第二个字节为 0 正常、1 拒绝、2 严格模式禁止直连或 3 中止。切换节点或重载时重新核对出口，保留仍符合策略的直连路径。使用[Swift 联调测试](tests/udp.swift)可检查现有编解码器的互通。
 
@@ -153,11 +153,11 @@ SOCKS5 UDP 由同一个 TCP 控制连接管理。固定客户端 IP 和端口，
 
 | 构建命令 | 产物（相对 rust-core/target） | 本次验证 |
 | --- | --- | --- |
-| `scripts/build-rust-core.sh host` | release/approute-rs、release/libapproute_rust.a | macOS arm64 实际收发及压测 |
-| `scripts/build-rust-core.sh ios` | aarch64-apple-ios/release/libapproute_rust.a | arm64 静态库、Swift 扩展无签名编译和链接 |
-| `scripts/build-rust-core.sh android` | aarch64-linux-android/release/libapproute_rust.so | arm64 动态库编译、16 KiB 对齐、C 符号检查 |
-| `scripts/build-rust-core.sh linux` 或 `linux amd64` | x86_64-unknown-linux-musl/release/approute-rs | 静态 ELF 交叉编译 |
-| `scripts/build-rust-core.sh linux arm64` | aarch64-unknown-linux-musl/release/approute-rs | 静态 ELF，裁剪前检查 ARM64 栈帧 |
+| `scripts/build-rust-core.sh host` | release/rabbo-rs、release/librabbo_rust.a | macOS arm64 实际收发及压测 |
+| `scripts/build-rust-core.sh ios` | aarch64-apple-ios/release/librabbo_rust.a | arm64 静态库、Swift 扩展无签名编译和链接 |
+| `scripts/build-rust-core.sh android` | aarch64-linux-android/release/librabbo_rust.so | arm64 动态库编译、16 KiB 对齐、C 符号检查 |
+| `scripts/build-rust-core.sh linux` 或 `linux amd64` | x86_64-unknown-linux-musl/release/rabbo-rs | 静态 ELF 交叉编译 |
+| `scripts/build-rust-core.sh linux arm64` | aarch64-unknown-linux-musl/release/rabbo-rs | 静态 ELF，裁剪前检查 ARM64 栈帧 |
 
 交叉编译需安装对应 Rust target。iOS 需要 Xcode，Android 沿用项目 NDK 路径和 API 29。交叉构建 Linux 独立代理和路由器时，Zig 仅为 ring 提供头文件、C 和汇编编译器及归档工具。两个程序和 Linux 测试都由 `rust-lld` 链接 Rust 目标自带的 musl。请使用仓库脚本，直接用 `cargo zigbuild` 链接可能引入 Zig 0.16 的 SmpAllocator。打包前脚本用 `nm`（macOS 用 Xcode 的 `llvm-nm`，可通过 `LLVM_NM` 指定）确认 mallocng 符号，并拒绝含有 Zig 分配器的程序。Linux musl 目标没有动态库，Cargo 会提示跳过 cdylib。
 
@@ -165,19 +165,19 @@ HTTP 模块由 Cargo 默认特性 `modules` 提供，macOS、iOS、Android 构�
 
 ### Linux ARM64 验证（RR1a）
 
-在仓库根目录运行 `rustup target add aarch64-unknown-linux-musl`，然后运行 `scripts/build-rust-core.sh linux arm64`。ARM64 需要 Python 3 和 llvm-objdump（可用 `LLVM_OBJDUMP` 指定）。交叉编译时可用 `LLVM_STRIP` 指定 llvm-strip，找不到工具时保留符号。脚本将独立代理和校验文件写到 `.build/router/approute-rs-linux-{arm64,amd64}` 和同名 `.sha256`，可用 `ROUTER_OUT_DIR` 修改输出目录。此阶段独立代理仍读取自己的配置，不能替换运行中的 路由器守护进程 `approuted`。
+在仓库根目录运行 `rustup target add aarch64-unknown-linux-musl`，然后运行 `scripts/build-rust-core.sh linux arm64`。ARM64 需要 Python 3 和 llvm-objdump（可用 `LLVM_OBJDUMP` 指定）。交叉编译时可用 `LLVM_STRIP` 指定 llvm-strip，找不到工具时保留符号。脚本将独立代理和校验文件写到 `.build/router/rabbo-rs-linux-{arm64,amd64}` 和同名 `.sha256`，可用 `ROUTER_OUT_DIR` 修改输出目录。此阶段独立代理仍读取自己的配置，不能替换运行中的 路由器守护进程 `rabbod`。
 
 - 在 Apple Silicon 上启动 Apple Container 后运行 `scripts/test-rust-linux.sh`。测试容器断网，只读挂载本次构建的测试程序、独立代理及示例配置。ARM64 Linux 测试机可直接运行同一脚本。
 - 在一次性 Linux 虚拟机内安装 Python 3.12+、iproute2 和 nftables，使用具备 CAP_SYS_ADMIN 和 CAP_NET_ADMIN 的账户运行 `python3 rust-core/tests/router_netns.py`。它在三个临时网络命名空间内验证原始目的地址、出站标记和透明回包。预检使用测试套接字。下两节的 TCP、UDP 端到端测试运行真实 Rust 守护进程。
 
 ### Linux TCP 透明代理（RR1b）
 
-`scripts/build-rust-core.sh router arm64` 生成路由器守护进程 `.build/router/approuted-rs-linux-arm64` 和校验文件。`router amd64` 构建 x86_64 版。两者都使用 Cargo 的 `router` 特性，使用统一的防火墙和 procd 脚本。
+`scripts/build-rust-core.sh router arm64` 生成路由器守护进程 `.build/router/rabbod-rs-linux-arm64` 和校验文件。`router amd64` 构建 x86_64 版。两者都使用 Cargo 的 `router` 特性，使用统一的防火墙和 procd 脚本。
 
 - 配置用例见 [rr1.yaml](tests/fixtures/rr1.yaml)。支持 IPv4 TCP REDIRECT、手工节点、设备和严格目标规则、规则文件、内置快照、进程内节点绕过及 SIGHUP。默认最多 8192 个活动流，I/O 线程数取可用并行度，最多 32。可通过 `inbound.max_flows` 和 `inbound.workers` 覆盖。
 - 只测 TCP 时可保留回环 DNS 监听地址和带密钥的回环控制器，保持 `tproxy_port` 为 0，`socks_listen` 为空。局域网监听、状态目录和重载行为见 RR1d。
 - `scripts/test-rust-linux.sh` 检查出站套接字和解析器调用位置、构建两个 ARM64 程序并运行 Rust 测试。Apple Container 测试还移除全部 capabilities，验证标记失败时进程拒绝启动。
-- 在上一节的隔离 Linux 环境，运行 `python3 rust-core/tests/router_tcp.py .build/router/approuted-rs-linux-arm64`。脚本自行创建临时客户端、路由器和上游网络，使用真实 Rust 守护进程及模拟 DNS、SOCKS 服务，测试 HTTP 首包、节点绕过、DNS 截断重试、并发和重载。QUIC 测试核对初始出站数据包及标记，不依赖外部节点。进程和测试程序各需超过 2100 个可用文件描述符。
+- 在上一节的隔离 Linux 环境，运行 `python3 rust-core/tests/router_tcp.py .build/router/rabbod-rs-linux-arm64`。脚本自行创建临时客户端、路由器和上游网络，使用真实 Rust 守护进程及模拟 DNS、SOCKS 服务，测试 HTTP 首包、节点绕过、DNS 截断重试、并发和重载。QUIC 测试核对初始出站数据包及标记，不依赖外部节点。进程和测试程序各需超过 2100 个可用文件描述符。
 
 ### Linux UDP 透明代理（RR1c）
 
@@ -201,7 +201,7 @@ udp_limits:
 - 仅 Linux router 构建在原 System 分配器上计数。`rustHeapLiveBytes` 为尚未释放的 Rust 全局分配请求字节，`rustHeapLiveBlocks` 为块数，`rustHeapPeakBytes` 为进程启动以来的请求字节峰值。已包含缓存、容器预留容量及采样自身的临时对象，不包含线程栈、原生库独立分配、直接 mmap 或分配器开销。各计数独立采样，RSS 与存活字节之差不能直接当作碎片大小。
 - 在控制器 `/metrics` 或 `/status` 中查看 `tproxyUDP` 和 `directUDPSockets`。新字段 `queueLimits` 给出实际配置，`queueWait` 的 `dequeued`、`totalUs`、`maxUs`、`over100ms` 统计已取出待发送包的数量、累计等待微秒、最长等待微秒和等待至少 100 ms 的包数。建连前的等待单列在 routeSetupWait（packets 和 maxUs），两项都不含取出后的网络写入时间。取消的任务释放预算，不计作已取出。队列耗尽时观察 `queueDropped` 与 `queueDrops` 各分项。目标包数或字节达限计入 `routeFull`，设备字节达限计入 `deviceFull`，全局字节达限计入 `byteBudget`。`refusedCached` 统计命中 5 秒拒绝缓存的包数，缓存最多 4,096 对源和目标地址，重载清空。命中缓存的 QUIC 拒绝仍计入 `quicBlocked`。已移除试验版本的 `startup*` 字段。
 - 透明回包按启用的协议族各使用一个 UDP 原始套接字，要求 CAP_NET_RAW、透明代理和 SO_MARK 权限。只在核对会话代次后发送，按原目标地址设置 PKTINFO，UDP 头和校验和由 smoltcp 构造，IP 头由 Linux 生成。套接字接收过滤器丢弃入站副本。端口不需要独占，`replyMode=pktinfo`。发送遇到 EAGAIN 时计入 `replyBusy`，其余回包错误计入 `replyErrors`。检查 `replySent`、`replyPort41641Sent` 和 `lastReplyError`，成功发送计数不代表客户端已收到。
-- 在 RR1a 的隔离 Linux 环境中启用 IPv6，运行 `python3 rust-core/tests/router_udp.py .build/router/approuted-rs-linux-arm64`。设置 `RR1_TEST_BURST=1` 可追加每批 32 到 512 包的突发测量。脚本用临时网络命名空间验证双栈通配端口冲突、透明收发、SOCKS5、设备规则、UDP/443 分流、自回环、重载、容量限制和 300 个并存目标。真实 NAT 类型、长连接与吞吐量留待 R66S 验收。
+- 在 RR1a 的隔离 Linux 环境中启用 IPv6，运行 `python3 rust-core/tests/router_udp.py .build/router/rabbod-rs-linux-arm64`。设置 `RR1_TEST_BURST=1` 可追加每批 32 到 512 包的突发测量。脚本用临时网络命名空间验证双栈通配端口冲突、透明收发、SOCKS5、设备规则、UDP/443 分流、自回环、重载、容量限制和 300 个并存目标。真实 NAT 类型、长连接与吞吐量留待 R66S 验收。
 
 ### Linux 局域网服务与控制器（RR1d）
 
@@ -212,13 +212,13 @@ udp_limits:
 - **控制器与 SOCKS5**　默认控制器地址为 `127.0.0.1:9091`，必须设置非空 `controller.secret`。仅静态页面 `/`、`/ui`、`/ui/*` 可匿名 GET，API 要求 Bearer 密钥，同时接受配置的 `controller.base_path` 前缀。可选 `inbound.socks_listen` 按来源 IP 应用设备策略，仅支持无认证 CONNECT。若监听局域网，须由外部防火墙限定可信来源。
 - **管理**　`GET /router/config` 返回脱敏配置，`GET /router/devices` 合并 dnsmasq 租约和设备名，单地址设备名优先。`GET /router/availability` 返回 UTC+8 七天逐小时数据。每分钟探测本机 DNS，配置 SOCKS 后也经它探测 Gstatic。首次取样后写盘，此后每 15 分钟保存一次。停止服务时也会保存。管理页内存字段 `memAlloc`、`memSys` 取自进程 RSS 和虚拟内存。今日流量由内核的共享账本按系统时区统计，重启后保留（PL2-M2），最多每 15 分钟写一次，停止服务和 WAN 变化时立即写入。
 - **重载**　SIGHUP 或 `POST /reload` 重新读取 YAML，失败保留旧策略。重启项保留运行值，字段名见 `/router/config.restartRequired`。使用 `PUT /router/mode` 和请求体 `{"mode":"rule"}` 切换到规则模式，另支持 `global`、`direct`。整份策略发布会重建 UDP 路径。单独更换组成员时按组和协议关闭旧路径，保留无关连接。
-- **磁盘和订阅**　Rust 状态写到 `home_dir/rust/`，包括出站模式、选择（`selections.v2.json`）、今日流量（`traffic.v1.json`）、Fake-IP 日志、订阅和规则缓存、可用性及崩溃记录。OpenWrt 的 `/var` 在内存盘上，`home_dir` 应放在闪存（R66S 用 `/etc/approuted/state`），位于内存盘时启动日志会提示。可读取 Go 的模式、选择和可用性历史作为初始值，不覆盖 Go 文件。远端订阅可用 HTTPS 或 HTTP，外部规则集要求 HTTPS。订阅间隔缺省为 86400 秒，约每分钟检查到期情况。已有缓存先用缓存，未缓存的远端来源在启动时下载并校验。`-check` 和 `-print-dns-mode` 不下载，缺少缓存时仅能验证静态部分，`-check` 会明确提示。启动时下载或编译失败不会报告就绪。
-- **防火墙**　守护进程用 `nft -f -` 更新已有的 `inet approuted node_bypass_v4`，集合未就绪时每 2 秒重试。每 30 秒只读检查其他代理规则和进程。冲突且本机 UDP 异常活跃时，本机会话上限临时降至最多 16，查询失败保留上次已知冲突。基础 nftables、策略路由和 dnsmasq 仍由外部配置。
+- **磁盘和订阅**　Rust 状态写到 `home_dir/rust/`，包括出站模式、选择（`selections.v2.json`）、今日流量（`traffic.v1.json`）、Fake-IP 日志、订阅和规则缓存、可用性及崩溃记录。OpenWrt 的 `/var` 在内存盘上，`home_dir` 应放在闪存（R66S 用 `/etc/rabbod/state`），位于内存盘时启动日志会提示。可读取 Go 的模式、选择和可用性历史作为初始值，不覆盖 Go 文件。远端订阅可用 HTTPS 或 HTTP，外部规则集要求 HTTPS。订阅间隔缺省为 86400 秒，约每分钟检查到期情况。已有缓存先用缓存，未缓存的远端来源在启动时下载并校验。`-check` 和 `-print-dns-mode` 不下载，缺少缓存时仅能验证静态部分，`-check` 会明确提示。启动时下载或编译失败不会报告就绪。
+- **防火墙**　守护进程用 `nft -f -` 更新已有的 `inet rabbod node_bypass_v4`，集合未就绪时每 2 秒重试。每 30 秒只读检查其他代理规则和进程。冲突且本机 UDP 异常活跃时，本机会话上限临时降至最多 16，查询失败保留上次已知冲突。基础 nftables、策略路由和 dnsmasq 仍由外部配置。
 
 在隔离的 Linux 测试环境中运行以下命令。
 
 ```sh
-RR1_TEST_HISTORY=1 python3 -B rust-core/tests/router_gateway.py .build/router/approuted-rs-linux-arm64
+RR1_TEST_HISTORY=1 python3 -B rust-core/tests/router_gateway.py .build/router/rabbod-rs-linux-arm64
 ```
 
 ### 客户端构建
@@ -238,7 +238,7 @@ RR1_TEST_HISTORY=1 python3 -B rust-core/tests/router_gateway.py .build/router/ap
 
 本项目关闭开发和测试配置的增量编译与调试信息。常规验证使用 release 构建，复用现有依赖。只运行主机命令时不构建其他平台。默认的关键词库构建继续与主库分开，防止静态库相互覆盖。
 
-从 AppRoute 根目录运行以下命令，第一行预览。等构建、测试和压测结束后再执行第二行。保留各平台的发布产物、源码、评测数据、全局 Cargo 依赖及 Rust 工具链。下一次构建需要重新编译被清理的依赖。
+从 Rabbo 根目录运行以下命令，第一行预览。等构建、测试和压测结束后再执行第二行。保留各平台的发布产物、源码、评测数据、全局 Cargo 依赖及 Rust 工具链。下一次构建需要重新编译被清理的依赖。
 
 ```sh
 python3 scripts/trim-rust-cache.py

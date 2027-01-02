@@ -13,23 +13,23 @@ rustup toolchain install 1.96.1 --profile minimal
 
 内置 Tailscale 的模块固定使用 Rust 1.96.1。Go 只在运行 Tailscale 测试对端时需要。
 
-不要手工编辑 `AppRoute.xcodeproj`，它由 `project.yml` 生成。
+不要手工编辑 `Rabbo.xcodeproj`，它由 `project.yml` 生成。
 
 ## 构建
 
 改逻辑、界面或单元测试，用无签名构建就够了。
 
 ```sh
-APPROUTE_UNSIGNED=1 scripts/build.sh
+RABBO_UNSIGNED=1 scripts/build.sh
 ```
 
 用示例数据查看界面，深色把 `light` 换成 `dark`。
 
 ```sh
-open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample --appearance light -ApplePersistenceIgnoreState YES
+open -n .build/Build/Products/Debug/Rabbo.app --args --fixture sample --appearance light -ApplePersistenceIgnoreState YES
 ```
 
-在本机激活系统扩展需要付费 Apple 开发者账号。复制签名模板，填入自己的 `DEVELOPMENT_TEAM` 和 `APPROUTE_BUNDLE_PREFIX`，再构建安装。
+在本机激活系统扩展需要付费 Apple 开发者账号。复制签名模板，填入自己的 `DEVELOPMENT_TEAM` 和 `RABBO_BUNDLE_PREFIX`，再构建安装。
 
 ```sh
 cp Config/Local.xcconfig.example Config/Local.xcconfig
@@ -40,7 +40,7 @@ scripts/install.sh
 其他目标：
 
 ```sh
-APPROUTE_UNSIGNED=1 scripts/build-ios.sh  # iOS
+RABBO_UNSIGNED=1 scripts/build-ios.sh  # iOS
 scripts/build-android.sh                  # Android，见 Android/README.md
 scripts/build-router.sh                   # Linux 和 OpenWrt
 scripts/build-core.sh                     # macOS 扩展使用的内核和 Tailscale 静态库
@@ -84,8 +84,8 @@ python3 scripts/rust-dependencies.py --check
 python3 -B scripts/test_credits.py
 
 # macOS
-APPROUTE_UNSIGNED=1 scripts/build.sh
-xcodebuild -project AppRoute.xcodeproj -scheme AppRoute \
+RABBO_UNSIGNED=1 scripts/build.sh
+xcodebuild -project Rabbo.xcodeproj -scheme Rabbo \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath .build-test \
   CODE_SIGNING_ALLOWED=NO -quiet test
 ```

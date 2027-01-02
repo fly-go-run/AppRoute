@@ -104,10 +104,10 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     struct Tailscale: Codable, Equatable, Sendable {
         var enabled: Bool
         var hostname: String
-        /// 仅 Tailscale (TS5): the app set it when AppRoute is switched off and the owner keeps Tailscale online. The core then keeps the
+        /// 仅 Tailscale (TS5): the app set it when Rabbo is switched off and the owner keeps Tailscale online. The core then keeps the
         /// node and its forwards and nothing else; the extension hands every flow but the tailnet's back to the system.
         var only: Bool
-        /// Turning AppRoute off keeps the node online (仅 Tailscale). An app setting the core ignores.
+        /// Turning Rabbo off keeps the node online (仅 Tailscale). An app setting the core ignores.
         var keepWhenOff: Bool
         /// Inbound port forwards (TS4); none by default, so this Mac accepts nothing from the tailnet.
         var forwards: [Forward]

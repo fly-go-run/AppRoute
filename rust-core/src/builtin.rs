@@ -6,9 +6,9 @@
 use serde_json::{Map, Value};
 use std::net::IpAddr;
 
-pub(crate) const MODE_HEADER: &str = "# 出站模式（由 AppRoute 生成）";
+pub(crate) const MODE_HEADER: &str = "# 出站模式（由 Rabbo 生成）";
 pub(crate) const MODE_FOOTER: &str = "# 出站模式结束";
-pub(crate) const POLICY_HEADER: &str = "# 应用策略（由 AppRoute 生成）";
+pub(crate) const POLICY_HEADER: &str = "# 应用策略（由 Rabbo 生成）";
 pub(crate) const POLICY_FOOTER: &str = "# 应用策略结束";
 
 // LAN1. DNS on port 53 is left to the rules, and the tailnet's ULA range is
@@ -80,7 +80,7 @@ pub(crate) fn lan_rule(ip: IpAddr, port: u16) -> Option<String> {
 }
 
 pub(crate) fn intranet_rule(suffix: &str) -> String {
-    format!("AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,approute)),DIRECT")
+    format!("AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,rabbo)),DIRECT")
 }
 
 fn intranet_rules(user: &[String]) -> impl Iterator<Item = String> + '_ {
@@ -214,7 +214,7 @@ mod tests {
     const LEGACY_SUFFIX: &str = ANDROID_OLD_RULES;
 
     fn policy(platform: &str, rules: &str) -> Policy {
-        let base = "https://github.com/fly-go-run/approute-rules/raw/release/";
+        let base = "https://github.com/fly-go-run/rabbo-rules/raw/release/";
         let sets = json!([
             {"name":"geosite-cn","url":format!("{base}geosite/cn.txt"),"behavior":"domain","format":"text"},
             {"name":"geoip-cn","url":format!("{base}geoip/cn.txt"),"behavior":"ipcidr","format":"text"}]);
@@ -609,7 +609,7 @@ mod tests {
 
         let intranet = include_str!("../../Shared/IntranetDomains.swift");
         assert_eq!(quoted(section(swift, "static let intranet = [")), INTRANET);
-        assert!(intranet.contains("\"AND,((DOMAIN-SUFFIX,\\($0)),(IN-NAME,approute)),DIRECT\""));
+        assert!(intranet.contains("\"AND,((DOMAIN-SUFFIX,\\($0)),(IN-NAME,rabbo)),DIRECT\""));
 
         let policy = include_str!("../../Shared/AppPolicy.swift");
         assert!(policy.contains(&format!("static let policyHeader = \"{POLICY_HEADER}\"")));

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local AppRoute recovery and endurance lab. See rust-core/tests/stability/README.md."""
+"""Local Rabbo recovery and endurance lab. See rust-core/tests/stability/README.md."""
 import argparse
 import concurrent.futures
 import datetime
@@ -109,7 +109,7 @@ def run(target, args, log):
         runtime = max((r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]),
                       key=lambda r: tuple(map(int, r["version"].split("."))))
         phone = next(d["identifier"] for d in runtime["supportedDeviceTypes"] if d["productFamily"] == "iPhone")
-        uid = capture(*sim, "create", f"AppRoute-Lab-{os.getpid()}", phone, runtime["identifier"])
+        uid = capture(*sim, "create", f"Rabbo-Lab-{os.getpid()}", phone, runtime["identifier"])
         try:
             print(runtime["identifier"], phone, uid, file=log, flush=True)
             execute(*sim, "bootstatus", uid, "-b")
@@ -205,7 +205,7 @@ def main():
     p.add_argument("--recovery-ms", type=int, default=5000)
     p.add_argument("--rapid", action="store_true", help="不在轮次间等待，持续施压至指定时长")
     p.add_argument("--capacity", action="store_true", help="移动端另测 256 TCP 与 256 UDP 并发和内存压力")
-    p.add_argument("--avd", default="AppRoute_API35")
+    p.add_argument("--avd", default="Rabbo_API35")
     p.add_argument("--port", type=int, default=5584, choices=range(5554, 5683, 2), metavar="PORT")
     p.add_argument("--out", type=Path, default=Path(".build/stability") / datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     args = p.parse_args()
@@ -227,7 +227,7 @@ def main():
         pass
     (args.out/"summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=str)+"\n")
     with (args.out/"summary.md").open("w") as f:
-        print("# AppRoute 断网恢复测试\n", file=f)
+        print("# Rabbo 断网恢复测试\n", file=f)
         if "revision" in summary:
             state = "，含本地改动" if summary["dirty"] else ""
             print(f'版本 {summary["revision"][:10]}{state}。\n', file=f)

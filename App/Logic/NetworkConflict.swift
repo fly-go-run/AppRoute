@@ -3,7 +3,7 @@ import Foundation
 import SystemConfiguration
 
 /// Evidence of another tunnel taking the system route or the addresses commonly used for fake DNS answers.
-/// AppRoute's transparent proxy and DNS proxy create no tunnel interface, so these cannot be its own addresses.
+/// Rabbo's transparent proxy and DNS proxy create no tunnel interface, so these cannot be its own addresses.
 struct NetworkConflict: Equatable, Sendable {
     var defaultInterfaces: [String]
     var fakeIPInterfaces: [String]
@@ -56,7 +56,7 @@ struct NetworkConflict: Equatable, Sendable {
 
     /// Read-only local observations. Failure to read a field yields no claim about that field.
     static func current() -> NetworkConflict? {
-        let store = SCDynamicStoreCreate(nil, "AppRoute.network-conflict" as CFString, nil, nil)
+        let store = SCDynamicStoreCreate(nil, "Rabbo.network-conflict" as CFString, nil, nil)
         var routes: [String] = []
         if let store {
             for family in ["IPv4", "IPv6"] {

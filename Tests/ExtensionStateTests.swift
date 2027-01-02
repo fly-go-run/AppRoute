@@ -141,7 +141,7 @@ final class ExtensionUpdateTests: XCTestCase {
 
     func testCommonFailuresBecomeOneSentence() {
         XCTAssertEqual(ExtensionActivationError.classify(systemError(.unsupportedParentBundleLocation)),
-                       .failed("AppRoute 需要放在「应用程序」文件夹中"))
+                       .failed("Rabbo 需要放在「应用程序」文件夹中"))
         XCTAssertEqual(ExtensionActivationError.classify(systemError(.forbiddenBySystemPolicy)),
                        .failed("系统策略禁止安装系统扩展"))
         XCTAssertEqual(ExtensionActivationError.classify(systemError(.codeSignatureInvalid)), .failed("system text"))

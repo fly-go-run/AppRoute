@@ -2,10 +2,10 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import org.approute.android.LinkPreview;
-import org.approute.android.NodeLinkForm;
-import org.approute.android.NodeReferences;
-import org.approute.android.NodeSourcesKt;
+import top.recodex.rabbo.LinkPreview;
+import top.recodex.rabbo.NodeLinkForm;
+import top.recodex.rabbo.NodeReferences;
+import top.recodex.rabbo.NodeSourcesKt;
 import org.json.JSONObject;
 
 // The Android node form (Android/.../NodeLinkForm.kt, a port of the Mac's NodeLinkForm) against the core it writes for: every link
@@ -37,7 +37,7 @@ public final class AndroidNodeForm {
     }
 
     public static void main(String[] args) throws Exception {
-        tunnel = Class.forName("org.approute.android.RustTunnel").getField("INSTANCE").get(null);
+        tunnel = Class.forName("top.recodex.rabbo.RustTunnel").getField("INSTANCE").get(null);
         var form = NodeLinkForm.INSTANCE;
         String uuid = "00000000-0000-4000-8000-000000000001";
         String pbk = "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc";

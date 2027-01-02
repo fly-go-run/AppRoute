@@ -83,7 +83,7 @@ final class ProxyConfigurationTests: XCTestCase {
 
 final class ConfigurationBackupTests: XCTestCase {
     private func makeBackup() -> (ConfigurationBackup, MemorySecrets, URL) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-backup-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rabbo-backup-\(UUID().uuidString)")
         let secrets = MemorySecrets()
         return (ConfigurationBackup(fileURL: dir.appendingPathComponent("configuration.json"), secrets: secrets), secrets, dir)
     }

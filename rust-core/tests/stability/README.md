@@ -1,4 +1,4 @@
-# AppRoute 稳定性测试
+# Rabbo 稳定性测试
 
 在仓库根目录执行。默认跑完最低轮数，任一平台启动失败、校验失败、超时或缺少结果，命令都会返回非零退出码。
 
@@ -32,7 +32,7 @@ python3 scripts/stability.py --targets mac --seconds 600
 
 ## 环境与隔离
 
-- Apple Silicon Mac 默认运行四端。需有项目构建工具链、Xcode 及可用 iPhone 模拟器运行时、Rust 的 aarch64-apple-ios-sim、aarch64-linux-android 和 aarch64-unknown-linux-musl 目标、Zig 和 Apple Container 的 alpine:3.22 镜像。Android 需项目使用的 NDK、adb、模拟器和 ARM64 AVD，默认 AppRoute_API35，支持 `--avd` 和 `--port`。
+- Apple Silicon Mac 默认运行四端。需有项目构建工具链、Xcode 及可用 iPhone 模拟器运行时、Rust 的 aarch64-apple-ios-sim、aarch64-linux-android 和 aarch64-unknown-linux-musl 目标、Zig 和 Apple Container 的 alpine:3.22 镜像。Android 需项目使用的 NDK、adb、模拟器和 ARM64 AVD，默认 Rabbo_API35，支持 `--avd` 和 `--port`。
 - iOS 创建专用设备，Android 使用只读、不保存快照的实例。网关容器禁用外部网络。结束时清理测试设备，若本次启动了容器服务且没有其他容器运行，恢复其关闭状态。按 Ctrl+C 可中止。请勿在同一工作区并发启动多套测试，构建产物路径会复用。
 - Linux 默认仅测本机网关，要求 /proc 可用且父进程可打开至少 640 个描述符。仓库 CI 另在 macOS、Linux 宿主执行移动端数据包测试，在 macOS 执行 Swift 泵测试。两个模拟器的实测由本地命令启动。
 - 所有测试对端均在本机。只向被测核心注入网络事件，不修改系统代理、VPN、路由或已安装的应用。没有覆盖系统扩展进程调度、真机休眠、蜂窝基带、实际防火墙重定向和公网 DNS。短测无法替代长时间空转。

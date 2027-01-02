@@ -1,7 +1,7 @@
 import Foundation
 import os.log
 
-/// Appends FlowRecords (and the core's FlowUpdates) as JSON lines to /Library/Application Support/AppRoute/flows.jsonl.
+/// Appends FlowRecords (and the core's FlowUpdates) as JSON lines to /Library/Application Support/Rabbo/flows.jsonl.
 /// The files are 0640 root:admin (`LogFileAccess`) so the (unprivileged, admin) app can display them and other users cannot.
 /// All mutable state is confined to `queue`.
 final class FlowLogWriter: @unchecked Sendable {

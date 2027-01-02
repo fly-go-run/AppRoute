@@ -67,7 +67,7 @@ final class RoutingRulesTests: XCTestCase {
         let loose = policy(.bundle(identifier: "com.c", path: ""), .proxy(target: "节点选择"))
         let user = "GEOIP,CN,DIRECT\nMATCH,节点选择"
         let expected = [
-            "# 应用策略（由 AppRoute 生成）",
+            "# 应用策略（由 Rabbo 生成）",
             "IN-USER,com.a,DIRECT",
             "IN-USER,com.b,REJECT",
             "IN-USER,com.c,节点选择 · 可回退",
@@ -76,7 +76,7 @@ final class RoutingRulesTests: XCTestCase {
             user,
         ].joined(separator: "\n")
         // The core finds the block by these exact marker lines.
-        XCTAssertEqual(RoutingRules.policyHeader, "# 应用策略（由 AppRoute 生成）")
+        XCTAssertEqual(RoutingRules.policyHeader, "# 应用策略（由 Rabbo 生成）")
         XCTAssertEqual(RoutingRules.policyFooter, "# 应用策略结束")
         XCTAssertEqual(RoutingRules.compose(policies: [b, tool, loose, a], userRules: user), expected)
         XCTAssertEqual(RoutingRules.compose(policies: [a, loose, tool, b], userRules: user), expected)
@@ -171,7 +171,7 @@ final class ProviderMessageHandlerTests: XCTestCase {
         XCTAssertTrue(reply.ok)
         XCTAssertNil(reply.error)
         XCTAssertEqual(reply.missingTargets, ["HK"])
-        XCTAssertEqual(received, "# 应用策略（由 AppRoute 生成）\nIN-USER,com.a,HK\n# 应用策略结束\nMATCH,DIRECT")
+        XCTAssertEqual(received, "# 应用策略（由 Rabbo 生成）\nIN-USER,com.a,HK\n# 应用策略结束\nMATCH,DIRECT")
     }
 
     func testAcceptedPoliciesBecomeTheEnforcedOnesAfterTheCoreTookThem() throws {
@@ -443,7 +443,7 @@ final class CoreStartSettingsPoliciesTests: XCTestCase {
             CoreConfigurationKey.appPolicies: AppPolicyCoding.encode(policies),
         ])
         XCTAssertEqual(settings.appPolicies, policies)
-        XCTAssertEqual(settings.rules, "# 应用策略（由 AppRoute 生成）\nIN-USER,com.a,REJECT\n# 应用策略结束\nMATCH,DIRECT")
+        XCTAssertEqual(settings.rules, "# 应用策略（由 Rabbo 生成）\nIN-USER,com.a,REJECT\n# 应用策略结束\nMATCH,DIRECT")
     }
 
     func testBrokenPoliciesStartWithUserRulesOnly() throws {

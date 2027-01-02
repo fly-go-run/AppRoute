@@ -1,4 +1,4 @@
-#if APPROUTE_MODULE_DEVICE_TEST
+#if RABBO_MODULE_DEVICE_TEST
 import SwiftUI
 import Network
 import NetworkExtension
@@ -9,7 +9,7 @@ import Darwin
 struct DeviceTestMain {
     @MainActor static func main() {
         if CommandLine.arguments.contains("-ModuleDeviceCheck") { ModuleDeviceTestApp.main() }
-        else { AppRouteiOSApp.main() }
+        else { RabboiOSApp.main() }
     }
 }
 
@@ -35,7 +35,7 @@ private struct DeviceTestView: View {
 
     private func mark(_ message: String) {
         log += message + "\n"
-        print("APPROUTE-CHECK \(message)")
+        print("RABBO-CHECK \(message)")
         if let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? log.write(to: url.appendingPathComponent("module-test-result.txt"), atomically: true, encoding: .utf8)
         }
@@ -75,10 +75,10 @@ private struct DeviceTestView: View {
             } else {
                 manager = NETunnelProviderManager()
                 let proto = NETunnelProviderProtocol()
-                proto.serverAddress = "AppRoute module check"
+                proto.serverAddress = "Rabbo module check"
                 proto.providerBundleIdentifier = Bundle.main.bundleIdentifier! + ".PacketTunnel"
                 manager.protocolConfiguration = proto
-                manager.localizedDescription = "AppRoute module check"
+                manager.localizedDescription = "Rabbo module check"
                 created = true
             }
         } catch { mark("profile unavailable"); return }
@@ -106,7 +106,7 @@ private struct DeviceTestView: View {
             [Rule]
             IP-CIDR,\(address)/32,DIRECT,no-resolve
             DOMAIN,www.apple.com,DIRECT
-            [AppRoute]
+            [Rabbo]
             network-hosts = www.apple.com
             [Script]
             check = type=generic, script-path=inline:client

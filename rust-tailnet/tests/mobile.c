@@ -1,5 +1,5 @@
 // Guest-process integration test. No VPN entitlement or OS tunnel is needed.
-#include "approute_rust.h"
+#include "rabbo_rust.h"
 #include <arpa/inet.h>
 #include <assert.h>
 #include <signal.h>
@@ -94,8 +94,8 @@ int main(int argc,char **argv){
     signal(SIGPIPE,SIG_IGN);
     setbuf(stdout,NULL);
     assert(!strncmp(argv[1],"http://127.0.0.1:",17));
-    setenv("APPROUTE_LAB_CONTROL",argv[1],1);
-    setenv("APPROUTE_LAB_KEY","tskey-auth-kTESTSECRET1234567890-abcdefghijklmnopqrstuvwxyz0123",1);
+    setenv("RABBO_LAB_CONTROL",argv[1],1);
+    setenv("RABBO_LAB_KEY","tskey-auth-kTESTSECRET1234567890-abcdefghijklmnopqrstuvwxyz0123",1);
     const char *peer=argv[2], *home=argv[3];
     unsigned char address[4];
     assert(inet_pton(AF_INET,peer,address)==1);

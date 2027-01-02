@@ -23,7 +23,7 @@ final class MenuBarSettings: ObservableObject {
         }
     }
 
-    static let foreignAIRenamed = Notification.Name("AppRouteForeignAIRenamed")
+    static let foreignAIRenamed = Notification.Name("RabboForeignAIRenamed")
 
     /// Part of the once-only default-profile migration: a stored choice that names 「AI」 now names 「国外 AI」.
     /// Returns whether anything changed.

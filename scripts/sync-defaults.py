@@ -155,7 +155,7 @@ def swift():
 
 
 def kotlin():
-    text = header + "package org.approute.android\n\ninternal object ProxyDefaults {\n"
+    text = header + "package top.recodex.rabbo\n\ninternal object ProxyDefaults {\n"
     for key, value in common.items():
         text += f"    const val {keys[key]} = {quote(value)}\n"
     text += f'    const val MIXED_PORT = {D["mixedPort"]}\n'
@@ -179,7 +179,7 @@ def main():
     dns = f'  cn_ip_fallback: {quote(country)}\n  direct_servers:\n'
     dns += "".join(f"    - {quote(s)}\n" for s in D["dns"]["gatewayInstall"])
     outputs = {"rust-core/src/generated_defaults.rs": rust(), "Shared/ProxyDefaults.swift": swift(),
-               "Android/app/src/main/java/org/approute/android/ProxyDefaults.kt": kotlin(),
+               "Android/app/src/main/java/top/recodex/rabbo/ProxyDefaults.kt": kotlin(),
                example: raw[:start] + dns + raw[end:]}
     stale = []
     for relative, content in outputs.items():

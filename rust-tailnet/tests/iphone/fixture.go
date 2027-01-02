@@ -1,4 +1,4 @@
-//go:build ios && approute_ts_lab
+//go:build ios && rabbo_ts_lab
 
 // Test-only control and echo service in the same sandbox as the guest.
 // No listener is opened on the LAN. All keys die with this invocation.

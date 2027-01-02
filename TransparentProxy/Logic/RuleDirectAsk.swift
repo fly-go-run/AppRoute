@@ -82,7 +82,7 @@ enum RuleDirectAsk {
     }
 }
 
-/// The core's yes (`AppRouteCoreMatchDirect`): the rule that decided and the route it ends at, for the flow's record.
+/// The core's yes (`RabboCoreMatchDirect`): the rule that decided and the route it ends at, for the flow's record.
 struct CoreDirectMatch: Decodable, Equatable {
     var rule: String?
     var payload: String?

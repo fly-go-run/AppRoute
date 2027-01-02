@@ -22,7 +22,7 @@ impl Worker {
         let handle = rt.handle().clone();
         let (stop, rx) = oneshot::channel();
         let join = thread::Builder::new()
-            .name("approute-io".into())
+            .name("rabbo-io".into())
             .spawn(move || {
                 crate::relay::set_chunk(chunk);
                 let _ = rt.block_on(rx);

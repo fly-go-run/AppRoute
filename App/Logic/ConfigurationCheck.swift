@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the app can tell about a rules candidate without the core (RS0): the mistakes that are certain from the text, the
-/// profile and the node list. It runs on every candidate and is the only check while AppRoute is off (the app does not link
+/// profile and the node list. It runs on every candidate and is the only check while Rabbo is off (the app does not link
 /// the core). It must never refuse what the core would take: a target that could be a subscription's node, or anything it
 /// cannot know, passes, and the running core (the apply that follows) or the next start decides.
 enum ConfigurationCheck {

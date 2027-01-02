@@ -114,6 +114,8 @@ struct ConnectionsTable: NSViewRepresentable {
             scrollView.autohidesScrollers = true
             scrollView.borderType = .noBorder
             scrollView.drawsBackground = true
+            scrollView.backgroundColor = IconTint.canvas
+            tableView.backgroundColor = IconTint.canvas
             isApplying = true
             tableView.sortDescriptors = [NSSortDescriptor(key: "timestamp", ascending: !parent.newestFirst)]
             isApplying = false
@@ -425,7 +427,7 @@ private final class StripedRowView: NSTableRowView {
 
     override func drawBackground(in dirtyRect: NSRect) {
         guard isStriped else { return }
-        NSColor.alternatingContentBackgroundColors[1].setFill()
+        IconTint.stripe.setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 0), xRadius: 5, yRadius: 5).fill()
     }
 }

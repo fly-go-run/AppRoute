@@ -126,7 +126,7 @@ struct ConnectionsTabView: View {
                 if manager.isRunning {
                     Task { await manager.refreshTrafficAndConnections(includeConnections: true) }
                 }
-                #if APPROUTE_REVIEW_DEMO
+                #if RABBO_REVIEW_DEMO
                 if IOSDemoLaunch.show == "connection", path.isEmpty, let first = manager.liveConnections.first {
                     path = [ConnectionKey(first)]
                 }

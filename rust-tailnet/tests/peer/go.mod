@@ -1,4 +1,4 @@
-module approute.test/peer
+module rabbo.test/peer
 
 go 1.27.2
 

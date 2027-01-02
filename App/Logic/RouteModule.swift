@@ -304,7 +304,7 @@ struct ModuleProjection {
                     problem = "「\(parsed.name)」第 \(rule.line) 行引用了不存在的规则集"
                     return
                 }
-                lines.append("# AppRoute module \(module.id.uuidString):\(rule.line)")
+                lines.append("# Rabbo module \(module.id.uuidString):\(rule.line)")
                 let type = rule.remote ? "RULE-SET" : rule.type
                 lines.append("\(type),\(value),\(target)" + (rule.noResolve ? ",no-resolve" : ""))
             }
@@ -402,13 +402,13 @@ final class ModuleDownload: NSObject, URLSessionTaskDelegate {
 
     static func debugCertificate(port: Int) async throws -> Data {
         guard (1024...65535).contains(port),
-              let url = URL(string: "http://127.0.0.1:\(port)/.well-known/approute-debug.pem") else { throw Failure.address }
+              let url = URL(string: "http://127.0.0.1:\(port)/.well-known/rabbo-debug.pem") else { throw Failure.address }
         let pem = try await read(url, limit: 16384)
         let lines = pem.split(whereSeparator: \.isNewline)
         guard lines.count >= 3, lines.first == "-----BEGIN CERTIFICATE-----", lines.last == "-----END CERTIFICATE-----",
               let der = Data(base64Encoded: lines.dropFirst().dropLast().joined()),
               let cert = SecCertificateCreateWithData(nil, der as CFData),
-              SecCertificateCopySubjectSummary(cert) as String? == "AppRoute local debug" else { throw Failure.content }
+              SecCertificateCopySubjectSummary(cert) as String? == "Rabbo local debug" else { throw Failure.content }
         return Data(pem.utf8)
     }
 

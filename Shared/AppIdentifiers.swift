@@ -1,11 +1,11 @@
 import Foundation
 
 /// Runtime bundle and container identifiers derived from the running bundle, so open-source builds
-/// can customize `APPROUTE_BUNDLE_PREFIX` in `Config/Local.xcconfig` without editing Swift sources.
+/// can customize `RABBO_BUNDLE_PREFIX` in `Config/Local.xcconfig` without editing Swift sources.
 enum AppIdentifiers {
-    private static let defaultAppBundleID = "org.approute.AppRoute"
+    private static let defaultAppBundleID = "top.recodex.Rabbo"
 
-    /// Root macOS app bundle identifier (e.g. `org.approute.AppRoute`), also used as the common prefix
+    /// Root macOS app bundle identifier (e.g. `top.recodex.Rabbo`), also used as the common prefix
     /// for the system extension, UTType, Keychain services, and iCloud container.
     static let macAppBundleID: String = resolveMacAppBundleID(from: Bundle.main.bundleIdentifier)
 

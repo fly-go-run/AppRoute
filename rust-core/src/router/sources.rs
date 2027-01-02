@@ -274,9 +274,9 @@ mod tests {
     // explicit load (PL2-M3) also starts without it.
     #[test]
     fn a_failing_cacheless_source_backs_off_and_does_not_block_others() {
-        let base = std::env::temp_dir().join(format!("approute-blocked-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("rabbo-blocked-{}", std::process::id()));
         fs::create_dir_all(&base).unwrap();
-        let yaml = base.join("approuted.yaml");
+        let yaml = base.join("rabbod.yaml");
         let fixture = include_str!("../../tests/fixtures/rr1.yaml");
         fs::write(&yaml, format!("{fixture}\nhome_dir: {}\n", base.display())).unwrap();
         let mut cfg = Config::read(&yaml, None).unwrap();
@@ -363,10 +363,10 @@ mod tests {
     #[test]
     fn a_manual_refresh_uses_the_running_policy_and_reports_what_it_applied() {
         use crate::sources::{testing::VIA, Driver as _};
-        let base = std::env::temp_dir().join(format!("approute-refresh-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("rabbo-refresh-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
-        let yaml = base.join("approuted.yaml");
+        let yaml = base.join("rabbod.yaml");
         let port = 20000 + std::process::id() % 20000;
         let fixture = include_str!("../../tests/fixtures/rr1.yaml")
             .replace("127.0.0.1:11053", &format!("127.0.0.1:{port}"));

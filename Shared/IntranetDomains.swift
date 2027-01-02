@@ -9,7 +9,7 @@ enum IntranetDomains {
     /// Habitual internal suffixes public DNS does not answer. Only `internal` is reserved for private use (ICANN, 2024).
     static let builtin = ProxyDefaults.intranet
 
-    static let header = "# 内网域名（由 AppRoute 内置）"
+    static let header = "# 内网域名（由 Rabbo 内置）"
     static let footer = "# 内网域名结束"
 
     /// Why a suffix was refused. The text is the field error in the sheet.
@@ -101,7 +101,7 @@ enum IntranetDomains {
 
     /// One rule per suffix, as the core writes them (rust-core/src/builtin.rs): DIRECT for a non-strict flow.
     static func rules(user: [String]) -> [String] {
-        effective(user: user).map { "AND,((DOMAIN-SUFFIX,\($0)),(IN-NAME,approute)),DIRECT" }
+        effective(user: user).map { "AND,((DOMAIN-SUFFIX,\($0)),(IN-NAME,rabbo)),DIRECT" }
     }
 
     static func block(user: [String]) -> [String] { [header] + rules(user: user) + [footer] }

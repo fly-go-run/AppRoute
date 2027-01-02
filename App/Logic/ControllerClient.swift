@@ -165,7 +165,7 @@ struct ControllerClient: ControllerAPI {
         return decoded
     }
 
-    /// The core's version (`AppRoute core 2`), for Settings; not part of `ControllerAPI` because only the real core has one.
+    /// The core's version (`Rabbo core 2`), for Settings; not part of `ControllerAPI` because only the real core has one.
     func version() async throws -> String {
         let (data, response) = try await transport(versionRequest())
         try Self.check(response)

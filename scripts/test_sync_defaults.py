@@ -12,7 +12,7 @@ CATALOG = "rust-core/defaults.json"
 EXAMPLE = "deploy/linux/config.example.yaml"
 SCRIPT = "scripts/sync-defaults.py"
 OUTPUTS = ("rust-core/src/generated_defaults.rs", "Shared/ProxyDefaults.swift",
-           "Android/app/src/main/java/org/approute/android/ProxyDefaults.kt")
+           "Android/app/src/main/java/top/recodex/rabbo/ProxyDefaults.kt")
 
 
 class DefaultsTests(unittest.TestCase):

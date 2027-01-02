@@ -3,8 +3,8 @@
 import java.net.InetAddress;
 import java.util.List;
 import java.util.Map;
-import org.approute.android.TunnelNetwork;
-import org.approute.android.TailnetLogin;
+import top.recodex.rabbo.TunnelNetwork;
+import top.recodex.rabbo.TailnetLogin;
 
 public final class RustHostSmoke {
     private static void check(boolean ok) {

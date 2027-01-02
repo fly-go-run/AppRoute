@@ -2,25 +2,25 @@
   <img src="docs/images/icon.png" width="88" alt="">
 </p>
 
-<h1 align="center">AppRoute</h1>
+<h1 align="center">Rabbo</h1>
 
 <p align="center">按应用分流的开源代理客户端，支持 Mac、Android、iPhone 和 OpenWrt。</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-0.1.5-arm64.dmg"><b>下载 Mac 版</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-0.2.0-arm64.dmg"><b>下载 Mac 版</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk"><b>下载 Android 版</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk"><b>下载 Android 版</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://approute.recodex.top/">官网</a>
+  <a href="https://rabbo.recodex.top/">官网</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://approute.recodex.top/docs/">文档</a>
+  <a href="https://rabbo.recodex.top/docs/">文档</a>
   &nbsp;&nbsp;&nbsp;
   <a href="README.en.md">English</a>
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="AppRoute 概览，按出口节点列出各应用的流量" width="100%">
+  <img src="docs/images/overview-light.png" alt="Rabbo 概览，按出口节点列出各应用的流量" width="100%">
 </picture>
 
 ## 功能
@@ -50,7 +50,7 @@
 ### 其他
 
 - 导入 Clash 订阅和分享链接
-- 用加密的 `.approute` 文件在设备之间迁移节点和规则
+- 用加密的 `.rabbo` 文件在设备之间迁移节点和规则
 - 内置 [Tailscale](rust-tailnet/README.md)
 - [自定义模块](docs/route-modules.md)，支持分流规则、HTTP 改写、定时任务和面板
 
@@ -58,18 +58,18 @@
 
 | 平台 | 要求 | 获取方式 |
 | --- | --- | --- |
-| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.1.5](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-0.1.5-arm64.dmg) |
-| Android | Android 10 或更高版本，ARM64 | [APK 0.3.9](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk)，[安装说明](Android/README.md) |
-| Linux、OpenWrt | ARM64 或 AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/approuted-rs-linux-arm64)、[AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/approuted-rs-linux-amd64)，[部署指南](deploy/linux/README.md) |
+| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.2.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-0.2.0-arm64.dmg) |
+| Android | Android 10 或更高版本，ARM64 | [APK 0.4.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk)，[安装说明](Android/README.md) |
+| Linux、OpenWrt | ARM64 或 AMD64 | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/rabbod-rs-linux-arm64)、[AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/rabbod-rs-linux-amd64)，[部署指南](deploy/linux/README.md) |
 | iPhone | iOS 18 或更高版本 | [自行构建和签名](docs/ios-sideload.md) |
 
 Mac 版也可以用 Homebrew 安装：
 
 ```sh
-brew install --cask fly-go-run/tap/approute
+brew install --cask fly-go-run/tap/rabbo
 ```
 
-第一次打开时点「激活…」，再到「系统设置 → 通用 → 登录项与扩展 → 网络扩展」里允许 AppRoute。节点或订阅需要自己准备。完整步骤见[快速上手](https://approute.recodex.top/docs/start/)。
+第一次打开时点「激活…」，再到「系统设置 → 通用 → 登录项与扩展 → 网络扩展」里允许 Rabbo。节点或订阅需要自己准备。完整步骤见[快速上手](https://rabbo.recodex.top/docs/start/)。
 
 ## 协议
 
@@ -77,8 +77,8 @@ brew install --cask fly-go-run/tap/approute
 | --- | --- |
 | 代理 | VLESS（REALITY、Vision）、Hysteria 2、Trojan、Shadowsocks（含 SS-2022）、VMess、TUIC v5、AnyTLS、SOCKS5、HTTP |
 | 传输 | TCP、WebSocket、gRPC、XHTTP |
-| 导入 | Clash YAML、Base64 订阅、分享链接、`.approute` 备份 |
-| 规则 | 内置 [approute-rules](https://github.com/fly-go-run/approute-rules)，可远程更新，也可自定义 |
+| 导入 | Clash YAML、Base64 订阅、分享链接、`.rabbo` 备份 |
+| 规则 | 内置 [rabbo-rules](https://github.com/fly-go-run/rabbo-rules)，可远程更新，也可自定义 |
 
 可用的组合见 [Rust 内核文档](rust-core/README.md)。
 
@@ -89,8 +89,8 @@ brew install --cask fly-go-run/tap/approute
 ```sh
 brew install xcodegen rustup
 rustup toolchain install 1.96.1 --profile minimal
-APPROUTE_UNSIGNED=1 scripts/build.sh
-open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample -ApplePersistenceIgnoreState YES
+RABBO_UNSIGNED=1 scripts/build.sh
+open -n .build/Build/Products/Debug/Rabbo.app --args --fixture sample -ApplePersistenceIgnoreState YES
 ```
 
 签名安装、其他平台和测试见 [CONTRIBUTING.md](CONTRIBUTING.md)。

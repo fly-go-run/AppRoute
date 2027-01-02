@@ -48,87 +48,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "approute-rust"
-version = "0.1.5"
-dependencies = [
- "aes",
- "aho-corasick",
- "base64 0.22.1",
- "blake2 0.10.6",
- "blake3",
- "bytes",
- "chacha20poly1305",
- "chrono",
- "crc32fast",
- "futures-util",
- "h2",
- "h3",
- "h3-quinn",
- "http",
- "http-body-util",
- "httparse",
- "hyper",
- "hyper-util",
- "ipnet",
- "libc",
- "md-5",
- "ml-kem",
- "percent-encoding",
- "quinn",
- "rcgen",
- "regex",
- "ring",
- "rquickjs",
- "rustls-webpki",
- "ruzstd",
- "security-framework",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2",
- "sha3 0.10.9",
- "simple-dns",
- "smoltcp 0.12.0",
- "socket2",
- "time",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "uuid",
- "webpki-roots",
- "x25519-dalek 2.0.1",
- "zeroize",
-]
-
-[[package]]
-name = "approute-tailnet"
-version = "0.1.0"
-dependencies = [
- "approute-rust",
- "base64 0.22.1",
- "bytes",
- "chacha20poly1305",
- "ed25519-dalek",
- "geiserx_ts_tka",
- "http",
- "http-body-util",
- "ipnet",
- "libc",
- "rand_core 0.6.4",
- "ring",
- "serde",
- "serde_json",
- "simple-dns",
- "socket2",
- "tailscale",
- "tokio",
- "ts_control",
- "ts_http_util",
- "ts_packet",
- "ts_transport",
-]
-
-[[package]]
 name = "ar_archive_writer"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2485,6 +2404,87 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rabbo-rust"
+version = "0.2.0"
+dependencies = [
+ "aes",
+ "aho-corasick",
+ "base64 0.22.1",
+ "blake2 0.10.6",
+ "blake3",
+ "bytes",
+ "chacha20poly1305",
+ "chrono",
+ "crc32fast",
+ "futures-util",
+ "h2",
+ "h3",
+ "h3-quinn",
+ "http",
+ "http-body-util",
+ "httparse",
+ "hyper",
+ "hyper-util",
+ "ipnet",
+ "libc",
+ "md-5",
+ "ml-kem",
+ "percent-encoding",
+ "quinn",
+ "rcgen",
+ "regex",
+ "ring",
+ "rquickjs",
+ "rustls-webpki",
+ "ruzstd",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "sha3 0.10.9",
+ "simple-dns",
+ "smoltcp 0.12.0",
+ "socket2",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "uuid",
+ "webpki-roots",
+ "x25519-dalek 2.0.1",
+ "zeroize",
+]
+
+[[package]]
+name = "rabbo-tailnet"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "chacha20poly1305",
+ "ed25519-dalek",
+ "geiserx_ts_tka",
+ "http",
+ "http-body-util",
+ "ipnet",
+ "libc",
+ "rabbo-rust",
+ "rand_core 0.6.4",
+ "ring",
+ "serde",
+ "serde_json",
+ "simple-dns",
+ "socket2",
+ "tailscale",
+ "tokio",
+ "ts_control",
+ "ts_http_util",
+ "ts_packet",
+ "ts_transport",
+]
 
 [[package]]
 name = "rand"

@@ -817,7 +817,7 @@ mod tests {
         }
     }
     fn manager(name: &str) -> (Manager, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("approute-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         (Manager::new(Store::open(&dir, None).unwrap()), dir)

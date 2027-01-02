@@ -73,7 +73,7 @@ impl Grpc {
             .version(http::Version::HTTP_2)
             .header("content-type", "application/grpc")
             .header("te", "trailers")
-            .header("user-agent", "AppRoute/1")
+            .header("user-agent", "Rabbo/1")
             .body(())
             .map_err(|_| invalid())?;
         let (response, mut writer) = client.send_request(request, false).map_err(|_| invalid())?;

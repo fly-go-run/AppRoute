@@ -29,6 +29,9 @@ enum SampleConfiguration {
                   displayName: "Shadowrocket", action: .direct),
         // Tools of a corporate client that run from a temporary folder (AP3): two executables, one entry.
         AppPolicy(match: .pathPattern(pattern: "/private/tmp/.devTools/*"), displayName: ".devTools", action: .direct),
+        // A name as long as the list is wide: it is shortened, the policy beside it is not.
+        AppPolicy(match: .executable(path: "/Users/alice/Downloads/ipatool-2.7.0-macos-arm64"),
+                  displayName: "ipatool-2.7.0-macos-arm64", action: .direct),
     ]
 
     /// `--showcase`: one app per everyday choice, all of them working. Safari and Notion follow the default.
@@ -47,6 +50,9 @@ enum SampleConfiguration {
         AppPolicy(match: .bundle(identifier: "com.tencent.QQMusicMac", path: "/Applications/QQMusic.app"),
                   displayName: "QQ音乐", action: .direct),
     ]
+
+    /// Apps with a policy that are no longer on the Mac (bundle identifiers).
+    static let notInstalled: Set<String> = LaunchOptions.showcase ? [] : ["com.xunlei.Thunder"]
 
     /// What the extension would report for `policies`: the group Slack points at does not exist.
     static let missingTargets = LaunchOptions.showcase ? [] : ["香港 专线"]
@@ -261,7 +267,7 @@ enum SampleConfiguration {
     /// The built-in default with the Tailscale switch on (`--tailscale off` turns it off).
     private static var sampleProfile: RoutingProfile {
         var profile = LaunchOptions.legacyProfile ? legacyProfile() : DefaultProfile.make().profile
-        profile.tailscale = .init(enabled: LaunchOptions.tailscale != "off", hostname: "approute-macbook-pro", keepWhenOff: true,
+        profile.tailscale = .init(enabled: LaunchOptions.tailscale != "off", hostname: "rabbo-macbook-pro", keepWhenOff: true,
                                   forwards: [.init(port: 7656, target: "127.0.0.1:7656", allow: ["tag:relay"])])
         profile.intranetDomains = ["corp.example.com"]
         profile.ruleSets = userRuleSets.map(\.set) + profile.ruleSets
@@ -311,7 +317,7 @@ enum SampleConfiguration {
     /// What the sample core reports for the built-in Tailscale in `--tailscale <mode>` (running by default); nil for off. Fake
     /// devices and addresses only.
     static func tailscaleStatus(_ mode: String?) -> TailscaleStatus? {
-        let own = (tailnet: "tail1234.ts.net", hostname: "approute-macbook-pro", ips: ["100.101.1.2", "fd7a:115c:a1e0::1"])
+        let own = (tailnet: "tail1234.ts.net", hostname: "rabbo-macbook-pro", ips: ["100.101.1.2", "fd7a:115c:a1e0::1"])
         switch mode {
         case "off": return nil
         case "needs-login": return TailscaleStatus(state: .needsLogin)

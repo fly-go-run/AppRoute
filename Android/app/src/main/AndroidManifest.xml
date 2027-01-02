@@ -11,7 +11,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <application android:allowBackup="false" android:label="AppRoute"
+    <application android:allowBackup="false" android:label="Rabbo"
         android:icon="@mipmap/app_icon" android:theme="@style/AppTheme"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true"
@@ -29,7 +29,7 @@
             </intent-filter>
             <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
         </service>
-        <service android:name=".QuickTile" android:exported="true" android:label="AppRoute"
+        <service android:name=".QuickTile" android:exported="true" android:label="Rabbo"
             android:icon="@drawable/route"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

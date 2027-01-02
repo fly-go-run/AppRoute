@@ -49,7 +49,7 @@ final class IOSOffNodesUITests: XCTestCase {
         XCTAssertTrue(todayShown)
         XCTAssertFalse(rateShown)
 
-        let toggle = app.switches["AppRoute"]
+        let toggle = app.switches["Rabbo"]
         let toggleExists = toggle.exists
         XCTAssertTrue(toggleExists)
         toggle.tap()

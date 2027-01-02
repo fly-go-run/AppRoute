@@ -95,7 +95,7 @@ final class NetworkWatcher: @unchecked Sendable {
     /// DHCP renewal that only moves the resolver): the store tells, and the update is handled like a path update.
     private func watchSystemState() {
         var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        guard let store = SCDynamicStoreCreate(nil, "AppRoute" as CFString, { _, changedKeys, info in
+        guard let store = SCDynamicStoreCreate(nil, "Rabbo" as CFString, { _, changedKeys, info in
             guard let info else { return }
             let watcher = Unmanaged<NetworkWatcher>.fromOpaque(info).takeUnretainedValue()
             watcher.systemStateChanged()
@@ -147,7 +147,7 @@ final class NetworkWatcher: @unchecked Sendable {
     }
 
     private static func fingerprint(of path: NWPath) -> NetworkFingerprint {
-        let store = SCDynamicStoreCreate(nil, "AppRoute" as CFString, nil, nil)
+        let store = SCDynamicStoreCreate(nil, "Rabbo" as CFString, nil, nil)
         let globalV4 = globalState(store, "IPv4")
         let globalV6 = globalState(store, "IPv6")
         let routeV4 = globalV4?["PrimaryInterface"] as? String

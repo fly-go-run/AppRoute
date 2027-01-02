@@ -344,7 +344,7 @@ struct NodeFormSheet: View {
             Spacer()
             Button("测试") { runTest() }
                 .disabled(!problems.keys.allSatisfy { $0 == .name } || tests.isRunning || isSaving || !controller.isCoreServing)
-                .help(controller.isCoreServing ? "" : "AppRoute 运行时才能测试")
+                .help(controller.isCoreServing ? "" : "Rabbo 运行时才能测试")
             Button("取消", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button(model.confirmTitle) { save() }

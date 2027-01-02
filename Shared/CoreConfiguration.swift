@@ -24,7 +24,7 @@ enum CoreConfigurationKey {
     /// log, a diagnostics bundle or an error. Absent = none; only written when there is one.
     static let secretURLs = "secretURLs"
     /// Private app-to-extension payload. Never accept this reserved source ID from a profile.
-    static let httpModulePayload = "appRoute.local#httpModules.v1"
+    static let httpModulePayload = "rabbo.local#httpModules.v1"
     /// Dictionary of String to String. The YAML of each local node source (`RoutingProfile.localSources`, an imported Clash file's
     /// `proxies:`), by source id. It holds node passwords: the same care as the share links (never in the profile, a log, a
     /// diagnostics bundle or an error). The extension hands the core one map of both secret dictionaries (`SecretURLs.read`).
@@ -40,13 +40,13 @@ enum CoreConfigurationKey {
     /// String. The IPv4 range of the fake IPs ("198.18.0.1/16"), written together with `enhancedMode`; the extension
     /// classifies flows by it and tells the core the same value.
     static let fakeIPRange = "fakeIPRange"
-    /// Dictionary of String to String (UX10). Choices made in 节点与策略组 while AppRoute was off: select group name -> member name.
+    /// Dictionary of String to String (UX10). Choices made in 节点与策略组 while Rabbo was off: select group name -> member name.
     /// The next core start applies them before its first flow (a member the group does not list is ignored); the app removes them once
     /// the core serves, and a core restart inside a run never reads them. Only written while there is one.
     static let pendingSelections = "pendingSelections"
     /// RS0. One consistent snapshot of the last version a core accepted: rules, profile, share links, local sources and subscription
     /// URLs, which refer to each other (a rule names a node, a group draws from a source). Kept only while the stored version has not
-    /// been through a core yet (it was saved while AppRoute was off). A start that refuses the stored rules falls back to the
+    /// been through a core yet (it was saved while Rabbo was off). A start that refuses the stored rules falls back to the
     /// snapshot (the app puts it back; app policies stay current); the extension ignores these keys. Written only while there is one.
     /// The share links and sources hold credentials: never log them.
     static let lastGoodRules = "lastGoodRules"

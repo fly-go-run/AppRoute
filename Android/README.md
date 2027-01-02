@@ -1,17 +1,17 @@
-# AppRoute Android
+# Rabbo Android
 
 面向 ARM64、Android 10 及以上。界面用 Kotlin 和 Jetpack Compose，数据流经过 Android VpnService 和 [Rust 内核](../rust-core/README.md)（JNI 调用），与 macOS 和 iOS 相同。无需 root。Android 不再构建 Go 内核。
 
 ## 安装正式版
 
-[下载 Android 0.3.9（ARM64）](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk.sha256)
+[下载 Android 0.4.0（ARM64）](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk.sha256)
 
 已安装调试版或其他签名的自编译版时，请先从右上角选择「导出配置…」，包含节点和订阅并设置密码。确认文件保存在应用外且记得密码后，卸载旧包，再安装正式版并导入。卸载会清除应用数据，Tailscale 需要重新登录。
 
-包名为 `org.approute.android`。通过 `apksigner verify --print-certs` 核对发布证书的 SHA-256 指纹。
+包名为 `top.recodex.rabbo`。通过 `apksigner verify --print-certs` 核对发布证书的 SHA-256 指纹。
 
 ```text
-2ea70dcba72562b95015485e49c9c591439e69fe76bfcc01a3c1f102cc2853e4
+3756c73a62a8040216829be6132c609159707c92f1884f35eebde6ecbb917639
 ```
 
 <p>
@@ -28,11 +28,11 @@
 
 ## 内核
 
-构建时先由 `scripts/build-rust-android.sh` 编译 Rust 内核和 JNI 桥，需要 Rust 的 aarch64-linux-android 目标和项目 NDK。内置 Tailscale 另打包独立的 `libapproute_tailnet.so`，由 [rust-tailnet](../rust-tailnet/README.md) 构建，需要 Rust 1.96.1 工具链。APK 不含 Go。内置规则集编进内核。仅当包名、签名一致且版本号允许升级时，覆盖安装才会保留加密配置和应用策略。Go 版保存的手动节点选择不迁移，需重新选择。订阅可用 HTTPS 或 HTTP。参见[协议、管理接口和限制](../rust-core/README.md)。
+构建时先由 `scripts/build-rust-android.sh` 编译 Rust 内核和 JNI 桥，需要 Rust 的 aarch64-linux-android 目标和项目 NDK。内置 Tailscale 另打包独立的 `librabbo_tailnet.so`，由 [rust-tailnet](../rust-tailnet/README.md) 构建，需要 Rust 1.96.1 工具链。APK 不含 Go。内置规则集编进内核。仅当包名、签名一致且版本号允许升级时，覆盖安装才会保留加密配置和应用策略。Go 版保存的手动节点选择不迁移，需重新选择。订阅可用 HTTPS 或 HTTP。参见[协议、管理接口和限制](../rust-core/README.md)。
 
 ### 内置 Tailscale
 
-Rust 版导入代理配置后，断开 VPN，在概览右上角 ⋮ 选择「设置」，进入「Tailscale」启用并设置设备名。连接 AppRoute 后回到该页，选择登录并在浏览器完成授权。状态页显示本机地址、MagicDNS 后缀和设备列表。可通过设备 IP 或完整域名（如 `nas.example.ts.net`）访问同一网络内的服务。指定为「直连」的应用不经过 VPN，使用外部加密 DNS 的应用可能需要直接用设备 IP。
+Rust 版导入代理配置后，断开 VPN，在概览右上角 ⋮ 选择「设置」，进入「Tailscale」启用并设置设备名。连接 Rabbo 后回到该页，选择登录并在浏览器完成授权。状态页显示本机地址、MagicDNS 后缀和设备列表。可通过设备 IP 或完整域名（如 `nas.example.ts.net`）访问同一网络内的服务。指定为「直连」的应用不经过 VPN，使用外部加密 DNS 的应用可能需要直接用设备 IP。
 
 首次启用时加载 Tailscale 库，断开 VPN 后停止节点。身份保存在 `noBackupFilesDir/tailscale-rust`（Go 版为 `noBackupFilesDir/tailscale`，两者互不读写），不随配置导出。需要注销时在连接中选择「退出登录」。Android 暂不提供独立的仅 Tailscale 模式、入站端口转发、子网路由或出口节点。
 
@@ -72,22 +72,22 @@ sdkmanager --sdk_root="$ANDROID_HOME" 'platform-tools' 'platforms;android-36' 'b
 
 ## 手机使用
 
-1. 在 AppRoute 点“从文件导入…”“从剪贴板导入”或“添加订阅…”（已有配置时在右上角 ⋮ 菜单里）。可导入三种内容：
-   - Mac 或 iPhone 导出的 `.approute` 配置文件。加密文件先输入密码，导入后带上策略组、规则集、规则、订阅和出站模式。不含节点的文件保留本机的节点和订阅。
+1. 在 Rabbo 点“从文件导入…”“从剪贴板导入”或“添加订阅…”（已有配置时在右上角 ⋮ 菜单里）。可导入三种内容：
+   - Mac 或 iPhone 导出的 `.rabbo` 配置文件。加密文件先输入密码，导入后带上策略组、规则集、规则、订阅和出站模式。不含节点的文件保留本机的节点和订阅。
    - Clash YAML。
    - 每行一条分享链接的文本。
 
-   文件最大 32 MiB。`.approute` 文件替换整个配置；节点文件和分享链接只替换之前这样导入的节点，订阅、策略组和规则不变。连接时也可以导入，新配置立即生效。
+   文件最大 32 MiB。`.rabbo` 文件替换整个配置；节点文件和分享链接只替换之前这样导入的节点，订阅、策略组和规则不变。连接时也可以导入，新配置立即生效。
 2. “节点”页右上角“+”：添加节点…（粘贴分享链接，添加前列出每行能否加入，按“粘贴”时才读剪贴板）、手动添加…（按协议填写的表单，校验与 Mac 相同）、添加订阅…（名称、地址、更新间隔）、从文件导入…。节点按来源分组：手动添加、每个订阅、导入的节点。手动添加的节点长按可编辑、重命名或删除，重命名时引用它的策略组和规则跟着改；订阅的节点只读，订阅标题的 ⋮ 里有更新、编辑…、删除…。连接时改动立即生效。
 3. 订阅保存在配置里，首次添加时下载，之后由内核按订阅间隔更新。概览的“订阅”页列出每个订阅的流量、到期和上次更新，⋮ 菜单与节点页相同。删除最后一个节点来源后配置保留、VPN 停止，首页回到添加节点的状态，再添加订阅即可沿用原来的策略组和规则。
-4. 右上角“导出配置…”生成 Mac 和 iPhone 也能打开的 `.approute` 文件。默认包含节点和订阅地址，此时文件用密码加密（至少 8 个字符，与 Mac 相同的 PBKDF2-SHA256 和 AES-GCM）；关掉开关则只含策略组、规则和出站模式，不加密。文件带上本机的应用策略（按包名，另一台安卓手机导入时生效，Mac 和 iPhone 忽略），以及上次从 Mac 导入时带来的 Mac 应用策略和菜单栏设置，所以配置从 Mac 到手机再回到 Mac 不会丢掉这些。
+4. 右上角“导出配置…”生成 Mac 和 iPhone 也能打开的 `.rabbo` 文件。默认包含节点和订阅地址，此时文件用密码加密（至少 8 个字符，与 Mac 相同的 PBKDF2-SHA256 和 AES-GCM）；关掉开关则只含策略组、规则和出站模式，不加密。文件带上本机的应用策略（按包名，另一台安卓手机导入时生效，Mac 和 iPhone 忽略），以及上次从 Mac 导入时带来的 Mac 应用策略和菜单栏设置，所以配置从 Mac 到手机再回到 Mac 不会丢掉这些。
 5. 节点列表是“节点选择”的成员。“测速”在连接前后都可用。自动选择行尾显示它当前选中的节点。
 6. 导入的配置带策略组时，首页出现“策略组”：手选的组点按选择成员，自动测速的组单独一组，只显示当前选中的节点。所有选择由内核保存，重启和重新连接后保留。
 7. 打开开关，在系统授权框确认。运行时显示时长、上下行速率和当天经代理的流量。可在运行中切换节点、策略组或模式。
 8. “应用策略”为单个应用指定跟随默认、直连、代理或拦截，在三种模式下都生效。直连的应用不进入 VPN，改动在离开页面时重建隧道生效，不断网。代理和拦截立即生效，只影响之后新建的连接。
-9. 可把 AppRoute 磁贴加到快捷设置面板。连接时点亮并显示出口节点，点按开关 VPN。没有配置或未授权时打开应用。
+9. 可把 Rabbo 磁贴加到快捷设置面板。连接时点亮并显示出口节点，点按开关 VPN。没有配置或未授权时打开应用。
 
-内核在应用打开时就运行（待机，不接管流量），离开应用一分钟后停止；VPN 打开时只是在这个内核前面接上 TUN，所以节点列表、测速、订阅下载和策略组选择不依赖是否连接。只导入节点时使用内置配置：大陆域名和 IP 直连，其余走节点选择。三种模式均接管 IPv4、IPv6 默认路由，使用内核 Fake IP DNS，过滤隧道 DNS 的 AAAA 应答。AppRoute 自身 UID 从 VPN 中排除，内核自己的连接（订阅、规则集下载、测速）不经过隧道。
+内核在应用打开时就运行（待机，不接管流量），离开应用一分钟后停止；VPN 打开时只是在这个内核前面接上 TUN，所以节点列表、测速、订阅下载和策略组选择不依赖是否连接。只导入节点时使用内置配置：大陆域名和 IP 直连，其余走节点选择。三种模式均接管 IPv4、IPv6 默认路由，使用内核 Fake IP DNS，过滤隧道 DNS 的 AAAA 应答。Rabbo 自身 UID 从 VPN 中排除，内核自己的连接（订阅、规则集下载、测速）不经过隧道。
 
 配置（含节点、订阅地址）用 Android Keystore 的 AES-GCM 密钥加密后保存在应用私有的 noBackupFilesDir。配置文件带有 Android 应用策略或出站模式时，导入会替换对应设置。空策略表会清空本机策略，缺少该字段则保留。Tailscale 和本地代理端口不导入。0.2 的节点文件在首次启动时转成配置，所选节点保留。关闭了本机控制器监听，个人配置不参与构建。代理和拦截需要知道连接属于哪个应用：仅在有应用设了这两种策略时，内核对每条新连接调用 `ConnectivityManager.getConnectionOwnerUid`（只有当前 VPN 应用可调用），查不到归属时只允许访问隧道内置 DNS，其他连接会被拦截。当前不支持始终开启 VPN 或系统级断网保护。
 
@@ -100,16 +100,16 @@ sdkmanager --sdk_root="$ANDROID_HOME" 'platform-tools' 'platforms;android-36' 'b
 
 内核的 TUN、DNS、导入导出、订阅和连接记录由 rust-core 的测试覆盖，移动端 C 测试程序和模拟器脚本见 [rust-core/README.md](../rust-core/README.md)。请勿把真实节点文件或订阅地址放进仓库。
 
-调试：内核诊断（启动与应用配置的摘要、失败原因）写入 logcat，标签 `AppRoute`，不含目标地址、节点地址和凭据；单条连接的失败只进连接记录，不写 logcat：
+调试：内核诊断（启动与应用配置的摘要、失败原因）写入 logcat，标签 `Rabbo`，不含目标地址、节点地址和凭据；单条连接的失败只进连接记录，不写 logcat：
 
 ```sh
-adb logcat -s AppRoute
+adb logcat -s Rabbo
 ```
 
 进行中的连接和最近 500 条已结束的连接只留在内存里，应用的「连接」页和下面的命令按需读取，每条含目标、内核识别出的域名、规则、出口链、流量或失败原因：
 
 ```sh
-adb shell dumpsys activity service org.approute.android/.TunnelService
+adb shell dumpsys activity service top.recodex.rabbo/.TunnelService
 ```
 
 三星真机应额外验证熄屏后恢复、Wi-Fi 与 5G 切换、5G 下的计费网络标识、从通知停止、其他 VPN 接管后的退出，以及节点不可达时的实际联网表现。

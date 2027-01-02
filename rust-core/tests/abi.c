@@ -1,5 +1,5 @@
 // Native client smoke test for the same blocking fd contract used by Swift.
-#include "approute_rust.h"
+#include "rabbo_rust.h"
 #include <arpa/inet.h>
 #include <assert.h>
 #include <string.h>

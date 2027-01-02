@@ -54,7 +54,7 @@ final class LogFileAccessTests: XCTestCase {
     }
 
     func testMissingFileIsLeftAlone() {
-        LogFileAccess.restrict(URL(fileURLWithPath: "/nonexistent/AppRoute/flows.jsonl"))
+        LogFileAccess.restrict(URL(fileURLWithPath: "/nonexistent/Rabbo/flows.jsonl"))
     }
 
     func testTheAdminGroupIsGid80() {

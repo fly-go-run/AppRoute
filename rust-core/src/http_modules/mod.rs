@@ -47,7 +47,7 @@ const MODULES: crate::platform::ModuleBudget =
     };
 static WORK: Semaphore = Semaphore::const_new(MODULES.workers);
 const MAX_HEADER: usize = 32 * 1024;
-const CERT_PATH: &str = "/.well-known/approute-debug.pem";
+const CERT_PATH: &str = "/.well-known/rabbo-debug.pem";
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -96,7 +96,7 @@ impl Identity {
         params.distinguished_name = rcgen::DistinguishedName::new();
         params
             .distinguished_name
-            .push(rcgen::DnType::CommonName, "AppRoute local debug");
+            .push(rcgen::DnType::CommonName, "Rabbo local debug");
         params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
         let cert = params.self_signed(&key).map_err(|_| ())?;
         let mut config = ServerConfig::builder()
@@ -381,7 +381,7 @@ fn strip_hop(headers: &mut HeaderMap) -> Result<(), u16> {
         "trailer",
         "proxy-authorization",
         "proxy-authenticate",
-        "x-approute-debug",
+        "x-rabbo-debug",
         "expect",
     ] {
         headers.remove(name);

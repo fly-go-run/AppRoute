@@ -1,6 +1,6 @@
 import XCTest
 
-/// MIG1: the `.approute` file, its encryption, and what an import builds from it.
+/// MIG1: the `.rabbo` file, its encryption, and what an import builds from it.
 @MainActor
 final class ConfigurationFileTests: XCTestCase {
     private let date = Date(timeIntervalSince1970: 1_791_000_000)
@@ -156,7 +156,7 @@ final class ConfigurationFileTests: XCTestCase {
 
     func testUnknownKeysAreIgnoredAndMissingOnesTakeTheirDefaults() throws {
         let json = """
-        {"format":"approute-configuration","version":1,"rules":"MATCH,DIRECT","futureThing":{"a":1},"profile":null,
+        {"format":"rabbo-configuration","version":1,"rules":"MATCH,DIRECT","futureThing":{"a":1},"profile":null,
          "includesSecrets":false}
         """
         guard case .document(let doc) = try ConfigurationFile.open(Data(json.utf8)) else { return XCTFail("not a document") }
@@ -172,7 +172,7 @@ final class ConfigurationFileTests: XCTestCase {
             let json = #"{"format":"\#(format)","version":2,"rules":"MATCH,DIRECT"}"#
             XCTAssertThrowsError(try ConfigurationFile.open(Data(json.utf8))) {
                 XCTAssertEqual($0 as? ConfigurationFile.Failure, .newer)
-                XCTAssertEqual($0.localizedDescription, "此文件来自更新的 AppRoute")
+                XCTAssertEqual($0.localizedDescription, "此文件来自更新的 Rabbo")
             }
         }
     }
@@ -186,7 +186,7 @@ final class ConfigurationFileTests: XCTestCase {
     }
 
     func testFilesThatAreNotConfigurationsAreUnreadable() {
-        for text in ["", "hello", "{}", #"{"format":"other","version":1}"#, #"{"format":"approute-configuration","version":1}"#,
+        for text in ["", "hello", "{}", #"{"format":"other","version":1}"#, #"{"format":"rabbo-configuration","version":1}"#,
                      "[1,2,3]"] {
             XCTAssertThrowsError(try ConfigurationFile.open(Data(text.utf8)), text) {
                 XCTAssertEqual($0 as? ConfigurationFile.Failure, .unreadable)
@@ -205,8 +205,8 @@ final class ConfigurationFileTests: XCTestCase {
     }
 
     func testFileNameCarriesTheDateAndTheExtension() {
-        XCTAssertTrue(ConfigurationFile.fileName(date: date).hasSuffix(".approute"))
-        XCTAssertTrue(ConfigurationFile.fileName(date: date).hasPrefix("AppRoute 配置 20"))
+        XCTAssertTrue(ConfigurationFile.fileName(date: date).hasSuffix(".rabbo"))
+        XCTAssertTrue(ConfigurationFile.fileName(date: date).hasPrefix("Rabbo 配置 20"))
     }
 
     // MARK: What an import builds

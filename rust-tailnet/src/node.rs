@@ -268,7 +268,7 @@ impl Worker {
     fn build(&mut self) -> Option<()> {
         let cfg = config::identity(&self.home, &self.cfg.hostname)?;
         #[cfg(feature = "lab")]
-        let auth = std::env::var("APPROUTE_LAB_KEY").ok();
+        let auth = std::env::var("RABBO_LAB_KEY").ok();
         #[cfg(not(feature = "lab"))]
         let auth = None;
         self.renewing = cfg.previous_node.is_some();

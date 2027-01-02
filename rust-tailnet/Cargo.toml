@@ -1,5 +1,5 @@
 [package]
-name = "approute-tailnet"
+name = "rabbo-tailnet"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -11,10 +11,10 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 [features]
 # Release scripts never enable the isolated loopback control/DERP fixture.
 lab = ["ts_control/insecure-derp", "ts_control/insecure-keyfetch"]
-bundle = ["dep:approute-rust"]
+bundle = ["dep:rabbo-rust"]
 
 [dependencies]
-approute-rust = { path = "../rust-core", optional = true }
+rabbo-rust = { path = "../rust-core", optional = true }
 ts_control = "=0.7.1"
 ts_http_util = "=0.7.1"
 ts_tka = { package = "geiserx_ts_tka", version = "=0.68.0" }

@@ -39,59 +39,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
-name = "approute-rust"
-version = "0.1.5"
-dependencies = [
- "aes",
- "aho-corasick",
- "base64 0.22.1",
- "blake2",
- "blake3",
- "bytes",
- "chacha20poly1305",
- "chrono",
- "crc32fast",
- "futures-util",
- "h2",
- "h3",
- "h3-quinn",
- "http",
- "http-body-util",
- "httparse",
- "hyper",
- "hyper-util",
- "ipnet",
- "libc",
- "md-5",
- "ml-kem",
- "percent-encoding",
- "quinn",
- "rcgen",
- "regex",
- "ring",
- "rquickjs",
- "rustls-webpki",
- "ruzstd",
- "security-framework",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2",
- "sha3 0.10.9",
- "simple-dns",
- "smoltcp",
- "socket2",
- "time",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "uuid",
- "webpki-roots",
- "x25519-dalek",
- "zeroize",
-]
-
-[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1365,6 +1312,59 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rabbo-rust"
+version = "0.2.0"
+dependencies = [
+ "aes",
+ "aho-corasick",
+ "base64 0.22.1",
+ "blake2",
+ "blake3",
+ "bytes",
+ "chacha20poly1305",
+ "chrono",
+ "crc32fast",
+ "futures-util",
+ "h2",
+ "h3",
+ "h3-quinn",
+ "http",
+ "http-body-util",
+ "httparse",
+ "hyper",
+ "hyper-util",
+ "ipnet",
+ "libc",
+ "md-5",
+ "ml-kem",
+ "percent-encoding",
+ "quinn",
+ "rcgen",
+ "regex",
+ "ring",
+ "rquickjs",
+ "rustls-webpki",
+ "ruzstd",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "sha3 0.10.9",
+ "simple-dns",
+ "smoltcp",
+ "socket2",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "uuid",
+ "webpki-roots",
+ "x25519-dalek",
+ "zeroize",
+]
 
 [[package]]
 name = "rand"

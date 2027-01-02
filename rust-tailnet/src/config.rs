@@ -41,7 +41,7 @@ impl Settings {
     pub fn parse(raw: &str) -> Option<Self> {
         let mut s: Self = serde_json::from_str(raw).ok()?;
         if s.hostname.is_empty() {
-            s.hostname = "approute".into();
+            s.hostname = "rabbo".into();
         }
         if s.hostname.len() > 63
             || s.hostname.starts_with('-')
@@ -187,11 +187,11 @@ pub fn identity(home: &Path, hostname: &str) -> Option<tailscale::Config> {
         cfg.key_state.node_key = key;
     }
     cfg.requested_hostname = Some(hostname.to_owned());
-    cfg.client_name = Some("AppRoute".into());
+    cfg.client_name = Some("Rabbo".into());
     #[cfg(feature = "lab")]
     {
         // A lab artifact can never join a real tailnet.
-        let url = std::env::var("APPROUTE_LAB_CONTROL").ok()?.parse().ok()?;
+        let url = std::env::var("RABBO_LAB_CONTROL").ok()?.parse().ok()?;
         cfg.control_server_url = url;
         if cfg.control_server_url.scheme() != "http"
             || cfg.control_server_url.host_str() != Some("127.0.0.1")
@@ -212,7 +212,7 @@ mod tests {
     fn isolated_identity() {
         use std::os::unix::fs::MetadataExt;
         let root = std::env::temp_dir().join(format!(
-            "approute-ts-test-{}-{}",
+            "rabbo-ts-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

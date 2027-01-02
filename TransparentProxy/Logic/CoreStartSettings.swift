@@ -44,7 +44,7 @@ struct CoreStartSettings: Equatable, Sendable, CustomStringConvertible, CustomDe
 
         var errorDescription: String? {
             switch self {
-            case .missingShareLinks: "No proxy nodes configured. Add share links in AppRoute first."
+            case .missingShareLinks: "No proxy nodes configured. Add share links in Rabbo first."
             case .missingSecret: "The core controller secret is missing from the configuration."
             case let .invalidPort(port): "Invalid core controller port \(port)."
             }
@@ -64,7 +64,7 @@ struct CoreStartSettings: Equatable, Sendable, CustomStringConvertible, CustomDe
     /// `CoreConfigurationKey.outboundMode`; absent or unknown = 规则.
     var outboundMode: OutboundMode
     var routingPaused: Bool
-    /// `CoreConfigurationKey.pendingSelections`: the choices made while AppRoute was off, applied by this start only.
+    /// `CoreConfigurationKey.pendingSelections`: the choices made while Rabbo was off, applied by this start only.
     var pendingSelections: [String: String]
     var controllerPort: Int
     var controllerSecret: String

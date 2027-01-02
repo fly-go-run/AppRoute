@@ -70,7 +70,7 @@ enum FlowDecision {
         /// while routing is paused). The core still restores the domain from the fake IP. Never together with `strictExit`.
         var directExit = false
 
-        /// The flags bitmask `AppRouteCoreOpenTCPWithFlags` takes (bit 0: strict, bit 1: direct).
+        /// The flags bitmask `RabboCoreOpenTCPWithFlags` takes (bit 0: strict, bit 1: direct).
         var coreFlags: UInt32 {
             (strictExit ? CoreFlowFlags.strict : 0) | (directExit ? CoreFlowFlags.direct : 0)
         }
@@ -95,12 +95,12 @@ enum FlowDecision {
     ///   - captiveAssistant: the flow is from the system's Captive Network Assistant.
     ///   - tailnetDestination: the built-in Tailscale is on and the flow's destination is in the tailnet's address range. While the
     ///     core cannot take flows such a flow is closed, never handed to the system (which would send tailnet traffic out the
-    ///     physical interface); a paused routing still hands it back (the owner switched AppRoute off).
+    ///     physical interface); a paused routing still hands it back (the owner switched Rabbo off).
     ///   - fakeIPDestination: enhanced mode: the flow's destination is in the fake-IP range. The system cannot reach such an
     ///     address, so the flow is never handed back to it (see `fakeIPVerdict`).
-    ///   - tailscaleOnly: 仅 Tailscale (TS5): AppRoute is off for everything but the tailnet. The flow goes to the core only when its
+    ///   - tailscaleOnly: 仅 Tailscale (TS5): Rabbo is off for everything but the tailnet. The flow goes to the core only when its
     ///     destination is in the tailnet (closed instead while the core cannot take it); anything else, whatever the app's policy,
-    ///     goes back to the system as with a stopped extension, a fake-IP destination included: with AppRoute off the range may
+    ///     goes back to the system as with a stopped extension, a fake-IP destination included: with Rabbo off the range may
     ///     belong to another client (Shadowrocket and Surge use 198.18.0.0/16 too, its DNS server at 198.18.0.2).
     ///   - localNetwork: TCP only: the destination IP is on the local network and the port is not 53 (`LocalNetwork.contains`);
     ///     the hostname only picks the reason. Ignored for UDP (private unicast UDP stays in the core per datagram).
@@ -129,7 +129,7 @@ enum FlowDecision {
             return Verdict(action: .direct, handling: .direct, reason: FlowReason.protectedClient)
         }
 
-        // 仅 Tailscale is "AppRoute off" for everyone: no policy, strict mode or 禁止联网 applies (a stopped extension enforces none).
+        // 仅 Tailscale is "Rabbo off" for everyone: no policy, strict mode or 禁止联网 applies (a stopped extension enforces none).
         if tailscaleOnly {
             if tailnetDestination {
                 return routing == .coreUnavailable

@@ -52,7 +52,7 @@ struct RoutePreviewResult: Codable, Equatable, Sendable {
     var moduleSource: String?
 }
 
-/// What the core reports (`AppRouteCorePreviewRoute`), decoded tolerantly.
+/// What the core reports (`RabboCorePreviewRoute`), decoded tolerantly.
 struct CorePreviewReport: Decodable, Equatable, Sendable {
     var rule: String?
     var payload: String?

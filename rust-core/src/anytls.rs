@@ -101,7 +101,7 @@ impl Client {
         stream.flush().await?;
 
         let mut opening = Vec::with_capacity(384);
-        let settings = format!("v=2\nclient=AppRoute/1\npadding-md5={}", scheme.digest);
+        let settings = format!("v=2\nclient=Rabbo/1\npadding-md5={}", scheme.digest);
         frame(&mut opening, SETTINGS, 0, settings.as_bytes())?;
         frame(&mut opening, SYN, ID, &[])?;
         let mut target = if udp {

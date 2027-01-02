@@ -1,5 +1,7 @@
-//! Native Linux gateway. Only the dedicated approuted process installs the mark.
+//! Native Linux gateway. Only the dedicated rabbod process installs the mark.
+mod agent;
 mod config;
+mod ctl;
 mod deployment;
 pub(crate) mod gateway;
 mod heap;
@@ -90,15 +92,7 @@ impl crate::gateway::Inbound for Table {
     }
 
     fn present_preview(&self, f: &Flow<'_>, mut result: serde_json::Value) -> serde_json::Value {
-        if f.udp
-            && f.port == 443
-            && matches!(
-                result["outcome"].as_str(),
-                Some("proxy" | "udp-unsupported")
-            )
-        {
-            result["outcome"] = serde_json::json!("quic-blocked");
-        }
+        block_quic(f, &mut result);
         result["rule"] = serde_json::json!(match result["rule"].as_str().unwrap_or_default() {
             "MATCH" => "Match",
             "RULE-SET" => "RuleSet",
@@ -109,6 +103,20 @@ impl crate::gateway::Inbound for Table {
             v => v,
         });
         result
+    }
+}
+
+/// UDP/443 that would leave through a proxy is closed (src/router/tproxy.rs),
+/// so browsers fall back to TCP.
+fn block_quic(f: &Flow<'_>, preview: &mut serde_json::Value) {
+    if f.udp
+        && f.port == 443
+        && matches!(
+            preview["outcome"].as_str(),
+            Some("proxy" | "udp-unsupported")
+        )
+    {
+        preview["outcome"] = serde_json::json!("quic-blocked");
     }
 }
 
@@ -216,7 +224,7 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
     let Loaded { cfg, policy } = loaded;
     let i = &cfg.inbound;
     if cfg.log_level == "debug" {
-        eprintln!("approuted: {}", cfg.summary());
+        eprintln!("rabbod: {}", cfg.summary());
     }
     let host = gateway::Gateway::new(path.to_owned(), cfg.clone(), &policy)?;
     let socks = if i.socks_listen.is_empty() {
@@ -240,7 +248,7 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
     handle.block_on(initial.refresh_bypass());
     let initial_sync = cfg.shadow || monitor::sync_bypass(&initial);
     if !initial_sync && cfg.log_level == "debug" {
-        eprintln!("approuted: waiting for nft bypass set");
+        eprintln!("rabbod: waiting for nft bypass set");
     }
     drop(initial);
     core.state
@@ -293,7 +301,7 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
         .map_err(|e| format!("controller: {e}"))?;
     if cfg.shadow {
         println!(
-            "approuted shadow ready (DNS {}, SOCKS {}, controller {}, state {})",
+            "rabbod shadow ready (DNS {}, SOCKS {}, controller {}, state {})",
             cfg.dns.listen,
             i.socks_listen,
             ctrl,
@@ -301,7 +309,7 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
         );
     } else {
         println!(
-            "approuted ready (TCP REDIRECT {}, UDP TPROXY {})",
+            "rabbod ready (TCP REDIRECT {}, UDP TPROXY {})",
             i.redir_port, i.tproxy_port
         );
     }
@@ -322,10 +330,10 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
             match result {
                 Ok(()) => {
                     if gateway::of(&state).unwrap().cfg.read().unwrap().log_level != "warning" {
-                        eprintln!("approuted: reloaded")
+                        eprintln!("rabbod: reloaded")
                     }
                 }
-                Err(e) => eprintln!("approuted: keeping previous policy: {e}"),
+                Err(e) => eprintln!("rabbod: keeping previous policy: {e}"),
             }
         }
     });
@@ -361,8 +369,14 @@ fn in_memory(dir: &std::path::Path) -> bool {
 /// history; a stop and a WAN change write at once.
 const TRAFFIC_WRITE_MS: u64 = 15 * 60_000;
 
+/// `rabbod ctl …` (AG1): the exit status of the command for agents, or
+/// `None` when the arguments are the daemon's own.
+pub fn ctl(args: &[OsString]) -> Option<u8> {
+    (args.first()? == "ctl").then(|| ctl::main(&args[1..]))
+}
+
 pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
-    let mut path = PathBuf::from("/etc/approuted/config.yaml");
+    let mut path = PathBuf::from("/etc/rabbod/config.yaml");
     let mut check = false;
     let mut shadow = false;
     let mut prepare = false;
@@ -376,7 +390,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             Some("-shadow") => shadow = true,
             Some("-prepare-openwrt") => prepare = true,
             Some("-version") => {
-                println!("approuted-rs {}", env!("CARGO_PKG_VERSION"));
+                println!("rabbod-rs {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             Some("-print-dns-mode") => print_mode = true,
@@ -389,7 +403,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
                     .ok_or("invalid DNS port")?;
                 return probe(port);
             }
-            _ => return Err("unknown approuted argument".into()),
+            _ => return Err("unknown rabbod argument".into()),
         }
     }
     if (shadow || prepare) && (check || print_mode || mode_file.is_some() || (shadow && prepare)) {
@@ -434,7 +448,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             if in_memory(&cfg.home()) {
                 // OpenWrt links /var to /tmp: deploy/r66s/README.md.
                 eprintln!(
-                    "approuted: home_dir {} is in memory: selections, today's traffic and source caches are lost at reboot",
+                    "rabbod: home_dir {} is in memory: selections, today's traffic and source caches are lost at reboot",
                     cfg.home_dir.display()
                 );
             }

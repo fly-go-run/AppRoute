@@ -571,7 +571,7 @@ final class OverviewTests: XCTestCase {
         let card = ExitCardContent.make(isRunning: true, isServing: false, mode: .rule, live: stale, remembered: remembered)
         XCTAssertEqual(card?.name, "日本 Reality")
         XCTAssertNil(card?.delay)
-        XCTAssertEqual(card?.isStopped, false, "AppRoute is on: not grey")
+        XCTAssertEqual(card?.isStopped, false, "Rabbo is on: not grey")
     }
 
     // MARK: flags

@@ -34,7 +34,7 @@ def packages(tailnet):
             identifiers = set(re.findall(r"[A-Za-z0-9.-]+", license_id)) - {"AND", "OR", "WITH"}
             if not identifiers or identifiers - ALLOWED or name == "dyn-eq":
                 raise ValueError(f"{target}: review dependency {package} ({license_id})")
-            if name in {"approute-rust", "approute-tailnet"}:
+            if name in {"rabbo-rust", "rabbo-tailnet"}:
                 if license_id != "MIT":
                     raise ValueError(f"{package} must declare MIT")
                 continue

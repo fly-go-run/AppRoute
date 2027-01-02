@@ -216,7 +216,7 @@ extension RouteModule {
          RouteModule(text: #"""
             #!name=本机调试
 
-            [AppRoute]
+            [Rabbo]
             http-hosts = demo.example.test
 
             [Map Local]

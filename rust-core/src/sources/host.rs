@@ -142,9 +142,9 @@ pub(crate) fn without_sources(json: &str) -> Result<String, String> {
         .iter()
         .map(|r| {
             let nothing = match r.behavior.as_str() {
-                "domain" => "approute.invalid",
+                "domain" => "rabbo.invalid",
                 "ipcidr" => "192.0.2.255/32",
-                _ => "DOMAIN,approute.invalid",
+                _ => "DOMAIN,rabbo.invalid",
             };
             let def = json!({"behavior": r.behavior, "payload": [nothing]});
             (r.name.clone(), def)
@@ -622,7 +622,7 @@ mod tests {
     // are those of the start: the servers the host sent since stay.
     #[test]
     fn a_refresh_keeps_the_dns_servers_the_host_sent_since() {
-        let dir = std::env::temp_dir().join(format!("approute-host-dns-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-host-dns-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let url = "https://example.com/s";
@@ -830,7 +830,7 @@ mod apple_tests {
     // fails, and so does every later one.
     #[test]
     fn stopping_the_core_cancels_its_source_downloads() {
-        let dir = std::env::temp_dir().join(format!("approute-host-stop-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-host-stop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // Accepts and never answers: each download would wait for its timeout.
@@ -870,7 +870,7 @@ mod apple_tests {
     // tells the event hook which app-policy targets name nothing now.
     #[test]
     fn an_import_keeps_the_quota_and_a_refresh_is_announced() {
-        let dir = std::env::temp_dir().join(format!("approute-host-apple-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-host-apple-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let url = "https://example.com/a";

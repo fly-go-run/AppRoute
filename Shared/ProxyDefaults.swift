@@ -23,7 +23,7 @@ enum ProxyDefaults {
         (86400, "24 小时"),
         (-1, "不自动更新"),
     ]
-    static let base = "https://github.com/fly-go-run/approute-rules/raw/release"
+    static let base = "https://github.com/fly-go-run/rabbo-rules/raw/release"
     static let services: [(name: String, initial: String)] = [
         ("Claude", "其他国外 AI"),
         ("OpenAI", "其他国外 AI"),

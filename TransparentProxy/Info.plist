@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>AppRoute Proxy</string>
+	<string>Rabbo Proxy</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,11 +21,11 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSSystemExtensionUsageDescription</key>
-	<string>AppRoute 通过透明代理识别每条网络连接所属的应用。</string>
+	<string>Rabbo 通过透明代理识别每条网络连接所属的应用。</string>
 	<key>NetworkExtension</key>
 	<dict>
 		<key>NEMachServiceName</key>
-		<string>$(TeamIdentifierPrefix)$(APPROUTE_EXTENSION_BUNDLE_ID)</string>
+		<string>$(TeamIdentifierPrefix)$(RABBO_EXTENSION_BUNDLE_ID)</string>
 		<key>NEProviderClasses</key>
 		<dict>
 			<key>com.apple.networkextension.app-proxy</key>

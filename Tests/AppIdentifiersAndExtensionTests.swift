@@ -3,14 +3,14 @@ import XCTest
 
 final class AppIdentifiersAndExtensionTests: XCTestCase {
     func testResolveMacAppBundleID() {
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "org.approute.AppRoute"), "org.approute.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.AppRoute.TransparentProxy"), "com.example.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.AppRoute.iOS"), "com.example.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.AppRoute.iOS.PacketTunnel"), "com.example.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.AppRoute.Tests"), "com.example.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.apple.dt.xctest.tool"), "org.approute.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: nil), "org.approute.AppRoute")
-        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: ""), "org.approute.AppRoute")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "top.recodex.Rabbo"), "top.recodex.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.Rabbo.TransparentProxy"), "com.example.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.Rabbo.iOS"), "com.example.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.Rabbo.iOS.PacketTunnel"), "com.example.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.example.Rabbo.Tests"), "com.example.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: "com.apple.dt.xctest.tool"), "top.recodex.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: nil), "top.recodex.Rabbo")
+        XCTAssertEqual(AppIdentifiers.resolveMacAppBundleID(from: ""), "top.recodex.Rabbo")
     }
 
     func testExtensionDeactivationStateProperties() {
@@ -39,10 +39,10 @@ final class AppIdentifiersAndExtensionTests: XCTestCase {
     }
 
     func testAppLocationCheck() {
-        XCTAssertTrue(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Applications/AppRoute.app")))
-        XCTAssertTrue(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Applications/Utilities/AppRoute.app")))
-        XCTAssertFalse(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Users/alice/Downloads/AppRoute.app")))
-        XCTAssertFalse(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Volumes/AppRoute/AppRoute.app")))
-        XCTAssertFalse(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Users/alice/Applications/AppRoute.app")))
+        XCTAssertTrue(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Applications/Rabbo.app")))
+        XCTAssertTrue(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Applications/Utilities/Rabbo.app")))
+        XCTAssertFalse(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Users/alice/Downloads/Rabbo.app")))
+        XCTAssertFalse(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Volumes/Rabbo/Rabbo.app")))
+        XCTAssertFalse(AppLocationCheck.isInApplicationsFolder(URL(fileURLWithPath: "/Users/alice/Applications/Rabbo.app")))
     }
 }

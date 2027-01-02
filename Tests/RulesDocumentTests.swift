@@ -92,7 +92,7 @@ final class RulesDocumentTests: XCTestCase {
         try document.addCustom(rule(.domainSuffix, "*.Corp.Example.com", note: " 公司 "))
         XCTAssertEqual(document.text, "# 公司\nDOMAIN-SUFFIX,corp.example.com,DIRECT\n\n" + defaultRules)
         try document.addCustom(rule(.process, "curl", "REJECT"))
-        XCTAssertTrue(document.text.hasPrefix("PROCESS-NAME,curl,REJECT\n# 公司\nDOMAIN-SUFFIX,corp.example.com,DIRECT\n\n# AppRoute"))
+        XCTAssertTrue(document.text.hasPrefix("PROCESS-NAME,curl,REJECT\n# 公司\nDOMAIN-SUFFIX,corp.example.com,DIRECT\n\n# Rabbo"))
         XCTAssertEqual(RulesDocument(parsing: document.text).customRows.count, 2)
     }
 
@@ -378,7 +378,7 @@ final class ReferencedTargetsTests: XCTestCase {
         DOMAIN-SUFFIX,corp.example.com,公司网络
         AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
         PROCESS-NAME-REGEX,^tool{1,3}$,韩国节点
-        # AppRoute 内置默认规则
+        # Rabbo 内置默认规则
         RULE-SET,geosite-cn,DIRECT
         RULE-SET,geosite-netflix,流媒体
         MATCH,节点选择
@@ -393,7 +393,7 @@ final class ReferencedTargetsTests: XCTestCase {
     func testOnlyAnEmptyGroupSomethingPointsAtIsListed() {
         let text = """
         PROCESS-NAME-REGEX,^tool{1,3}$,韩国节点
-        # AppRoute 内置默认规则
+        # Rabbo 内置默认规则
         MATCH,节点选择
         """
         let app = AppPolicy(match: .executable(path: "/usr/bin/curl"), displayName: "curl", action: .proxy(target: "台湾节点"))

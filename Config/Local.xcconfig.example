@@ -4,4 +4,4 @@
 // System Extensions on macOS require a paid Apple Developer Program membership.
 
 DEVELOPMENT_TEAM = YOUR_TEAM_ID
-APPROUTE_BUNDLE_PREFIX = com.example
+RABBO_BUNDLE_PREFIX = com.example

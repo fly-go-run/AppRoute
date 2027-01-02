@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsTabView: View {
     @Bindable var manager: IOSProxyManager
 
-    #if APPROUTE_REVIEW_DEMO
+    #if RABBO_REVIEW_DEMO
     @State private var demoModules = IOSDemoLaunch.show?.hasPrefix("module") == true
     @State private var demoTailscale = IOSDemoLaunch.show?.hasPrefix("tailscale") == true
     #endif
@@ -84,7 +84,7 @@ struct SettingsTabView: View {
             }
             .iosTabContentTop()
             .navigationTitle("设置")
-            #if APPROUTE_REVIEW_DEMO
+            #if RABBO_REVIEW_DEMO
             .navigationDestination(isPresented: $demoModules) { IOSModulesView(manager: manager) }
             .navigationDestination(isPresented: $demoTailscale) { TailscaleSettingsView(manager: manager) }
             #endif
@@ -114,7 +114,7 @@ struct TailscaleSettingsView: View {
                 ))
                 if manager.tailscaleEnabled {
                     LabeledContent("设备名") {
-                        TextField("approute-iphone", text: $hostnameDraft)
+                        TextField("rabbo-iphone", text: $hostnameDraft)
                             .multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -124,9 +124,9 @@ struct TailscaleSettingsView: View {
                 }
             } footer: {
                 if locked {
-                    Text("断开 AppRoute 后可更改")
+                    Text("断开 Rabbo 后可更改")
                 } else if manager.tailscaleEnabled {
-                    Text("连接 AppRoute 后运行")
+                    Text("连接 Rabbo 后运行")
                 }
             }
             .disabled(locked)

@@ -5,9 +5,9 @@ import Foundation
 /// messages, never in the profile, the rules, a log or a message shown to the owner.
 extension ProxyController {
     /// Why a rule set cannot be read or its source changed now, in the one wording the add and edit sheets use: `内核未运行` while the
-    /// switch is on, `AppRoute 已关闭` while it is off. nil when the core serves.
+    /// switch is on, `Rabbo 已关闭` while it is off. nil when the core serves.
     var ruleSetReadingUnavailable: String? {
-        return isCoreServing ? nil : (isRunning ? "内核未运行" : "AppRoute 已关闭")
+        return isCoreServing ? nil : (isRunning ? "内核未运行" : "Rabbo 已关闭")
     }
 
     /// Downloads the address through the extension's core and says what it is. `behavior` and `format` are the owner's corrections

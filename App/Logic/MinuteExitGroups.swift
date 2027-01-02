@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a live core connection leaves AppRoute, as 概览's 最近 1 分钟 reads it: the outermost group and the final node of its chain,
+/// Where a live core connection leaves Rabbo, as 概览's 最近 1 分钟 reads it: the outermost group and the final node of its chain,
 /// or 直连. A hidden `X · 可回退` wrapper is folded into `X`, as everywhere else (`ChainReading`).
 struct MinuteExit: Hashable, Sendable {
     /// nil when a rule points straight at a node, and for 直连.

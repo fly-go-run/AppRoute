@@ -80,25 +80,25 @@ enum NodeFlag {
     }
 }
 
-/// What the exit card of 概览 shows: the node 节点选择 uses (or will use), its delay, and whether AppRoute is running.
+/// What the exit card of 概览 shows: the node 节点选择 uses (or will use), its delay, and whether Rabbo is running.
 struct ExitCardContent: Equatable {
     var name: String
     var flag: String?
-    /// nil: 直连, a node that is not measured, or AppRoute off.
+    /// nil: 直连, a node that is not measured, or Rabbo off.
     var delay: DelayState?
     /// When `delay` was measured, only while it is outdated (`DelayFreshness`).
     var delayOutdatedAt: Date? = nil
     /// The group's name under the hero; nil in 直连 mode.
     var groupLabel: String?
-    /// AppRoute is off: the card says what the next start will use, with 已停止 below.
+    /// Rabbo is off: the card says what the next start will use, with 已停止 below.
     var isStopped: Bool
 
     /// nil when there is no 节点选择 (the card is absent).
     /// - Parameters:
-    ///   - live: the groups the running core lists; `remembered` the ones kept from the last run (UX10), used while AppRoute is off
+    ///   - live: the groups the running core lists; `remembered` the ones kept from the last run (UX10), used while Rabbo is off
     ///     and until the core has listed its own.
     ///   - isServing: the core answers now. While it is starting, reconnecting or has crashed, the groups it listed last are
-    ///     stale: the remembered choice is shown, not grey (AppRoute is on) and without a delay.
+    ///     stale: the remembered choice is shown, not grey (Rabbo is on) and without a delay.
     static func make(isRunning: Bool, isServing: Bool = true, mode: OutboundMode, live: [GroupSnapshot],
                      remembered: [GroupSnapshot]) -> ExitCardContent? {
         let name = CoreDefaults.selectGroup

@@ -4,7 +4,7 @@ import Foundation
 /// Who may read the extension's log files (`flows.jsonl`, its rotated copy, `core-crash.log`): they hold hostnames and
 /// app names, so not every local user. The extension runs as root; the owner's app runs as an admin user, so the group
 /// is `admin` (gid 80) and the mode 0640. A non-admin Mac user would not be able to read the log and would need another
-/// delivery path (e.g. a mach service) -- AppRoute is used by its owner on an admin account for now.
+/// delivery path (e.g. a mach service) -- Rabbo is used by its owner on an admin account for now.
 enum LogFileAccess {
     static let mode: mode_t = 0o640
     static let adminGroup: gid_t = 80

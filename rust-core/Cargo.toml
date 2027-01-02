@@ -1,6 +1,6 @@
 [package]
-name = "approute-rust"
-version = "0.1.5"
+name = "rabbo-rust"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -9,13 +9,13 @@ publish = false
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [[bin]]
-name = "approute-rs"
+name = "rabbo-rs"
 path = "src/main.rs"
 required-features = ["proxy"]
 
 [[bin]]
-name = "approuted"
-path = "src/bin/approuted.rs"
+name = "rabbod"
+path = "src/bin/rabbod.rs"
 required-features = ["router"]
 
 [features]
@@ -113,7 +113,7 @@ incremental = false
 
 # Recent Darwin loaders reject misaligned string pools left by post-link
 # stripping. The release profile already generates no debug info.
-[profile.release.package.approute-rust]
+[profile.release.package.rabbo-rust]
 strip = "none"
 
 # The same dyld alignment rule applies to host proc-macros when the

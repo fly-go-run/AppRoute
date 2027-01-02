@@ -1,4 +1,4 @@
-#import "approutecore.h"
+#import "rabbocore.h"
 #import <arpa/inet.h>
 #import <netinet/in.h>
 #import <resolv.h>
@@ -6,8 +6,8 @@
 #import <string.h>
 
 /// Reads the current iOS system DNS resolver IP addresses via libresolv (res_9_ninit/res_9_getservers),
-/// skipping loopback and AppRoute's own tunnel DNS endpoints, and writes a comma-separated list into `out`.
-static inline int approute_ios_system_dns(char *out, size_t outCap) {
+/// skipping loopback and Rabbo's own tunnel DNS endpoints, and writes a comma-separated list into `out`.
+static inline int rabbo_ios_system_dns(char *out, size_t outCap) {
     if (!out || outCap == 0) {
         return 0;
     }

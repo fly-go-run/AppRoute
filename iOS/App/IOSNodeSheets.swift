@@ -81,7 +81,7 @@ struct IOSNodeFormSheet: View {
             } message: {
                 Text(failure ?? "")
             }
-            #if APPROUTE_REVIEW_DEMO
+            #if RABBO_REVIEW_DEMO
             .onAppear {
                 if IOSDemoLaunch.show == "node-form-error" { model.attempted = true }
             }

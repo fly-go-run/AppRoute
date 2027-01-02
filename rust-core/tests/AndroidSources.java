@@ -65,13 +65,13 @@ public final class AndroidSources {
     private static boolean keyUnsaved;
 
     /** The Kotlin SourceHome: a temporary directory, a fixed key, the 0.x cache above. */
-    public static final class Home implements org.approute.android.SourceHome {
+    public static final class Home implements top.recodex.rabbo.SourceHome {
         public File getDir() { return dir; }
-        public org.approute.android.SourceKey key() {
-            if (!keyUnsaved) return new org.approute.android.SourceKey(KEY.clone(), true);
+        public top.recodex.rabbo.SourceKey key() {
+            if (!keyUnsaved) return new top.recodex.rabbo.SourceKey(KEY.clone(), true);
             byte[] fresh = new byte[32];
             new SecureRandom().nextBytes(fresh);
-            return new org.approute.android.SourceKey(fresh, false);
+            return new top.recodex.rabbo.SourceKey(fresh, false);
         }
         public boolean getHasLegacy() { return legacyPresent; }
         public Pair<byte[], Long> legacy(String digest) {
@@ -125,7 +125,7 @@ public final class AndroidSources {
     }
 
     private static Object mode(String name) throws Exception {
-        return Class.forName("org.approute.android.Mode").getField(name).get(null);
+        return Class.forName("top.recodex.rabbo.Mode").getField(name).get(null);
     }
 
     // configure plus what open does after it with the committed document.
@@ -200,7 +200,7 @@ public final class AndroidSources {
             File[] files = dir.listFiles();
             if (files != null) for (File f : files) if (f.isFile()) f.delete();
         }
-        dir = Files.createTempDirectory("approute-android-sources").toFile();
+        dir = Files.createTempDirectory("rabbo-android-sources").toFile();
         legacy.clear();
         legacyReads = 0;
         legacyDrops = 0;
@@ -238,7 +238,7 @@ public final class AndroidSources {
     }
 
     public static void main(String[] args) throws Exception {
-        tunnel = Class.forName("org.approute.android.RustTunnel").getField("INSTANCE").get(null);
+        tunnel = Class.forName("top.recodex.rabbo.RustTunnel").getField("INSTANCE").get(null);
         new SecureRandom().nextBytes(KEY);
         Function0<Object> home = Home::new;
         set("sourceHome", home);
@@ -477,7 +477,7 @@ public final class AndroidSources {
     }
 
     private static void keyRecovery() {
-        var loader = org.approute.android.SourceKey.Companion;
+        var loader = top.recodex.rabbo.SourceKey.Companion;
         for (int size = 0; size < 60; ++size) {
             byte[][] disk = { new byte[size] };
             var recovered = loader.load(() -> disk[0], b -> { throw new AssertionError("short"); },
@@ -594,10 +594,10 @@ public final class AndroidSources {
         String row = "{\"date\":\"" + java.time.LocalDate.now() + "\",\"proxy\":4096}";
         control("{\"op\":\"importTraffic\",\"days\":[" + row + "]}");
         check(control("{\"op\":\"trafficDays\"}").getJSONObject("today").getLong("proxy") == 4096, "imported");
-        var sample = (org.approute.android.Traffic) call("stats");
+        var sample = (top.recodex.rabbo.Traffic) call("stats");
         check(sample.getToday() == 4096, "compact mobile traffic uses the same ledger");
         check(!(Boolean) call("sessionActive"), "a held core without a tunnel is inactive");
-        check(call("today").equals(new org.approute.android.Today(4096, 0)), "the overview reads it without a tunnel");
+        check(call("today").equals(new top.recodex.rabbo.Today(4096, 0)), "the overview reads it without a tunnel");
         call("network", true, null, true);
         File file = new File(dir, "traffic.v1.json");
         check(file.isFile(), "written at once by the import and the network event");
@@ -607,7 +607,7 @@ public final class AndroidSources {
         check(start(doc("good")), "restart");
         check(control("{\"op\":\"trafficDays\"}").getJSONObject("today").getLong("proxy") == 4096,
             "the day survives a restart");
-        check(call("today").equals(new org.approute.android.Today(4096, 0)), "and after a restart");
+        check(call("today").equals(new top.recodex.rabbo.Today(4096, 0)), "and after a restart");
         // The core keeps the offset it was given; a new zone or a summer-time switch reaches it when the host
         // next reads today's traffic. UTC+14 and UTC-12 never share a date.
         java.util.TimeZone before = java.util.TimeZone.getDefault();
@@ -694,7 +694,7 @@ public final class AndroidSources {
         cache("other", OTHER, 0);
         check((Boolean) call("mode", mode("GLOBAL")), "subscription back");
         check(selected(select).equals("b1 · other"), "choice applies again");
-        check(((org.approute.android.Traffic) call("stats")).getExit().equals("b1 · other"),
+        check(((top.recodex.rabbo.Traffic) call("stats")).getExit().equals("b1 · other"),
             "compact notification uses the live selection");
 
         // (b) A live apply renames the chosen node (same server and port); a group of the profile names it too.
@@ -707,7 +707,7 @@ public final class AndroidSources {
         cache("good", GOOD.replace("name: a1,", "name: a1-renamed,"), 0);
         check((Boolean) call("mode", mode("GLOBAL")), "apply with the renamed node");
         check(selected(select).equals("a1-renamed · good"), "core follows the rename");
-        check(((org.approute.android.Traffic) call("stats")).getExit().equals("a1-renamed · good"),
+        check(((top.recodex.rabbo.Traffic) call("stats")).getExit().equals("a1-renamed · good"),
             "compact notification follows the rename");
         JSONObject last = saved.get(saved.size() - 1).getJSONObject("profile").getJSONArray("groups").getJSONObject(0);
         check(last.getString("initial").equals("a1-renamed · good")

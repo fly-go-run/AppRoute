@@ -3,7 +3,7 @@ import Foundation
 
 /// A core association a DNS flow can use (what `UDPFlowPump` needs, plus the bookkeeping around it).
 struct DNSCoreLeg: Sendable {
-    /// The app side of the datagram socket pair (`AppRouteCoreOpenUDP`); the owner's pump takes it over.
+    /// The app side of the datagram socket pair (`RabboCoreOpenUDP`); the owner's pump takes it over.
     var fd: Int32
     /// Called once, before the pump starts: registers the leg's handle so a policy change reaches it. A change that already
     /// landed may end the leg from inside this call; the owner then moves to local mode.
@@ -26,7 +26,7 @@ enum DNSFlowDecision {
     case hold(expired: @Sendable () -> UUID?)
 }
 
-/// DNS4: owns a UDP/53 flow of an app for its whole life, so AppRoute never ends it because of the core or a policy.
+/// DNS4: owns a UDP/53 flow of an app for its whole life, so Rabbo never ends it because of the core or a policy.
 ///
 /// Why: a stub resolver (`mDNSResponder`) adopts one query socket for many lookups; ending that socket while the core was
 /// unavailable correlated with a name that stayed broken for 15 minutes. The owner holds the flow and its only read loop,

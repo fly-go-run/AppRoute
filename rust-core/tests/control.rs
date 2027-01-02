@@ -1,5 +1,5 @@
 #![cfg(feature = "proxy")]
-use approute_rust::Core;
+use rabbo_rust::Core;
 use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
@@ -206,6 +206,53 @@ fn local_controller_auth_and_compatibility() {
         fetch("DELETE", "/connections/42", "local-secret", "").0,
         "404"
     );
+}
+
+#[test]
+fn an_entry_on_another_server_drops_only_its_landings_measurements() {
+    let node = |name: &str, kind: &str, server: &str| {
+        let mut n = json!({"name":name,"type":kind,"server":server,"port":9});
+        if kind == "trojan" {
+            n["password"] = json!("secret-123");
+        }
+        n
+    };
+    let config = |entry: &str, spare: &str| {
+        json!({"version":1,"nodes":[
+                node("entry", "socks5", entry), node("spare", "socks5", spare),
+                node("landing", "trojan", "127.0.0.1"), node("behind-group", "trojan", "127.0.0.1"),
+                node("other", "socks5", "127.0.0.1")],
+            "groups":[{"name":"auto","type":"fallback","members":["entry","spare"],"url":"http://127.0.0.1/","interval":3600}],
+            "chains":[{"node":"landing","via":"entry"},{"node":"behind-group","via":"auto"}],
+            "rules":"MATCH,landing"})
+        .to_string()
+    };
+    let core = Core::start(&config("127.0.0.1", "127.0.0.1")).unwrap();
+    let port = core.listen(0, "fixture").unwrap();
+    let ids = || {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(
+            b"GET /proxies HTTP/1.1\r\nAuthorization: Bearer fixture\r\nContent-Length: 0\r\n\r\n",
+        )
+        .unwrap();
+        let mut raw = String::new();
+        s.read_to_string(&mut raw).unwrap();
+        let body: Value = serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+        ["entry", "landing", "behind-group", "other"]
+            .map(|name| body["proxies"][name]["probeID"].as_u64().unwrap())
+    };
+    let first = ids();
+    core.apply(&config("127.0.0.1", "127.0.0.1")).unwrap();
+    assert_eq!(ids(), first, "nothing changed");
+    core.apply(&config("127.0.0.1", "127.0.0.2")).unwrap();
+    assert_eq!(ids(), first, "a member the entry group does not use");
+    core.apply(&config("127.0.0.3", "127.0.0.2")).unwrap();
+    let moved = ids();
+    assert_ne!(moved[0], first[0]);
+    assert_ne!(moved[1], first[1], "the landing behind the moved entry");
+    assert_ne!(moved[2], first[2], "the landing behind the entry group");
+    assert_eq!(moved[3], first[3], "a node that has no part in it");
 }
 
 #[test]

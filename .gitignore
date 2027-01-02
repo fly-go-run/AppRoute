@@ -10,7 +10,7 @@
 .build-test/
 .build/
 /.claude/worktrees/
-AppRoute.xcodeproj/
+Rabbo.xcodeproj/
 Config/Local.xcconfig
 DerivedData/
 tools/*/.build/

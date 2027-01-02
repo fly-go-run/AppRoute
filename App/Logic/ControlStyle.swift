@@ -1,20 +1,50 @@
 import AppKit
 
-/// The neutral segmented control (DS1, DS2): a grey track with a white pill for the selected segment (white at about 22 % in
+/// The blue of the app icon (RB1): every neutral fill and hairline of the Mac app is this blue at a low opacity instead of grey.
+enum IconTint {
+    /// The icon's background, `#0063DC`; also the accent colour in light mode.
+    static let light = NSColor(srgbRed: 0, green: 99 / 255, blue: 220 / 255, alpha: 1)
+    /// The shade on the rabbit's fur: over a dark window the icon's own blue would only darken it.
+    static let dark = NSColor(srgbRed: 158 / 255, green: 194 / 255, blue: 1, alpha: 1)
+
+    /// The window under every page: white with a trace of the blue, a blue-black in dark mode.
+    static let canvas = dynamic(light: NSColor(srgbRed: 253 / 255, green: 254 / 255, blue: 1, alpha: 1),
+                                dark: NSColor(srgbRed: 24 / 255, green: 27 / 255, blue: 35 / 255, alpha: 1))
+
+    /// The bar at the foot of an inspector: the colour the inspector has over its material.
+    static let pane = dynamic(light: NSColor(srgbRed: 237 / 255, green: 242 / 255, blue: 250 / 255, alpha: 1),
+                              dark: NSColor(srgbRed: 43 / 255, green: 46 / 255, blue: 54 / 255, alpha: 1))
+
+    /// Every second row of 连接, a little fainter than a card.
+    static let stripe = dynamic(light: light.withAlphaComponent(0.045), dark: dark.withAlphaComponent(0.06))
+
+    /// Cards and tiles of the menu bar panel.
+    static let panelFill = NSColor(name: nil) { appearance in
+        let match = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+        switch match {
+        case .darkAqua: return dark.withAlphaComponent(0.10)
+        case .accessibilityHighContrastDarkAqua: return dark.withAlphaComponent(0.20)
+        case .accessibilityHighContrastAqua: return light.withAlphaComponent(0.16)
+        default: return light.withAlphaComponent(0.075)
+        }
+    }
+
+    static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
+    }
+}
+
+/// The neutral segmented control (DS1, DS2): a pale blue track (`IconTint`) with a white pill for the selected segment (white at about 22 % in
 /// dark), never the accent fill, like the mockup's `--seg` and `--seg-on`. Dynamic colours resolve with the appearance of the
 /// view they are drawn in, so the look does not depend on the window being key.
 enum NeutralSegmentColors {
     static let lightPill = NSColor.white
     static let darkPill = NSColor.white.withAlphaComponent(0.22)
-    static let lightTrack = NSColor.black.withAlphaComponent(0.07)
-    static let darkTrack = NSColor.white.withAlphaComponent(0.10)
+    static let lightTrack = IconTint.light.withAlphaComponent(0.11)
+    static let darkTrack = IconTint.dark.withAlphaComponent(0.13)
 
-    static let pill = dynamic(light: lightPill, dark: darkPill)
-    static let track = dynamic(light: lightTrack, dark: darkTrack)
-
-    private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
-        NSColor(name: nil) { appearance in appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
-    }
+    static let pill = IconTint.dynamic(light: lightPill, dark: darkPill)
+    static let track = IconTint.dynamic(light: lightTrack, dark: darkTrack)
 }
 
 /// The choice logic of the segmented control, apart from the view so it can be tested.

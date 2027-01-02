@@ -8,7 +8,7 @@ enum NodesRoute: Hashable {
 /// 节点: the main select group as small cards. 自动选择 and 直连 first, then the nodes one section per source (手动添加, each
 /// subscription, each local source), then the other policy groups as a list. A subscription's and an imported file's actions
 /// are in its title's ⋯ menu; a manual node's in its own context menu (手动添加 has no ⋯: each action has one entry). While
-/// AppRoute is off the same tiles come from the groups the core listed last time (IUI2), without latency; a page that never ran
+/// Rabbo is off the same tiles come from the groups the core listed last time (IUI2), without latency; a page that never ran
 /// lists only what is saved: the manual nodes' names and the subscriptions, each with its ⋯.
 struct NodesTabView: View {
     @Bindable var manager: IOSProxyManager
@@ -27,7 +27,7 @@ struct NodesTabView: View {
     @State private var pendingLineDeletion: Int? = nil
     /// Why a source could not be deleted.
     @State private var deletionRefusal: String? = nil
-    #if APPROUTE_REVIEW_DEMO
+    #if RABBO_REVIEW_DEMO
     @State private var demoShown = false
     #endif
 
@@ -144,7 +144,7 @@ struct NodesTabView: View {
             }
             .fileImporter(
                 isPresented: $showFileImporter,
-                allowedContentTypes: [.approuteConfiguration, .json]
+                allowedContentTypes: [.rabboConfiguration, .json]
             ) { result in
                 if case .success(let url) = result {
                     // Defer one runloop turn so UIKit finishes dismissing UIDocumentPickerViewController before presenting our sheet/alert.
@@ -436,7 +436,7 @@ struct NodesTabView: View {
 
     /// Review build only (`-demoShow`): open a page, a sheet or a scroll position without a tap.
     private func showDemo(_ scroller: ScrollViewProxy) {
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         guard !demoShown, let show = IOSDemoLaunch.show else { return }
         demoShown = true
         switch show {
@@ -579,7 +579,7 @@ private struct AddLinksSheet: View {
                     .disabled(count == 0)
                 }
             }
-            #if APPROUTE_REVIEW_DEMO
+            #if RABBO_REVIEW_DEMO
             .onAppear {
                 if IOSDemoLaunch.show == "add-links-filled" {
                     text = "anytls://pw@node1.example.com:443#新加坡%20AnyTLS\nvless://00000000-0000-4000-8000-000000000002@node4.example.com:443?security=reality#东京%20Reality\nhysteria2://pw@node3.example.com:443#66cloud%20Hysteria%202\nhttps://example.com/sub\nvless://broken"

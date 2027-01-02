@@ -10,7 +10,6 @@ struct OverviewPage: View {
     @EnvironmentObject private var controller: ProxyController
     @EnvironmentObject private var problems: ProblemCenter
     @Environment(NavigationModel.self) private var nav
-    @Environment(\.colorScheme) private var scheme
     @State private var model = OverviewModel()
     @State private var check = NetworkCheck()
     @State private var windowVisible = true
@@ -30,7 +29,7 @@ struct OverviewPage: View {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(OverviewHealthSection.scrollID) }
             }
         }
-        .background(CalmTheme.canvas(scheme))
+        .background(CalmTheme.canvas)
         .scrollBounceBehavior(.basedOnSize)
         .background(WindowVisibility { visibility.set($0 || LaunchOptions.background); windowVisible = $0 })
         // A `--background` fixture window is placed off screen, which the system reports as not visible: review would never sample.
@@ -54,7 +53,7 @@ struct OverviewPage: View {
         if controller.needsNodes {
             // Nothing to route through yet: one empty state with the two ways out.
             ContentUnavailableView {
-                Label("还没有节点", systemImage: "network")
+                Label { Text("还没有节点") } icon: { Image(.rabbitRoundAsleep).accessibilityHidden(true) }
             } actions: {
                 Button("添加订阅…") { nav.subscriptionSheet = SubscriptionSheetRequest() }
                     .buttonStyle(.borderedProminent)
@@ -270,7 +269,7 @@ private struct OverviewSampler: View {
 // MARK: Tiles
 
 /// Exit, network and today as one row of equal tiles (one column when narrow); whichever is absent leaves its width to the others.
-/// While AppRoute is off the network tile is absent: it is live, and nothing live is shown then (IA §0).
+/// While Rabbo is off the network tile is absent: it is live, and nothing live is shown then (IA §0).
 private struct OverviewTiles: View {
     let model: OverviewModel
     let isActive: Bool
@@ -286,16 +285,22 @@ private struct OverviewTiles: View {
         let showsNetwork = isServing && controller.sessionEvents.hasReadNetwork
         let today = controller.todayTrafficShown
         if exit != nil || showsNetwork || today != nil {
+            // The row is chosen by the tiles' minimum width, never by their text: a live rate one digit longer would turn the page.
+            let rowWidth = Tile.rowWidth(count: [exit != nil, showsNetwork, today != nil].count(where: \.self))
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { tiles(exit, showsNetwork, today) }
-                VStack(spacing: 12) { tiles(exit, showsNetwork, today) }
+                HStack(spacing: Tile.spacing) { tiles(exit, showsNetwork, today) }
+                    .frame(minWidth: rowWidth, idealWidth: rowWidth, maxWidth: .infinity)
+                VStack(spacing: Tile.spacing) { tiles(exit, showsNetwork, today) }
             }
         }
     }
 
     @ViewBuilder private func tiles(_ exit: ExitCardContent?, _ showsNetwork: Bool, _ today: TrafficToday?) -> some View {
         if let exit {
-            Button { nav.showGroup(CoreDefaults.selectGroup) } label: { OverviewExitTile(content: exit) }
+            Button { nav.showGroup(CoreDefaults.selectGroup) } label: {
+                OverviewExitTile(content: exit)
+                    .background(alignment: .bottomTrailing) { PeekingRabbit(isAwake: !exit.isStopped) }
+            }
                 .buttonStyle(SurfaceButtonStyle())
                 .help(exit.isStopped && exit.groupLabel != nil ? "开启后使用 \(exit.name)" : "打开节点选择")
                 .frame(minWidth: Tile.minWidth)
@@ -309,12 +314,33 @@ private struct OverviewTiles: View {
     }
 }
 
+/// The app icon's rabbit looking over the node tile's bottom edge: asleep while Rabbo is off (RB1).
+/// Its ears end under the value's line, so a node name of any length runs above them, and the footer's words stay left of it.
+private struct PeekingRabbit: View {
+    let isAwake: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Image(.rabbitPeekAsleep).opacity(isAwake ? 0 : 1)
+            Image(.rabbitPeekAwake).opacity(isAwake ? 1 : 0)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isAwake)
+        .padding(.trailing, 4)
+        .accessibilityHidden(true)
+    }
+}
+
 private enum Tile {
     static let minWidth: CGFloat = 176
+    static let spacing: CGFloat = 12
     static let height: CGFloat = 112
     /// The one large value of every tile; its unit and the arrow before a rate are the detail-title size.
     static let valueSize: CGFloat = 26
     static let unitSize: CGFloat = 15
+
+    /// The narrowest row of `count` tiles.
+    static func rowWidth(count: Int) -> CGFloat { CGFloat(count) * minWidth + CGFloat(max(count - 1, 0)) * spacing }
 }
 
 /// A label, one large value and a footer, each line at the same height in every tile so the three read across. Any line may be empty.
@@ -365,7 +391,7 @@ private struct BigNumber: View {
     }
 }
 
-/// The node 节点选择 uses (or will use, while AppRoute is off: it can still be changed, so it is not grey), as the tile's one large value.
+/// The node 节点选择 uses (or will use, while Rabbo is off: it can still be changed, so it is not grey), as the tile's one large value.
 private struct OverviewExitTile: View {
     let content: ExitCardContent
 
@@ -396,7 +422,7 @@ private struct OverviewExitTile: View {
     }
 }
 
-/// The network this Mac is on and the rates through AppRoute, with a minute of history drawn beside the rate. Present only while the core
+/// The network this Mac is on and the rates through Rabbo, with a minute of history drawn beside the rate. Present only while the core
 /// serves.
 private struct OverviewNetworkTile: View {
     let model: OverviewModel
@@ -469,10 +495,11 @@ private struct TileLabelStyle: LabelStyle {
     }
 }
 
-/// Today's bytes through AppRoute, the same figures as on the iPhone and Android: the proxied amount, its share as a ring (代理 in
+/// Today's bytes through Rabbo, the same figures as on the iPhone and Android: the proxied amount, its share as a ring (代理 in
 /// the accent colour, 直连 grey), the direct amount below. What is not counted is the tile's tooltip. Absent while the core does not say (never a 0 for unknown).
 private struct OverviewTodayTile: View {
     let today: TrafficToday
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         TileLines {
@@ -487,27 +514,33 @@ private struct OverviewTodayTile: View {
             if today.direct > 0 { Text("直连 \(ByteText.format(today.direct))").monospacedDigit().foregroundStyle(.secondary) }
         }
         .surface()
-        .help("只统计经过 AppRoute 的流量，设为直连的应用和本地网络不计入")
+        .help("只统计经过 Rabbo 的流量，设为直连的应用和本地网络不计入")
         .accessibilityElement(children: .combine)
     }
 
+    private static let ringSize: CGFloat = 36
+    private static let ringWidth: CGFloat = 6.5
+    /// What a round end adds, as a share of the ring: taken off both ends, so 97 % still shows its gap.
+    private static let ringCap = ringWidth / 2 / (.pi * (ringSize - ringWidth))
+
     private var ring: some View {
         ZStack {
-            Circle().stroke(Color.secondary.opacity(today.total > 0 ? 0.25 : 0.15), lineWidth: 4.5)
+            Circle().inset(by: Self.ringWidth / 2).stroke(CalmTheme.ringTrack(scheme), lineWidth: Self.ringWidth)
             if today.proxyShare > 0 {
-                Circle().trim(from: 0, to: today.proxyShare)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4.5))
+                let inset = today.proxyShare < 1 ? Self.ringCap : 0
+                Circle().inset(by: Self.ringWidth / 2).trim(from: inset, to: max(inset + 0.001, today.proxyShare - inset))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: Self.ringWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: Self.ringSize, height: Self.ringSize)
         .accessibilityHidden(true)
     }
 }
 
 // MARK: 最近 7 天
 
-/// The proxied bytes of the last seven days as bars, the week's sum beside the title. Also while AppRoute is off; absent until a day
+/// The proxied bytes of the last seven days as bars, the week's sum beside the title. Also while Rabbo is off; absent until a day
 /// before today carried traffic. Plain shapes, no chart framework, for seven bars.
 private struct OverviewWeekCard: View {
     @EnvironmentObject private var controller: ProxyController
@@ -529,9 +562,9 @@ private struct OverviewWeekCard: View {
     private func column(_ day: TrafficWeek.Day, share: Double) -> some View {
         VStack(spacing: 4) {
             Text(day.proxy > 0 ? ByteText.format(day.proxy) : " ").monospacedDigit().foregroundStyle(.secondary)
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            Capsule()
                 .fill(Color.accentColor)
-                .frame(width: 28, height: day.proxy > 0 ? max(3, Self.barHeight * share) : 0)
+                .frame(width: 18, height: day.proxy > 0 ? max(6, Self.barHeight * share) : 0)
             Text(day.label).foregroundStyle(day.label == "今天" ? .primary : .secondary)
         }
         .font(.system(size: 11))
@@ -643,7 +676,7 @@ private struct SparklineShape: Shape {
 // MARK: 最近 1 分钟
 
 /// 最近 1 分钟: a section per exit with its apps, or the one grey word that says why there is none, and the blocked count under it.
-/// Absent until the first sample has arrived and while AppRoute is off.
+/// Absent until the first sample has arrived and while Rabbo is off.
 private struct OverviewNowCard: View {
     let model: OverviewModel
     let isActive: Bool

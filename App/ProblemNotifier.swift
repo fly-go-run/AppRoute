@@ -11,7 +11,7 @@ final class UserNotificationClient: NSObject, NotificationClient, UNUserNotifica
 
     /// Runs when the owner taps a notification or its button.
     var onAction: ((ProblemAction) -> Void)?
-    /// False while the owner is looking at AppRoute's window: the notification still lands in the centre's list, without a banner.
+    /// False while the owner is looking at Rabbo's window: the notification still lands in the centre's list, without a banner.
     var shouldPresentBanner: (() -> Bool)?
 
     private let center = UNUserNotificationCenter.current()

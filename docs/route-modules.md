@@ -1,4 +1,4 @@
-# AppRoute 自定义模块
+# Rabbo 自定义模块
 
 | 平台 | 打开模块页 | 功能 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@
 
 通过链接导入后，可在编辑器中手动检查更新。下载到草稿，核对源码、规则和依赖，再保存。保留上一次保存前的版本，包括参数、策略组绑定和远程脚本。点「恢复上一版」并保存即可切回。更换本地文件会清除原模块的更新地址。
 
-模块留在当前设备。macOS 系统代理配置包含运行副本和原始内容，本机备份把模块存入钥匙串。iOS 使用受保护的应用组文件和 VPN 配置。Android 使用 Keystore 加密的独立私有文件。模块不随 `.approute` 文件导出或跨设备同步。源码和参数可能包含带令牌的地址，分享前请检查。
+模块留在当前设备。macOS 系统代理配置包含运行副本和原始内容，本机备份把模块存入钥匙串。iOS 使用受保护的应用组文件和 VPN 配置。Android 使用 Keystore 加密的独立私有文件。模块不随 `.rabbo` 文件导出或跨设备同步。源码和参数可能包含带令牌的地址，分享前请检查。
 
 ## 任务、脚本和面板
 
@@ -52,14 +52,14 @@
 
 引用远程脚本时，点「下载脚本」，展开核对代码，再保存。每个模块至多 8 个脚本直链，展开后合计不超过 256 KiB。不会在后台下载新代码。更新源码、参数或脚本需要重新授权。仍需校验的 JavaScript 和正则表达式以实际内核结果为准，离线保存后可能在启动时发现问题。
 
-任务只在内核运行期间调度，iOS 需要 VPN 隧道运行，Android 在应用前台持有内核时也能运行。最多同时启用 32 个任务和 128 条 HTTP 操作。默认使用 QuickJS，兼容配置中的 engine=auto/jsc、timeout、max-size 和 script-update-interval 字段。资源上限和手动更新策略由 AppRoute 统一决定。
+任务只在内核运行期间调度，iOS 需要 VPN 隧道运行，Android 在应用前台持有内核时也能运行。最多同时启用 32 个任务和 128 条 HTTP 操作。默认使用 QuickJS，兼容配置中的 engine=auto/jsc、timeout、max-size 和 script-update-interval 字段。资源上限和手动更新策略由 Rabbo 统一决定。
 
 ## 异步联网与 WebView
 
 导入 [AsyncPanel.sgmodule](examples/AsyncPanel.sgmodule)，核对其对 www.apple.com 的直连规则和联网权限。确认启用后在规则模式运行，打开模块页，分别点击两个面板的「运行」。第一个使用回调显示 HTTP 状态和字符数，第二个使用 WebView 的 DOMParser 读取 Apple 公开测试页。页面正常时，第二个面板显示 `200 · Success`。该示例有一条直连规则，影响该域名的新连接。测试完成后可停用它。
 
 ```ini
-[AppRoute]
+[Rabbo]
 network-hosts = www.apple.com
 
 [Script]
@@ -78,7 +78,7 @@ probe = $httpClient.get("https://www.apple.com/library/test/success.html", (err,
 | 请求约束 | 通过 Rust 路由内核发起，限 HTTPS 443，正常校验证书，检查并固定解析后的公网 IP。不跟随重定向。禁止 Cookie、Authorization、Host、代理认证、传输分帧等敏感头。请求正文上限 32 KiB，响应为未压缩 UTF-8 文本，上限 128 KiB，单次请求最长 8 秒 |
 | 不支持 | HTTP 请求和响应改写脚本没有联网客户端或浏览器。WebView 不用于后台 cron、流量脚本或跨站登录。暂不支持二进制模式、指定代理策略、跳过证书校验、异步系统 API 和任意磁盘读写 |
 
-已有模块的迁移通常需要添加 `[AppRoute]` 的 `network-hosts`、把相对脚本路径换成 HTTPS 直链或内联源码，并核对授权。如果代码依赖用户登录态或系统权限，执行可能失败。远程脚本和模块更新仍需人工审阅。面板内容、脚本参数和会话存储可能包含隐私信息，请只授权可信目的地。
+已有模块的迁移通常需要添加 `[Rabbo]` 的 `network-hosts`、把相对脚本路径换成 HTTPS 直链或内联源码，并核对授权。如果代码依赖用户登录态或系统权限，执行可能失败。远程脚本和模块更新仍需人工审阅。面板内容、脚本参数和会话存储可能包含隐私信息，请只授权可信目的地。
 
 语法参考 [Surge 参数](https://manual.nssurge.com/profile/module.html)、[Cron](https://manual.nssurge.com/scripting/cron.html)、[Generic](https://manual.nssurge.com/scripting/generic.html) 、[JavaScript API](https://manual.nssurge.com/scripting/api.html) 和 [Shadowrocket 社区手册](https://github.com/LOWERTOP/Shadowrocket/wiki#模块)。
 
@@ -100,21 +100,21 @@ curl --noproxy '' --proxy "$proxy" http://demo.example.test/script
 curl --noproxy '' --proxy "$proxy" -i http://demo.example.test/old
 ```
 
-第一个请求返回 Hello, AppRoute，第二个返回含 method 和 result 的 JSON，第三个返回 302。访问 /blocked 会返回 403。使用内置模板时，测试地址改为 http://example.test/hello。
+第一个请求返回 Hello, Rabbo，第二个返回含 method 和 result 的 JSON，第三个返回 302。访问 /blocked 会返回 403。使用内置模板时，测试地址改为 http://example.test/hello。
 
 ### 只为一次客户端调用指定调试证书
 
 需同时满足以下条件。
 
 - 模块的 [MITM] 段列出准确的主机名。仅限 443 端口，不支持通配符。
-- 调试客户端在 CONNECT 请求上发送 X-AppRoute-Debug: 1。隧道中的 TLS SNI 和 HTTP 主机名必须与 CONNECT 一致。
+- 调试客户端在 CONNECT 请求上发送 X-Rabbo-Debug: 1。隧道中的 TLS SNI 和 HTTP 主机名必须与 CONNECT 一致。
 - 客户端为该次调用明确指定当前调试证书。证书是短期自签名服务器证书，私钥只保留在内核内存中。无需安装根证书或修改系统信任。请勿关闭证书校验。
 
 ```sh
 proxy=http://127.0.0.1:7890
 cert=$(mktemp)
-curl --noproxy '*' -fsS "$proxy/.well-known/approute-debug.pem" -o "$cert" &&
-curl --http2 --noproxy '' --proxy "$proxy" --proxy-header 'X-AppRoute-Debug: 1' \
+curl --noproxy '*' -fsS "$proxy/.well-known/rabbo-debug.pem" -o "$cert" &&
+curl --http2 --noproxy '' --proxy "$proxy" --proxy-header 'X-Rabbo-Debug: 1' \
   --cacert "$cert" https://demo.example.test/hello
 ```
 
@@ -124,19 +124,19 @@ macOS 也可以在模块页点击「导出调试证书…」，保存 PEM 文件
 
 | 段 | 能力 |
 | --- | --- |
-| [AppRoute] | http-hosts 指定明确的 HTTP 主机名或 IPv4 地址。缺省时仅从以 ^http:// 开头、点号转义且以斜杠结束主机名的固定表达式提取明文主机，启用前可查看范围 |
+| [Rabbo] | http-hosts 指定明确的 HTTP 主机名或 IPv4 地址。缺省时仅从以 ^http:// 开头、点号转义且以斜杠结束主机名的固定表达式提取明文主机，启用前可查看范围 |
 | [MITM] | hostname 指定 HTTPS 调试域名，可以带 %APPEND% 前缀。每个模块单独限制范围 |
 | [URL Rewrite] | 完整 URL 的正则匹配、同源路径替换 header、301/302/307/308 重定向、reject、reject-200、reject-dict、reject-array |
 | [Header Rewrite] | http-request 或 http-response，支持 header-add、header-del、header-replace |
 | [Body Rewrite] | http-request 或 http-response，单对正则与替换文本，支持捕获组引用 |
 | [Map Local] | data-type=text、data、可选 status-code，仅返回内联文本 |
 | [Script] | type=http-request 或 http-response，pattern、可选 requires-body=1、script-path=inline:名称 或 HTTPS 直链 |
-| [Script Source] | AppRoute 专用。每行一个「名称 = JavaScript 源码」，与 [Script] 一一引用 |
+| [Script Source] | Rabbo 专用。每行一个「名称 = JavaScript 源码」，与 [Script] 一一引用 |
 
 以下片段可与自有测试服务配合验证。
 
 ```ini
-[AppRoute]
+[Rabbo]
 http-hosts = api.example.test
 
 [URL Rewrite]
@@ -160,4 +160,4 @@ upper = $done({body: $response.body.toUpperCase()})
 - 每次脚本调用使用新的 QuickJS 上下文，HTTP 脚本还可使用 $request、$response。请求脚本可修改同源 URL、允许的请求头和正文，或通过 response 返回本地响应。响应脚本可修改状态、允许的响应头和正文。headers 按字段合并，null 删除。Cookie、Authorization、Host、传输分帧等字段受限。路径、查询串和正文仍可能包含敏感数据。
 - HTTP 改写脚本不提供文件、外部网络、系统命令、定时器或磁盘持久化接口。每次运行的堆预算为 12 MiB，iOS 为 4 MiB，中断检查时间预算为 80 毫秒。只使用自己审阅过的源码。执行失败返回 502。
 - 仅匹配正文操作时读取正文，上限 512 KiB，iOS 为 128 KiB，要求未压缩 UTF-8，不支持范围响应。超限返回 413，格式不支持返回 415。请求处理超过 40 秒返回 504，连接最长 5 分钟。客户端支持 HTTP/1.1 和 HTTPS 调试下的 HTTP/2，上游使用 HTTP/1.1。此路径不支持 HTTP/3、WebSocket 升级或跨域透明转发。
-- 首版语法参考 [Surge URL Rewrite](https://manual.nssurge.com/http/url-rewrite.html)、[Header Rewrite](https://manual.nssurge.com/http/header-rewrite.html)、[Body Rewrite](https://manual.nssurge.com/http/body-rewrite.html) 和 [Map Local](https://manual.nssurge.com/http/map-local.html)。AppRoute 的主机授权、调试标记和内联脚本格式为本地扩展。
+- 首版语法参考 [Surge URL Rewrite](https://manual.nssurge.com/http/url-rewrite.html)、[Header Rewrite](https://manual.nssurge.com/http/header-rewrite.html)、[Body Rewrite](https://manual.nssurge.com/http/body-rewrite.html) 和 [Map Local](https://manual.nssurge.com/http/map-local.html)。Rabbo 的主机授权、调试标记和内联脚本格式为本地扩展。

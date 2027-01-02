@@ -11,18 +11,20 @@ case "$(uname -s)" in
 esac
 bin="$ndk/toolchains/llvm/prebuilt/$host/bin"
 gradle="$PWD/Android/app/build/rust/libs/arm64-v8a"
-out="${APPROUTE_CORE_OUTPUT:-$gradle}"
+out="${RABBO_CORE_OUTPUT:-$gradle}"
 scripts/build-rust-core.sh android
 # Gradle packages every file in its directory: start it empty, so the APK
 # holds exactly the libraries of this build.
 [[ "$out" != "$gradle" ]] || rm -rf "$gradle"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-APPROUTE_CORE_OUTPUT="$out" scripts/build-rust-tailnet.sh android "$bin"
+RABBO_CORE_OUTPUT="$out" scripts/build-rust-tailnet.sh android "$bin"
 # The optional library is opened with dlopen, so missing entry points would
 # otherwise go unnoticed until a user enables Tailscale on the phone.
-python3 scripts/check-abi.py --tailnet "$out/libapproute_tailnet.so"
-cp rust-core/target/aarch64-linux-android/release/libapproute_rust.so "$out/"
+python3 scripts/check-abi.py --tailnet "$out/librabbo_tailnet.so"
+"$bin/llvm-strip" -o "$out/librabbo_rust.so" rust-core/target/aarch64-linux-android/release/librabbo_rust.so
 "$bin/aarch64-linux-android29-clang" -shared -fPIC -O2 -Wall -Werror -I rust-core/include \
-  -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,-soname,libapproute_rust_jni.so \
-  rust-core/android/bridge.c -L"$out" -lapproute_rust -ldl -o "$out/libapproute_rust_jni.so"
+  -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,-soname,librabbo_rust_jni.so \
+  rust-core/android/bridge.c -L"$out" -lrabbo_rust -ldl -o "$out/librabbo_rust_jni.so"
+source scripts/rust-build-paths.sh
+check_build_paths "$out"/librabbo_{rust,tailnet,rust_jni}.so

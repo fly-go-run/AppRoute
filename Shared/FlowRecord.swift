@@ -73,7 +73,7 @@ struct FlowUpdate: Codable, Hashable {
     /// `OutboundMode` raw value (`global` | `direct`) when the rule that decided the flow is the outbound mode's `MATCH`, as the
     /// core stamped it when it made the decision; nil for every other decision and in older logs. Travels with `rule`.
     var mode: String? = nil
-    /// DNS4: on the closing update of a stretch of local DNS answers (the core could not take a port-53 flow, so AppRoute
+    /// DNS4: on the closing update of a stretch of local DNS answers (the core could not take a port-53 flow, so Rabbo
     /// answered each query with SERVFAIL / REFUSED instead of ending the flow): the queries the flow had answered locally
     /// and the switches between core and local mode it had made, both counted from the flow's start. nil for every other flow.
     var localAnswers: Int? = nil
@@ -141,7 +141,7 @@ enum FlowReason {
     static let unidentified = "unidentified"
     /// A non-strict app went direct because routing is paused.
     static let paused = "paused"
-    /// 仅 Tailscale (TS5): AppRoute is off for everything but the tailnet, so the flow went back to the system untouched.
+    /// 仅 Tailscale (TS5): Rabbo is off for everything but the tailnet, so the flow went back to the system untouched.
     static let tailscaleOnly = "tailscale-only"
     /// A non-strict app went direct because the core could not take the flow.
     static let coreUnavailable = "core-unavailable"
@@ -177,7 +177,7 @@ enum FlowReason {
 }
 
 enum SharedPaths {
-    static let logDirectory = URL(fileURLWithPath: "/Library/Application Support/AppRoute", isDirectory: true)
+    static let logDirectory = URL(fileURLWithPath: "/Library/Application Support/Rabbo", isDirectory: true)
     static let flowLog = logDirectory.appendingPathComponent("flows.jsonl")
     static let rotatedFlowLog = logDirectory.appendingPathComponent("flows.1.jsonl")
     /// The extension's events (EV1): network switches, sleep and wake, core start and failure. Seven days, 2 MB at most.

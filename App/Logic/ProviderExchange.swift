@@ -30,7 +30,7 @@ enum ProviderExchange {
             mode: configuration.outboundMode)))
     }
 
-    /// Nodes, rules and profile in one message (`AppRouteCoreApply`); `profile` is the stored JSON, "" for none.
+    /// Nodes, rules and profile in one message (`RabboCoreApply`); `profile` is the stored JSON, "" for none.
     /// `secretURLs` are the subscription URLs by id: they replace the core's (nil keeps them).
     static func configurationRequest(shareLinks: String, rules: String, profile: RoutingProfile?,
                                      policies: [AppPolicy], secretURLs: [String: String]? = nil,
@@ -40,12 +40,12 @@ enum ProviderExchange {
             secretURLs: secretURLs, mode: mode))
     }
 
-    /// Reads a Clash file in the extension (`AppRouteCoreAnalyzeClash`); the message holds the file, which holds secrets.
+    /// Reads a Clash file in the extension (`RabboCoreAnalyzeClash`); the message holds the file, which holds secrets.
     static func analyzeRequest(yaml: String, localID: String) throws -> Data {
         try JSONEncoder().encode(ProviderMessage.analyzeClash(yaml: yaml, localID: localID))
     }
 
-    /// Downloads a rule set by address in the extension and has it read (`AppRouteCoreProbeRuleSet`). The message holds the address,
+    /// Downloads a rule set by address in the extension and has it read (`RabboCoreProbeRuleSet`). The message holds the address,
     /// which may carry a token: never log the encoded body.
     static func probeRequest(url: String, behavior: RoutingProfile.RuleSet.Behavior?, format: RoutingProfile.RuleSet.Format?) throws -> Data {
         try JSONEncoder().encode(ProviderMessage.probeRuleSet(url: url, behavior: behavior?.rawValue, format: format?.rawValue))
@@ -109,7 +109,7 @@ enum ProviderExchange {
     /// The analysis JSON of an `analyzeClash` reply, or the Chinese reason it failed. The reply holds the file's secrets: nothing
     /// here logs or keeps it.
     static func interpretAnalysis(_ reply: Data?) -> Result<String, ClashImportError> {
-        guard let reply else { return .failure(ClashImportError(text: "系统扩展没有回应。重新激活或重启 AppRoute 后再试。")) }
+        guard let reply else { return .failure(ClashImportError(text: "系统扩展没有回应。重新激活或重启 Rabbo 后再试。")) }
         guard let decoded = try? JSONDecoder().decode(ProviderReply.self, from: reply) else {
             return .failure(ClashImportError(text: "无法解析系统扩展的回应"))
         }
@@ -145,7 +145,7 @@ enum ProviderExchange {
 
     static func interpret(_ reply: Data?) -> Outcome {
         guard let reply else {
-            return Outcome(error: "系统扩展没有回应。重新激活或重启 AppRoute 后再试。", missingTargets: [])
+            return Outcome(error: "系统扩展没有回应。重新激活或重启 Rabbo 后再试。", missingTargets: [])
         }
         guard let decoded = try? JSONDecoder().decode(ProviderReply.self, from: reply) else {
             return Outcome(error: "无法解析系统扩展的回应", missingTargets: [])

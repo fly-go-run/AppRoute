@@ -30,7 +30,7 @@ final class NetworkConflictTests: XCTestCase {
         XCTAssertEqual(conflict?.defaultInterfaces, ["utun6"])
         var input = ProblemInputs()
         input.networkConflict = conflict
-        XCTAssertEqual(Problems.compute(input), [], "no warning while AppRoute is off")
+        XCTAssertEqual(Problems.compute(input), [], "no warning while Rabbo is off")
         input.proxyRunning = true
         let problem = Problems.compute(input).first
         XCTAssertEqual(problem?.id, "networkConflict")

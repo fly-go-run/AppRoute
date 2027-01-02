@@ -100,7 +100,7 @@ impl SocketPrep {
     pub(crate) fn mark(&self, socket: &impl AsFd) -> io::Result<()> {
         if let Some(value) = self.mark {
             sys::set_mark(socket, value)
-                .inspect_err(|err| eprintln!("approuted: SO_MARK failed: {err}"))?;
+                .inspect_err(|err| eprintln!("rabbod: SO_MARK failed: {err}"))?;
         }
         Ok(())
     }

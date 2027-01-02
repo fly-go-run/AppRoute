@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn sealed_bodies_open_only_with_their_key_and_name() {
-        let dir = std::env::temp_dir().join(format!("approute-sealed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-sealed-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let key = [7u8; 32];
         let store = Store::open(&dir, Some(&key)).unwrap();

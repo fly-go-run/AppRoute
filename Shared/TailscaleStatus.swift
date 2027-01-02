@@ -1,6 +1,6 @@
 import Foundation
 
-/// The built-in Tailscale node as the core reports it (`AppRouteCoreTailscaleStatus`, docs/specs/TS-tailscale.md). The same
+/// The built-in Tailscale node as the core reports it (`RabboCoreTailscaleStatus`, docs/specs/TS-tailscale.md). The same
 /// shape travels in the extension's periodic status (`ExtensionRuntimeStatus.tailscale`, without peers and without `authURL`)
 /// and in the reply to the Tailscale messages (the full one).
 ///
@@ -198,7 +198,7 @@ enum TailscaleSwitch {
         RoutingProfileCoding.decode(profile)?.tailscale?.enabled == true
     }
 
-    /// 仅 Tailscale (TS5): the node is on and the profile says AppRoute itself is off. The extension enforces it per flow: every
+    /// 仅 Tailscale (TS5): the node is on and the profile says Rabbo itself is off. The extension enforces it per flow: every
     /// flow but the tailnet's goes back to the system.
     static func isOnly(profile: String?) -> Bool {
         let section = RoutingProfileCoding.decode(profile)?.tailscale

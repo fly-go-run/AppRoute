@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// A proxy the system itself is set to use (Network settings → Proxies), read from `SCDynamicStoreCopyProxies`. AppRoute sets
+/// A proxy the system itself is set to use (Network settings → Proxies), read from `SCDynamicStoreCopyProxies`. Rabbo sets
 /// none, so one that is still on is usually left over from another proxy client, and its flows would go through that.
 struct SystemProxyFinding: Equatable, Sendable {
     enum Kind: String, Sendable { case http = "HTTP", https = "HTTPS", socks = "SOCKS", pac = "自动配置" }

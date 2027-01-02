@@ -158,7 +158,7 @@ final class TailscaleExtensionTests: XCTestCase {
     func testTheSwitchIsReadFromTheProfileJSON() {
         var profile = RoutingProfile()
         XCTAssertFalse(TailscaleSwitch.isOn(profile: RoutingProfileCoding.encode(profile)))
-        profile.tailscale = .init(enabled: true, hostname: "approute")
+        profile.tailscale = .init(enabled: true, hostname: "rabbo")
         XCTAssertTrue(TailscaleSwitch.isOn(profile: RoutingProfileCoding.encode(profile)))
         profile.tailscale?.enabled = false
         XCTAssertFalse(TailscaleSwitch.isOn(profile: RoutingProfileCoding.encode(profile)))
@@ -186,7 +186,7 @@ final class TailscaleExtensionTests: XCTestCase {
                 let elsewhere = decide(policy, routing: .coreUnavailable, transport: transport, tailnet: false)
                 XCTAssertEqual(elsewhere.action, .direct)
                 XCTAssertEqual(elsewhere.reason, FlowReason.coreUnavailable)
-                // Running: the core takes it. Paused: the owner switched AppRoute off, so it goes direct (accepted).
+                // Running: the core takes it. Paused: the owner switched Rabbo off, so it goes direct (accepted).
                 XCTAssertEqual(decide(policy, routing: .active, transport: transport).action, .core)
                 let paused = decide(policy, routing: .paused, transport: transport)
                 XCTAssertEqual(paused.action, .direct)
@@ -228,7 +228,7 @@ final class TailscaleExtensionTests: XCTestCase {
     }
 
     func testTheSwitchReachesTheExtensionWithEveryConfigurationMessage() {
-        func profile(_ on: Bool) -> String { RoutingProfileCoding.encode(RoutingProfile(tailscale: .init(enabled: on, hostname: "approute"))) }
+        func profile(_ on: Bool) -> String { RoutingProfileCoding.encode(RoutingProfile(tailscale: .init(enabled: on, hostname: "rabbo"))) }
         for (running, starting) in [(false, false), (true, false), (true, true)] {
             let state = RoutingState(policies: [], coreRunning: running)
             state.setCoreStarting(starting)
@@ -275,7 +275,7 @@ final class TailscaleExtensionTests: XCTestCase {
 
     // The switch follows a successful apply; a refused configuration keeps the old value.
     func testARefusedApplyKeepsTheOldTailscaleSwitch() {
-        func profile(_ on: Bool) -> String { RoutingProfileCoding.encode(RoutingProfile(tailscale: .init(enabled: on, hostname: "approute"))) }
+        func profile(_ on: Bool) -> String { RoutingProfileCoding.encode(RoutingProfile(tailscale: .init(enabled: on, hostname: "rabbo"))) }
         struct Refused: Error {}
         let state = RoutingState(policies: [], coreRunning: true)
         state.setTailscale(false)

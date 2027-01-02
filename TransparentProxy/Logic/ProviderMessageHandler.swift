@@ -76,7 +76,7 @@ private extension Collection {
     var nilIfEmpty: Self? { isEmpty ? nil : self }
 }
 
-/// The node update the core cannot do (until H1a's `AppRouteCoreUpdateNodes` is linked in).
+/// The node update the core cannot do (until H1a's `RabboCoreUpdateNodes` is linked in).
 struct NodeUpdateUnsupported: Error {}
 
 /// What the Tailscale messages call into: the node's full status and the three actions (`EmbeddedCore`'s wrappers in the extension,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Minimal, Tailscale-safe & FullCone-NAT-safe nftables ruleset for approuted on OpenWrt / iStoreOS.
+# Minimal, Tailscale-safe & FullCone-NAT-safe nftables ruleset for rabbod on OpenWrt / iStoreOS.
 #   - TCP: NAT REDIRECT -> :7894 (zero policy-routing / FullCone conflicts, matches proven OpenWrt pattern)
 #   - UDP: TPROXY       -> :7893 (dual-mark + ct direction reply + Tailscale 0x00ff0000 mask exemption)
 #   - DNS: Hijacks BOTH IPv4 and IPv6 LAN port-53 -> :1053 (prevents ISP IPv6 DNS leaks & AAAA bypass)
@@ -7,26 +7,26 @@
 
 set -eu
 
-TABLE="inet approuted"
-REDIR_PORT="${APPROUTED_REDIR_PORT:-7894}"
-TPROXY_PORT="${APPROUTED_TPROXY_PORT:-7893}"
+TABLE="inet rabbod"
+REDIR_PORT="${RABBOD_REDIR_PORT:-7894}"
+TPROXY_PORT="${RABBOD_TPROXY_PORT:-7893}"
 # Dual marks — BOTH keep 0x00ff0000 clear for Tailscale connmark and avoid PassWall2 (0x50005732):
-OUTBOUND_MARK="${APPROUTED_FWMARK:-0x50005733}"
-TPROXY_MARK="${APPROUTED_TPROXY_MARK:-0x50005734}"
-ROUTE_TABLE="${APPROUTED_ROUTE_TABLE:-100}"
-LAN_IFACE="${APPROUTED_LAN_IFACE:-br-lan}"
-DNS_PORT="${APPROUTED_DNS_PORT:-1053}"
-HIJACK_LAN_DNS="${APPROUTED_HIJACK_LAN_DNS:-1}"
-PROXY_LOCAL="${APPROUTED_PROXY_LOCAL:-1}"
+OUTBOUND_MARK="${RABBOD_FWMARK:-0x50005733}"
+TPROXY_MARK="${RABBOD_TPROXY_MARK:-0x50005734}"
+ROUTE_TABLE="${RABBOD_ROUTE_TABLE:-100}"
+LAN_IFACE="${RABBOD_LAN_IFACE:-br-lan}"
+DNS_PORT="${RABBOD_DNS_PORT:-1053}"
+HIJACK_LAN_DNS="${RABBOD_HIJACK_LAN_DNS:-1}"
+PROXY_LOCAL="${RABBOD_PROXY_LOCAL:-1}"
 # Reject LAN-to-WAN public IPv6 TCP/UDP while running IPv4-only proxy so clients with cached AAAA,
 # DoH, or literal IPv6 addresses fall back immediately (Happy Eyeballs) to IPv4 instead of bypassing rules.
-BLOCK_IPV6_LEAK="${APPROUTED_BLOCK_IPV6_LEAK:-1}"
-CONF="${APPROUTED_CONF:-/etc/approuted/config.yaml}"
+BLOCK_IPV6_LEAK="${RABBOD_BLOCK_IPV6_LEAK:-1}"
+CONF="${RABBOD_CONF:-/etc/rabbod/config.yaml}"
 # Fast-reject stale LAN Fake-IP traffic (198.18.0.0/15, e.g. from mobile VPNs just toggled off)
-# when approuted runs in real-ip DNS mode. Values: auto (default), 1 (force on), 0 (force off).
-REJECT_STALE_FAKEIP="${APPROUTED_REJECT_STALE_FAKEIP:-auto}"
+# when rabbod runs in real-ip DNS mode. Values: auto (default), 1 (force on), 0 (force off).
+REJECT_STALE_FAKEIP="${RABBOD_REJECT_STALE_FAKEIP:-auto}"
 
-PROG="${APPROUTED_PROG:-/usr/bin/approuted}"
+PROG="${RABBOD_PROG:-/usr/bin/rabbod}"
 
 resolve_fakeip_policy() {
 	local mode
@@ -36,7 +36,7 @@ resolve_fakeip_policy() {
 	esac
 	# Prefer the running daemon's startup mode. For standalone use, ask the
 	# same Go config loader before touching any installed firewall rules.
-	mode="${APPROUTED_DNS_MODE:-}"
+	mode="${RABBOD_DNS_MODE:-}"
 	if [ -z "$mode" ]; then
 		mode="$("$PROG" -config "$CONF" -print-dns-mode)"
 	fi
@@ -65,14 +65,14 @@ detect_dnsmasq_conf_dir() {
 setup_dnsmasq() {
 	local conf_dir dropin probe
 	conf_dir="$(detect_dnsmasq_conf_dir)"
-	dropin="${conf_dir}/99-approuted.conf"
+	dropin="${conf_dir}/99-rabbod.conf"
 	mkdir -p "$conf_dir"
 	cat > "$dropin" <<EOF
-# Managed by approuted
+# Managed by rabbod
 no-resolv
 server=127.0.0.1#${DNS_PORT}
 EOF
-	probe="$(mktemp /tmp/approuted-ecs.XXXXXX)"
+	probe="$(mktemp /tmp/rabbod-ecs.XXXXXX)"
 	printf 'add-subnet=32,128\n' > "$probe"
 	if dnsmasq --test -C "$probe" >/dev/null 2>&1; then
 		printf 'add-subnet=32,128\n' >> "$dropin"
@@ -88,14 +88,14 @@ wait_dns() {
 		"$PROG" -probe-dns "$port" && return 0
 		sleep 1
 	done
-	logger -t approuted "DNS readiness failed on 127.0.0.1:$port"
+	logger -t rabbod "DNS readiness failed on 127.0.0.1:$port"
 	return 1
 }
 
 cleanup_dnsmasq() {
 	local conf_dir dropin changed=0
 	conf_dir="$(detect_dnsmasq_conf_dir)"
-	for dropin in "${conf_dir}/99-approuted.conf" "/tmp/dnsmasq.d/99-approuted.conf"; do
+	for dropin in "${conf_dir}/99-rabbod.conf" "/tmp/dnsmasq.d/99-rabbod.conf"; do
 		if [ -f "$dropin" ]; then
 			rm -f "$dropin"
 			changed=1
@@ -143,7 +143,7 @@ table ${TABLE} {
 		}
 	}
 
-	# Dynamically populated and refreshed by approuted (NodeBypassManager) with all active
+	# Dynamically populated and refreshed by rabbod (NodeBypassManager) with all active
 	# proxy node server IPv4s (manual nodes, resolved domain nodes, and subscription nodes).
 	set node_bypass_v4 {
 		type ipv4_addr
@@ -205,7 +205,7 @@ EOF
 	if [ "${PROXY_LOCAL}" = "1" ]; then
 		nft -f - <<EOF
 table ${TABLE} {
-	# 3. Local router TCP -> REDIRECT :${REDIR_PORT} (never touches Tailscale or approuted sockets)
+	# 3. Local router TCP -> REDIRECT :${REDIR_PORT} (never touches Tailscale or rabbod sockets)
 	chain nat_output {
 		type nat hook output priority filter - 1; policy accept;
 		meta mark ${OUTBOUND_MARK} return
@@ -216,7 +216,7 @@ table ${TABLE} {
 		ip protocol tcp tcp dport != 53 redirect to :${REDIR_PORT}
 	}
 
-	# 4. Local router UDP -> reroute to mangle_prerouting TPROXY (never touches Tailscale, replies, or approuted)
+	# 4. Local router UDP -> reroute to mangle_prerouting TPROXY (never touches Tailscale, replies, or rabbod)
 	# Priority mangle + 1 (-149) keeps TPROXY_MARK after ip mangle OUTPUT (-150).
 	chain mangle_output {
 		type route hook output priority mangle + 1; policy accept;

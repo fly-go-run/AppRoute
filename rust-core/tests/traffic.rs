@@ -2,11 +2,11 @@
 //! PL2-M2 today's-traffic conformance (docs/specs/PL2-control-plane-in-core.md).
 //!
 //! Every case in `conformance/traffic.json` runs under each host profile
-//! through `approute_rust::traffic`, the ledger every target shares; the
+//! through `rabbo_rust::traffic`, the ledger every target shares; the
 //! profiles differ only in how their zone reaches it (see the file's note).
 //! The case's clock and counter totals are given, never read.
 
-use approute_rust::traffic::{Ledger, Zone, DISTRUST_MS, FILE};
+use rabbo_rust::traffic::{Ledger, Zone, DISTRUST_MS, FILE};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -77,14 +77,14 @@ fn dir(name: &str) -> PathBuf {
 
 fn open(dir: &Path, zone: Zone, now: u64) -> Ledger {
     Ledger::open(
-        approute_rust::sources::Store::open(dir, None).unwrap(),
+        rabbo_rust::sources::Store::open(dir, None).unwrap(),
         Some(zone),
         now,
     )
 }
 
 fn file_days(dir: &Path) -> BTreeMap<String, [u64; 2]> {
-    let store = approute_rust::sources::Store::open(dir, None).unwrap();
+    let store = rabbo_rust::sources::Store::open(dir, None).unwrap();
     let Some(body) = store.read(FILE) else {
         return BTreeMap::new();
     };

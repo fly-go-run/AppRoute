@@ -21,7 +21,7 @@ private final class SlowSecrets: SecretStore, @unchecked Sendable {
 
 final class QueuedBackupTests: XCTestCase {
     private func makeBackup(delay: TimeInterval) -> (QueuedConfigurationBackup, SlowSecrets, URL) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-queued-backup-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rabbo-queued-backup-\(UUID().uuidString)")
         let secrets = SlowSecrets(delay: delay)
         let backup = ConfigurationBackup(fileURL: dir.appendingPathComponent("configuration.json"), secrets: secrets)
         return (QueuedConfigurationBackup(backup), secrets, dir)
@@ -89,7 +89,7 @@ final class QueuedBackupTests: XCTestCase {
             func read() throws -> String? { throw Locked() }
             func write(_ value: String?) throws {}
         }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-queued-backup-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rabbo-queued-backup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let backup = QueuedConfigurationBackup(ConfigurationBackup(fileURL: dir.appendingPathComponent("configuration.json"), secrets: Throwing()))
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

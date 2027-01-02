@@ -61,7 +61,7 @@ private enum DeleteRequest: Identifiable {
 
 /// 节点, the 全部节点 table: every stored node with its protocol, server and (while the core runs) delay. Double-click or Return
 /// makes a node 节点选择's choice, the default exit, as clicking its tile does.
-/// Works while AppRoute is off: the rows come from the stored share links, not from the core.
+/// Works while Rabbo is off: the rows come from the stored share links, not from the core.
 struct AllNodesDetail: View {
     @EnvironmentObject private var controller: ProxyController
     @Environment(\.pageIsActive) private var pageIsActive
@@ -122,10 +122,14 @@ struct AllNodesDetail: View {
                 NodeInspector(entry: single, onDelete: { requestDelete([single.name], list: list) },
                               onCopy: { copy([single.name], list: list) }, onRenamed: { nav.inspectedNode = $0 })
                     .id(single.name)
+                    .scrollContentBackground(.hidden)
+                    .paneTint()
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
             } else if let subscribed {
                 SubscriptionNodeInspector(node: subscribed)
                     .id(subscribed.id)
+                    .scrollContentBackground(.hidden)
+                    .paneTint()
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
             }
         }
@@ -266,6 +270,8 @@ struct AllNodesDetail: View {
             }
         }
         .alternatingRowBackgrounds(.disabled)
+        .scrollContentBackground(.hidden)
+        .background(CalmTheme.canvas)
         .accessibilityHidden(!isActive)
         .background(RevealTableRow(index: revealIndex(rows: rows, sections: sections), token: revealToken))
         .contextMenu(forSelectionType: String.self) { ids in
@@ -402,7 +408,7 @@ struct AllNodesDetail: View {
         return group.current == node ? "节点选择 当前使用" : "\(ProxyTypeLabel.displayName(group.current ?? CoreDefaults.selectGroup)) 当前使用"
     }
 
-    /// 节点选择, when it lists the node (the core, or what it listed last while AppRoute is off).
+    /// 节点选择, when it lists the node (the core, or what it listed last while Rabbo is off).
     private func exitGroup(offering name: String) -> (group: GroupSnapshot, isLive: Bool)? {
         let shown = visibleGroups(nodes, serving: controller.isCoreServing(visible: pageIsActive))
         guard let group = shown.groups.first(where: { $0.name == CoreDefaults.selectGroup }), group.kind.isManual,
@@ -410,7 +416,7 @@ struct AllNodesDetail: View {
         return (group, shown.isLive)
     }
 
-    /// Makes the node 节点选择's choice: the same switch as its tile (live, or kept for the next start while AppRoute is off).
+    /// Makes the node 节点选择's choice: the same switch as its tile (live, or kept for the next start while Rabbo is off).
     private func useAsExit(_ name: String) {
         guard let (group, isLive) = exitGroup(offering: name) else { return }
         chooseMember(name, in: group.name, isLive: isLive, nodes: nodes, controller: controller)

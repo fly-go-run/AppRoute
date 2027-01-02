@@ -8,7 +8,7 @@ enum MenuBarGroups {
     static let defaultCount = 2
 
     /// A group the choice can name. The panel works on the core's live groups, Settings on the stored profile (so it works
-    /// while AppRoute is off); both reduce to this, so the rules below are written once.
+    /// while Rabbo is off); both reduce to this, so the rules below are written once.
     struct Candidate: Equatable {
         var name: String
         /// A select group: the owner can switch its node from the panel (what the default picks from).
@@ -96,7 +96,7 @@ enum MenuBarGroups {
     }
 }
 
-/// The menu bar mark's state: bright while AppRoute runs, dimmed while stopped, with a badge when the owner is needed.
+/// The menu bar mark's state: bright while Rabbo runs, dimmed while stopped, with a badge when the owner is needed.
 struct MenuBarIcon: Equatable {
     var active: Bool
     var badge: Bool
@@ -131,7 +131,7 @@ enum MenuBarExit: Equatable {
     case direct
     case node(String)
 
-    /// 直连 mode sends everything direct while AppRoute is on; otherwise the exit is 节点选择's current node, followed through
+    /// 直连 mode sends everything direct while Rabbo is on; otherwise the exit is 节点选择's current node, followed through
     /// nested groups. Nil when there is nothing to name (no such group, an empty one, or a remembered one that does not say).
     /// While the core does not serve (off, starting, failed) `selectGroup` is the remembered one: the node the next start uses,
     /// which the panel shows without a delay while the header says why it carries no traffic (MB2).

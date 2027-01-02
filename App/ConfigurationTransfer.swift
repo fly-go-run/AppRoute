@@ -3,8 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    /// `.approute`, declared in `project.yml` (exported type and document type). JSON inside, encrypted when it carries secrets.
-    static let approuteConfiguration = UTType(exportedAs: AppIdentifiers.configurationUTTypeID, conformingTo: .json)
+    /// `.rabbo`, declared in `project.yml` (exported type and document type). JSON inside, encrypted when it carries secrets.
+    static let rabboConfiguration = UTType(exportedAs: AppIdentifiers.configurationUTTypeID, conformingTo: .json)
 }
 
 // MARK: Export
@@ -88,7 +88,7 @@ enum ConfigurationExport {
     static func run(controller: ProxyController, menuBar: MenuBarSettings) async -> String? {
         let accessory = ConfigurationExportAccessory()
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.approuteConfiguration]
+        panel.allowedContentTypes = [.rabboConfiguration]
         panel.nameFieldStringValue = ConfigurationFile.fileName(date: Date())
         panel.message = "忘记密码将无法打开此文件"
         panel.canCreateDirectories = true
@@ -134,7 +134,7 @@ final class ConfigurationImportInbox: ObservableObject {
     static let shared = ConfigurationImportInbox()
     @Published private(set) var pending: [URL] = []
 
-    /// Takes the `.approute` files among `urls`; returns whether there were any.
+    /// Takes the `.rabbo` files among `urls`; returns whether there were any.
     @discardableResult
     func receive(_ urls: [URL]) -> Bool {
         let files = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == ConfigurationFile.fileExtension }
@@ -419,9 +419,9 @@ enum ConfigurationImportReview {
                                                   appVersion: "0.1.0")
         if locked, let data = try? ConfigurationFile.encode(document, password: "review"),
            case let .locked(envelope)? = try? ConfigurationFile.open(data) {
-            flow.show(fileName: "AppRoute 配置 2026-10-09", .locked(envelope))
+            flow.show(fileName: "Rabbo 配置 2026-10-09", .locked(envelope))
         } else {
-            flow.show(fileName: "AppRoute 配置 2026-10-09", .summary(document))
+            flow.show(fileName: "Rabbo 配置 2026-10-09", .summary(document))
         }
     }
 }

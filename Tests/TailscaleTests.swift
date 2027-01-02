@@ -14,13 +14,13 @@ final class TailscaleTests: XCTestCase {
 
     func testProfileRoundTripsTheTailscaleSection() throws {
         var profile = RoutingProfile()
-        profile.tailscale = .init(enabled: true, hostname: "approute-macbook-pro")
+        profile.tailscale = .init(enabled: true, hostname: "rabbo-macbook-pro")
         let text = RoutingProfileCoding.encode(profile)
-        XCTAssertTrue(text.contains(#""tailscale":{"enabled":true,"hostname":"approute-macbook-pro"}"#), text)
+        XCTAssertTrue(text.contains(#""tailscale":{"enabled":true,"hostname":"rabbo-macbook-pro"}"#), text)
         XCTAssertEqual(RoutingProfileCoding.decode(text), profile)
         // Off keeps the name chosen, so turning it on again keeps the device name.
         profile.tailscale?.enabled = false
-        XCTAssertEqual(RoutingProfileCoding.decode(RoutingProfileCoding.encode(profile))?.tailscale, .init(enabled: false, hostname: "approute-macbook-pro"))
+        XCTAssertEqual(RoutingProfileCoding.decode(RoutingProfileCoding.encode(profile))?.tailscale, .init(enabled: false, hostname: "rabbo-macbook-pro"))
     }
 
     func testTheOutboundNameIsReservedForGroups() {
@@ -51,13 +51,13 @@ final class TailscaleTests: XCTestCase {
     // MARK: Device name
 
     func testHostnameFromTheMacsName() {
-        XCTAssertEqual(TailscaleHostname.make(from: "MacBook Pro"), "approute-macbook-pro")
-        XCTAssertEqual(TailscaleHostname.make(from: "刘旭的 MacBook Pro"), "approute-macbook-pro")
-        XCTAssertEqual(TailscaleHostname.make(from: "Liu's MacBook Air (2)"), "approute-liu-s-macbook-air-2")
-        XCTAssertEqual(TailscaleHostname.make(from: "  --Mini__"), "approute-mini")
-        XCTAssertEqual(TailscaleHostname.make(from: "刘旭的电脑"), "approute")
-        XCTAssertEqual(TailscaleHostname.make(from: ""), "approute")
-        XCTAssertEqual(TailscaleHostname.make(from: nil), "approute")
+        XCTAssertEqual(TailscaleHostname.make(from: "MacBook Pro"), "rabbo-macbook-pro")
+        XCTAssertEqual(TailscaleHostname.make(from: "刘旭的 MacBook Pro"), "rabbo-macbook-pro")
+        XCTAssertEqual(TailscaleHostname.make(from: "Liu's MacBook Air (2)"), "rabbo-liu-s-macbook-air-2")
+        XCTAssertEqual(TailscaleHostname.make(from: "  --Mini__"), "rabbo-mini")
+        XCTAssertEqual(TailscaleHostname.make(from: "刘旭的电脑"), "rabbo")
+        XCTAssertEqual(TailscaleHostname.make(from: ""), "rabbo")
+        XCTAssertEqual(TailscaleHostname.make(from: nil), "rabbo")
         let long = TailscaleHostname.make(from: String(repeating: "ab ", count: 60))
         XCTAssertLessThanOrEqual(long.count, 63)
         XCTAssertFalse(long.hasSuffix("-"))
@@ -75,7 +75,7 @@ final class TailscaleTests: XCTestCase {
 
     func testDecodesTheCoresFullStatus() throws {
         let json = """
-        {"enabled":true,"state":"running","tailnet":"tail1234.ts.net","suffix":"tail1234.ts.net","hostname":"approute-mac",
+        {"enabled":true,"state":"running","tailnet":"tail1234.ts.net","suffix":"tail1234.ts.net","hostname":"rabbo-mac",
          "ips":["100.101.1.2","fd7a:115c:a1e0::1"],"peers":[{"name":"nas","ips":["100.101.1.5"],"online":true,"os":"linux"},
          {"name":"air","ips":["100.101.1.9"],"online":false}]}
         """
@@ -155,7 +155,7 @@ final class TailscaleTests: XCTestCase {
         XCTAssertEqual(line(.stopped), "Tailscale 已停止")
         XCTAssertEqual(line(.stopped, problem: "start-failed"), "Tailscale 无法启动")
         XCTAssertNil(line(.needsLogin, enabled: false), "off: no line")
-        XCTAssertNil(line(.needsLogin, core: false), "AppRoute itself is not running: the header says that")
+        XCTAssertNil(line(.needsLogin, core: false), "Rabbo itself is not running: the header says that")
         XCTAssertNil(line(nil), "nothing known yet")
         XCTAssertNil(TailscaleText.menuBarLine(enabled: true, status: TailscaleStatus(enabled: false, state: .stopped), coreRunning: true))
     }

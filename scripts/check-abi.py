@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ABI1 (docs/specs/ABI1-single-c-contract.md): rust-core/include/approute_rust.h
+"""ABI1 (docs/specs/ABI1-single-c-contract.md): rust-core/include/rabbo_rust.h
 is the one C contract. Checks, by name and parameter types:
 
   ar_*  every #[no_mangle] extern "C" fn in rust-core/src against the header,
@@ -226,7 +226,7 @@ def resolve_callback(name, aliases):
 
 
 def check_sources(root, report):
-    header = parse_header(root / "rust-core/include/approute_rust.h")
+    header = parse_header(root / "rust-core/include/rabbo_rust.h")
     core_files = sorted((root / "rust-core/src").rglob("*.rs"))
     core = {k: v for k, v in rust_exports(core_files).items()}
     declared_core = {k for k in header.functions if k.startswith("ar_")}

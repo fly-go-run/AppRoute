@@ -11,7 +11,7 @@ enum DiagnosticsBundle {
     struct Input {
         var appVersion: String
         var appBuild: String
-        /// `AppRoute core 2` from the running core's controller; nil while the core is not running.
+        /// `Rabbo core 2` from the running core's controller; nil while the core is not running.
         var coreVersion: String?
         var macOSVersion: String
         var extensionState: ExtensionState
@@ -31,7 +31,7 @@ enum DiagnosticsBundle {
         var date: Date = Date()
     }
 
-    static let folder = "AppRoute-diagnostics"
+    static let folder = "Rabbo-diagnostics"
 
     static func entries(for input: Input) -> [ZipArchive.Entry] {
         var files: [(String, String)] = [
@@ -78,7 +78,7 @@ enum DiagnosticsBundle {
         Empty chains are unclassified, so direct/proxy splits need not sum to the total.
         closedWithData/closedWithoutData count TCP flows closed in the window by whether their final lifetime
         download count was positive; they do not measure window throughput or prove HTTP success.
-        direct means a core DIRECT connection, still passing through AppRoute; it is not an AppRoute-off control.
+        direct means a core DIRECT connection, still passing through Rabbo; it is not an Rabbo-off control.
         pendingTCPFlows counts admitted TCP setup (sniffing/rules/dial), not only SYNs. oldestPendingTCPMs measures
         its oldest wait; established relays and hijacked DNS streams are not pending setup.
         dns-window records logical questions, not upstream packets. A cache hit or shared-flight caller is a question.
@@ -106,7 +106,7 @@ enum DiagnosticsBundle {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd-HHmm"
-        return "AppRoute-diagnostics-\(formatter.string(from: date)).zip"
+        return "Rabbo-diagnostics-\(formatter.string(from: date)).zip"
     }
 
     // MARK: Files
@@ -117,7 +117,7 @@ enum DiagnosticsBundle {
         let hasDiagnostics = input.networkDiagnostics.flatMap(NetworkDiagnosticCodec.exportData) != nil
             || input.dnsNetworkDiagnostics.flatMap(NetworkDiagnosticCodec.exportData) != nil
         return """
-        AppRoute \(input.appVersion) (\(input.appBuild))
+        Rabbo \(input.appVersion) (\(input.appBuild))
         内核: \(input.coreVersion ?? "未运行")
         macOS: \(input.macOSVersion)
         系统扩展: \(input.extensionState.settingsLine)

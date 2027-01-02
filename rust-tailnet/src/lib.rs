@@ -1,11 +1,11 @@
-//! AppRoute's Tailscale backend: the Ar* functions of rust-core/include/approute_rust.h on tailscale-rs.
+//! Rabbo's Tailscale backend: the Ar* functions of rust-core/include/rabbo_rust.h on tailscale-rs.
 //! No C pointer is retained across the call. Sessions own an isolated runtime.
 #![allow(clippy::missing_safety_doc)]
 // Every Ar* entry point and the session owner thread catch panics, so a
 // failure inside the tailnet surfaces as an error to the host. That needs
 // unwinding: with panic=abort any worker panic would end the host process.
 #[cfg(panic = "abort")]
-compile_error!("approute-tailnet requires panic=unwind");
+compile_error!("rabbo-tailnet requires panic=unwind");
 #[cfg(test)]
 mod cipher_tests;
 mod config;
@@ -18,7 +18,7 @@ mod ports;
 mod status;
 
 #[cfg(feature = "bundle")]
-pub use approute_rust;
+pub use rabbo_rust;
 
 use config::Settings;
 use node::{Command, View};
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn ArTsConfigure(id: u64, dir: *const c_char, raw: *const 
             return Some(1);
         }
         #[cfg(feature = "bundle")]
-        approute_rust::init_tls();
+        rabbo_rust::init_tls();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("ar-tailnet")

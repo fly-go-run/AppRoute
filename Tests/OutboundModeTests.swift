@@ -21,8 +21,8 @@ final class OutboundModeTests: XCTestCase {
     func testRulesForEachMode() {
         XCTAssertEqual(OutboundMode.rule.rules(stored: stored), stored, "规则 passes the stored text through, byte for byte")
         XCTAssertEqual(OutboundMode.rule.rules(stored: "  odd \n\n"), "  odd \n\n")
-        XCTAssertEqual(OutboundMode.global.rules(stored: stored), "# 出站模式（由 AppRoute 生成）\nMATCH,节点选择\n# 出站模式结束")
-        XCTAssertEqual(OutboundMode.direct.rules(stored: stored), "# 出站模式（由 AppRoute 生成）\nMATCH,DIRECT\n# 出站模式结束")
+        XCTAssertEqual(OutboundMode.global.rules(stored: stored), "# 出站模式（由 Rabbo 生成）\nMATCH,节点选择\n# 出站模式结束")
+        XCTAssertEqual(OutboundMode.direct.rules(stored: stored), "# 出站模式（由 Rabbo 生成）\nMATCH,DIRECT\n# 出站模式结束")
         XCTAssertEqual(OutboundMode.global.rules(stored: ""), OutboundMode.global.rules(stored: stored), "the stored text plays no part")
     }
 

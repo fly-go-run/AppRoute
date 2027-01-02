@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the core made of a rule set the owner is about to add by address (`AppRouteCoreProbeRuleSet`, RS1): its format and
+/// What the core made of a rule set the owner is about to add by address (`RabboCoreProbeRuleSet`, RS1): its format and
 /// behavior as detected (or as the owner corrected them), how many entries it holds and, for a Shadowrocket / Surge list, what
 /// reading it left out. It never holds the address.
 struct RuleSetProbe: Codable, Equatable, Sendable {

@@ -1,4 +1,4 @@
-//! OpenWrt host services. Only the dedicated AppRoute bypass set is writable.
+//! OpenWrt host services. Only the dedicated Rabbo bypass set is writable.
 use super::{
     config::{address, Config},
     udp_pool::Stats,
@@ -92,7 +92,7 @@ impl Monitor {
     pub(super) fn save(&self) {
         if let Ok(bytes) = serde_json::to_vec(&*self.history.lock().unwrap()) {
             if desktop::write(&self.file, &bytes).is_err() {
-                eprintln!("approuted: cannot persist availability")
+                eprintln!("rabbod: cannot persist availability")
             }
         }
     }
@@ -101,7 +101,7 @@ impl Monitor {
 pub(super) fn crash_log(home: PathBuf) {
     let file = home.join("crash.log");
     if file.exists() {
-        eprintln!("approuted: previous panic recorded in {}", file.display());
+        eprintln!("rabbod: previous panic recorded in {}", file.display());
     }
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -141,8 +141,13 @@ fn nft(args: &[&str], input: Option<&str>) -> Option<String> {
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
+/// Whether the LAN's traffic is handed to the daemon: the table its
+/// supervisor adds and removes.
+pub(super) fn intercepts() -> bool {
+    nft(&["-t", "list", "table", "inet", "rabbod"], None).is_some()
+}
 fn bypass(p: &Policy) -> String {
-    let mut text = String::from("flush set inet approuted node_bypass_v4\n");
+    let mut text = String::from("flush set inet rabbod node_bypass_v4\n");
     if let Some(t) = super::Table::of(p) {
         let mut ips: Vec<_> = t
             .ips
@@ -155,7 +160,7 @@ fn bypass(p: &Policy) -> String {
         ips.sort();
         if !ips.is_empty() {
             text.push_str(&format!(
-                "add element inet approuted node_bypass_v4 {{ {} }}\n",
+                "add element inet rabbod node_bypass_v4 {{ {} }}\n",
                 ips.join(", ")
             ));
         }
@@ -216,7 +221,7 @@ fn tables() -> Option<Vec<String>> {
 }
 fn process(text: &str) -> Option<String> {
     let s = text.to_ascii_lowercase().replace('\0', " ");
-    if s.contains("approuted") || s.contains("tailscaled") {
+    if s.contains("rabbod") || s.contains("tailscaled") {
         return None;
     }
     for (key, label) in [
@@ -429,14 +434,14 @@ fn watch_wan(rt: &Handle, state: &Arc<State>) {
                 }
                 match s.network(&req, &Handle::current()) {
                     Ok(reply) => eprintln!(
-                        "approuted: network {} (WAN {}), kept {}, closed {}",
+                        "rabbod: network {} (WAN {}), kept {}, closed {}",
                         ["same", "offline", "address changed", "interface changed"]
                             [change as usize],
                         next.as_ref().map_or("none", |w| w.interface.as_str()),
                         reply["kept"],
                         reply["closed"]
                     ),
-                    Err(e) => eprintln!("approuted: network event rejected: {e}"),
+                    Err(e) => eprintln!("rabbod: network event rejected: {e}"),
                 }
                 online = change != NetworkChange::Offline;
             }
@@ -467,7 +472,7 @@ pub(super) fn start(rt: &Handle, state: &Arc<State>, initial_sync: bool) {
                     || next["protectionActive"] != prev["protectionActive"]
                 {
                     if let Some(msg) = next["summary"].as_str().filter(|s| !s.is_empty()) {
-                        eprintln!("approuted: {msg}");
+                        eprintln!("rabbod: {msg}");
                     }
                 }
                 *prev = next;
@@ -492,7 +497,7 @@ pub(super) fn start(rt: &Handle, state: &Arc<State>, initial_sync: bool) {
                 .await
                 .unwrap_or(false);
             if ok && !synced {
-                eprintln!("approuted: nft bypass unavailable, retrying");
+                eprintln!("rabbod: nft bypass unavailable, retrying");
             }
             ok = synced;
         }
@@ -519,12 +524,12 @@ pub(super) fn start(rt: &Handle, state: &Arc<State>, initial_sync: bool) {
             let udp = dropped.saturating_sub(previous.1);
             previous = (errors, dropped);
             if (dns != 0 || udp != 0) && g.cfg.read().unwrap().log_level != "warning" {
-                eprintln!("approuted: interval dns_errors={dns} udp_queue_drops={udp}");
+                eprintln!("rabbod: interval dns_errors={dns} udp_queue_drops={udp}");
             }
             n += 1;
             let due = g.cfg.read().unwrap().due();
             if due && g.reload(&s, None, true).await.is_err() {
-                eprintln!("approuted: subscription refresh failed, keeping previous policy");
+                eprintln!("rabbod: subscription refresh failed, keeping previous policy");
             }
             if n.is_multiple_of(5) {
                 let p = s.policy.read().unwrap().clone();
@@ -696,7 +701,7 @@ mod tests {
     }
 
     fn monitor(name: &str) -> (Monitor, PathBuf) {
-        let base = std::env::temp_dir().join(format!("approute-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("rabbo-{name}-{}", std::process::id()));
         let mut cfg = Config::default();
         cfg.home_dir = base.clone();
         fs::create_dir_all(cfg.home()).unwrap();
@@ -726,7 +731,7 @@ mod tests {
 
     #[test]
     fn availability_keeps_seven_days_and_does_not_count_failures_as_slow() {
-        let home = std::env::temp_dir().join(format!("approute-history-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("rabbo-history-{}", std::process::id()));
         let mut cfg = Config::default();
         cfg.home_dir = home;
         fs::create_dir_all(cfg.home()).unwrap();

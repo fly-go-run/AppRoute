@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Signposts for the 开关 path (PERF4): `log stream --predicate 'subsystem == "org.approute.AppRoute" AND category == "Switch"' --signpost`,
+/// Signposts for the 开关 path (PERF4): `log stream --predicate 'subsystem == "top.recodex.Rabbo" AND category == "Switch"' --signpost`,
 /// or Instruments → Points of Interest. Names and timings only, never configuration contents.
 enum SwitchSignpost {
     private static let signposter = OSSignposter(subsystem: AppIdentifiers.macAppBundleID, category: "Switch")

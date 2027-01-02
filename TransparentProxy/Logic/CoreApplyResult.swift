@@ -1,6 +1,6 @@
 import Foundation
 
-/// What `AppRouteCoreApply` reports on success (its `resultOut` JSON), reduced to what the extension keeps: the
+/// What `RabboCoreApply` reports on success (its `resultOut` JSON), reduced to what the extension keeps: the
 /// app-policy targets that name no group or node, and the profile groups that ended up without members. Rule-set status
 /// and `dnsAtNextStart` are for the later 规则 page and are not decoded here. Group names are the user's: private.
 struct CoreApplyResult: Equatable, Sendable, Decodable {

@@ -17,14 +17,14 @@ import (
 	"testing"
 	"time"
 
-	"approute.test/peer/lab"
+	"rabbo.test/peer/lab"
 )
 
 // TestMacHost runs the Rust extension test binary (rust-core/tests/macos.swift
 // linked with rust-tailnet's lab build) against a local control server, DERP
 // and reference peer.
 func TestMacHost(t *testing.T) {
-	executable := os.Getenv("APPROUTE_LAB_BINARY")
+	executable := os.Getenv("RABBO_LAB_BINARY")
 	if executable == "" {
 		t.Skip("run scripts/test-rust-macos.sh")
 	}
@@ -81,7 +81,7 @@ func TestMacHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(ctx, executable)
-	cmd.Env = append(os.Environ(), "APPROUTE_LAB_STATE="+home, "APPROUTE_LAB_URL="+server.URL, "APPROUTE_LAB_KEY="+key, "APPROUTE_LAB_CONTROL="+c.URL, "APPROUTE_LAB_IP="+peer.IP.String(), "APPROUTE_LAB_HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "RABBO_LAB_STATE="+home, "RABBO_LAB_URL="+server.URL, "RABBO_LAB_KEY="+key, "RABBO_LAB_CONTROL="+c.URL, "RABBO_LAB_IP="+peer.IP.String(), "RABBO_LAB_HOME="+t.TempDir())
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {

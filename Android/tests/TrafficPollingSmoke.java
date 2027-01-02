@@ -1,6 +1,6 @@
 // Host test using the production scheduler with a virtual clock, no Android framework.
 import java.util.concurrent.CancellationException;
-import org.approute.android.TrafficPolling;
+import top.recodex.rabbo.TrafficPolling;
 
 public final class TrafficPollingSmoke {
     private static void check(boolean condition) {

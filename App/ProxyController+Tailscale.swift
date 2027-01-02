@@ -4,7 +4,7 @@ import Foundation
 /// The built-in Tailscale (TS1a): the switch lives in the stored profile, the node in the core; the state comes back with the
 /// extension's status and, for the Tailscale tab, in a full status (peers).
 extension ProxyController {
-    /// The switch as stored. It can be changed while AppRoute is off: the node starts with the core.
+    /// The switch as stored. It can be changed while Rabbo is off: the node starts with the core.
     var tailscaleEnabled: Bool { configuration.profile?.tailscale?.enabled == true }
 
     /// What the tab and the menu bar show: the held status while the switch is on and the core serves, else nothing.
@@ -20,7 +20,7 @@ extension ProxyController {
         return failure
     }
 
-    /// 关闭 AppRoute 时保留 Tailscale (TS5). Returns why it could not be applied, or nil.
+    /// 关闭 Rabbo 时保留 Tailscale (TS5). Returns why it could not be applied, or nil.
     func setKeepTailscaleWhenOff(_ on: Bool) async -> String? {
         await updateTailscaleSection { $0.keepWhenOff = on }
     }
@@ -33,7 +33,7 @@ extension ProxyController {
     /// The inbound forwards as stored.
     var tailscaleForwards: [RoutingProfile.Tailscale.Forward] { configuration.profile?.tailscale?.forwards ?? [] }
 
-    /// Whether AppRoute keeps the node online when it is switched off, as stored.
+    /// Whether Rabbo keeps the node online when it is switched off, as stored.
     var tailscaleKeepWhenOff: Bool { configuration.profile?.tailscale?.keepWhenOff ?? false }
 
     /// The full status for the tab (peers included); the login link in the reply is dropped, not kept.

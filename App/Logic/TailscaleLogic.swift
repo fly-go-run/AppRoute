@@ -1,10 +1,10 @@
 import Foundation
 
-/// The device name the Mac takes in the tailnet: `approute-<the Mac's name>` in the form the core accepts (a lowercase
+/// The device name the Mac takes in the tailnet: `rabbo-<the Mac's name>` in the form the core accepts (a lowercase
 /// device name of letters, digits and hyphens, at most 63 characters). Anything else in the Mac's name (spaces, apostrophes,
-/// Chinese characters) is dropped, so 「刘旭的 MacBook Pro」 becomes `approute-macbook-pro`; a name with nothing usable is just `approute`.
+/// Chinese characters) is dropped, so 「刘旭的 MacBook Pro」 becomes `rabbo-macbook-pro`; a name with nothing usable is just `rabbo`.
 enum TailscaleHostname {
-    static let prefix = "approute"
+    static let prefix = "rabbo"
 
     static func make(from computerName: String?) -> String {
         let words = (computerName ?? "").lowercased().unicodeScalars
@@ -23,7 +23,7 @@ enum TailscaleHostname {
 
 /// What the Tailscale tab, the menu bar panel and the 连接 inspector say about the node.
 enum TailscaleText {
-    /// The state row's value, one line. `coreRunning` false: the node cannot run without AppRoute's core.
+    /// The state row's value, one line. `coreRunning` false: the node cannot run without Rabbo's core.
     static func stateLine(_ status: TailscaleStatus?, coreRunning: Bool) -> String {
         guard coreRunning else { return "已停止" }
         guard let status else { return "正在读取状态" }
@@ -52,13 +52,13 @@ enum TailscaleText {
     static let help = "直连应用不能访问 tailnet"
     /// The toggle's tooltip: what is not covered.
     static let limits = "其他设备只能访问下面开放的端口，不支持 ping"
-    /// 关闭 AppRoute 时保持在线 (TS5): the toggle's tooltip.
-    static let keepHelp = "AppRoute 关闭时，Tailscale 和入站转发继续运行，其他流量不受影响"
+    /// 关闭 Rabbo 时保持在线 (TS5): the toggle's tooltip.
+    static let keepHelp = "Rabbo 关闭时，Tailscale 和入站转发继续运行，其他流量不受影响"
 }
 
 /// The built-in rules the 连接 inspector names `Tailscale（内置）`: the two tailnet ranges the core puts above every other rule.
 enum TailscaleBuiltin {
-    static let header = "# Tailscale（由 AppRoute 内置）"
+    static let header = "# Tailscale（由 Rabbo 内置）"
     static let footer = "# Tailscale 结束"
     static let rules = [
         "IP-CIDR,100.64.0.0/10,Tailscale,no-resolve",

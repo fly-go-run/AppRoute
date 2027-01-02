@@ -24,7 +24,7 @@ from router_netns import namespace, endpoint, link, WAN
 CONFIG = """
 home_dir: HOME
 inbound: {redir_port: 7894, tproxy_port: 7893, socks_listen: '127.0.0.1:1080'}
-controller: {listen: '127.0.0.1:9091', secret: rr1-test, base_path: /approute}
+controller: {listen: '127.0.0.1:9091', secret: rr1-test, base_path: /rabbo}
 dns: {listen: ':1053', direct_servers: ['198.51.100.2:5353']}
 nodes: ['socks5://198.51.100.3:1080#upstream']
 use_default_rules: false
@@ -35,12 +35,12 @@ rules: ['MATCH,DIRECT']
 INIT = r"""
 case "$1" in
     start)
-        "$PWD/approuted-run.sh" >> daemon.log 2>&1 </dev/null &
+        "$PWD/rabbod-run.sh" >> daemon.log 2>&1 </dev/null &
         pid=$!
         echo "$pid" > wrapper.pid
         for i in $(seq 1 160); do
             kill -0 "$pid" 2>/dev/null || break
-            [ ! -f approuted.ready ] || exit 0
+            [ ! -f rabbod.ready ] || exit 0
             sleep 0.1
         done
         exit 1 ;;
@@ -64,8 +64,8 @@ if [ -f dnsmasq.pid ]; then
     rm -f dnsmasq.pid
     sleep 0.1
 fi
-[ -f dnsmasq.d/99-approuted.conf ] || exit 0
-dnsmasq -k -u root -C dnsmasq.d/99-approuted.conf -p 53 --no-hosts --pid-file= >> dnsmasq.log 2>&1 </dev/null &
+[ -f dnsmasq.d/99-rabbod.conf ] || exit 0
+dnsmasq -k -u root -C dnsmasq.d/99-rabbod.conf -p 53 --no-hosts --pid-file= >> dnsmasq.log 2>&1 </dev/null &
 echo $! > dnsmasq.pid
 sleep 0.15
 """
@@ -86,13 +86,13 @@ def install(root, scripts, rust):
         f.write_text("#!/bin/sh\n" + body)
         f.chmod(0o755)
 
-    for name in ["switch_core.sh", "approuted-run.sh", "nftables.sh"]:
+    for name in ["switch_core.sh", "rabbod-run.sh", "nftables.sh"]:
         data = (scripts / name).read_text()
         for old, new in [
-            ("/usr/bin/approuted", "approuted"), ("/etc/init.d/approuted", "ap-init"),
-            ("/etc/init.d/dnsmasq", "dns-init"), ("/usr/share/approuted/", ""),
-            ("/etc/approuted/config.yaml", "gateway.yaml"), ("/var/lock/", ""),
-            ("/tmp/approuted", "approuted"), ("/tmp/dnsmasq.d", "dnsmasq.d"),
+            ("/usr/bin/rabbod", "rabbod"), ("/etc/init.d/rabbod", "ap-init"),
+            ("/etc/init.d/dnsmasq", "dns-init"), ("/usr/share/rabbod/", ""),
+            ("/etc/rabbod/config.yaml", "gateway.yaml"), ("/var/lock/", ""),
+            ("/tmp/rabbod", "rabbod"), ("/tmp/dnsmasq.d", "dnsmasq.d"),
         ]:
             data = data.replace(old, str(root) + "/" + new)
         shell(name, data)
@@ -102,8 +102,8 @@ def install(root, scripts, rust):
     shell("logger", "exit 0\n")
     shell("dns-init", DNSMASQ)
     shell("ap-init", INIT)
-    shutil.copy2(rust, root / "approuted")
-    shutil.copy2(rust, root / "approuted-rs")
+    shutil.copy2(rust, root / "rabbod")
+    shutil.copy2(rust, root / "rabbod-rs")
     (root / "gateway.yaml").write_text(CONFIG.replace("HOME", str(root / "state")))
 
 
@@ -132,7 +132,7 @@ def eventually(check, timeout=6):
 
 
 def exercise(root, ns):
-    env = dict(PATH=f"{root}:/usr/sbin:/usr/bin:/sbin:/bin", APPROUTED_LAN_IFACE="lan")
+    env = dict(PATH=f"{root}:/usr/sbin:/usr/bin:/sbin:/bin", RABBOD_LAN_IFACE="lan")
     prefix = ["ip", "netns", "exec", ns]
     opts = dict(env=env, cwd=root)
 
@@ -145,14 +145,14 @@ def exercise(root, ns):
         args = ["curl", "-fsS", "--max-time", "4", "-X", verb, "-H", "Authorization: Bearer rr1-test"]
         if data:
             args += ["-d", json.dumps(data)]
-        body = run(*args, f"http://127.0.0.1:{port}/approute{path}")
+        body = run(*args, f"http://127.0.0.1:{port}/rabbo{path}")
         return json.loads(body) if body else None
 
     def files():
         return {f: f.read_bytes() for f in (root / "state").rglob("*") if f.is_file()}
 
-    rust = ["./approuted-rs", "-config", "gateway.yaml"]
-    live = root / "approuted"
+    rust = ["./rabbod-rs", "-config", "gateway.yaml"]
+    live = root / "rabbod"
     config = root / "gateway.yaml"
     cfg = config.read_text()
     for bad in [cfg.replace("7893", "7895"), cfg.replace(":1053", "127.0.0.1:1053"),
@@ -163,13 +163,13 @@ def exercise(root, ns):
     run(*rust, "-shadow", "-dns-mode-file", "forbidden", ok=False)
     assert not (root / "forbidden").exists()
     run(*rust, "-prepare-openwrt")
-    assert not (root / "approuted.ready").exists()
-    run("nft", "list", "table", "inet", "approuted", ok=False)
+    assert not (root / "rabbod.ready").exists()
+    run("nft", "list", "table", "inet", "rabbod", ok=False)
 
     # A sentinel in the real set would be lost on any shadow flush.
-    run("nft", "add", "table", "inet", "approuted")
-    run("nft", "add", "set", "inet", "approuted", "node_bypass_v4", "{ type ipv4_addr; }")
-    run("nft", "add", "element", "inet", "approuted", "node_bypass_v4", "{ 192.0.2.77 }")
+    run("nft", "add", "table", "inet", "rabbod")
+    run("nft", "add", "set", "inet", "rabbod", "node_bypass_v4", "{ type ipv4_addr; }")
+    run("nft", "add", "element", "inet", "rabbod", "node_bypass_v4", "{ 192.0.2.77 }")
     for home in [root / "state", root / "state/rust"]:
         (home / "outbound-mode").write_text("rule\n")
         (home / "availability.json").write_text("{}\n")
@@ -191,22 +191,22 @@ def exercise(root, ns):
             shadow.send_signal(signal.SIGHUP)
             time.sleep(2.2)
             assert api("/router/config", 29091)["outboundMode"] == "direct"
-            assert "192.0.2.77" in run("nft", "list", "set", "inet", "approuted", "node_bypass_v4")
+            assert "192.0.2.77" in run("nft", "list", "set", "inet", "rabbod", "node_bypass_v4")
             assert before == files() and routes == run("ip", "rule", "show")
-            assert not (root / "approuted.ready").exists()
-            assert not (root / "dnsmasq.d/99-approuted.conf").exists()
+            assert not (root / "rabbod.ready").exists()
+            assert not (root / "dnsmasq.d/99-rabbod.conf").exists()
             run("curl", "-fsS", "--max-time", "1", "http://127.0.0.1:9091/", ok=False)
         finally:
             shadow.terminate()
             shadow.wait(5)
         assert shadow.returncode == 0 and not private.exists()
-    run("nft", "delete", "table", "inet", "approuted")
+    run("nft", "delete", "table", "inet", "rabbod")
     print("RR1e: preflight and isolated shadow including mode, DNS, SOCKS, HUP and reload passed", flush=True)
 
-    ready = root / "approuted.ready"
+    ready = root / "rabbod.ready"
     try:
         run("./ap-init", "start")
-        assert ready.exists() and (root / "dnsmasq.d/99-approuted.conf").exists()
+        assert ready.exists() and (root / "dnsmasq.d/99-rabbod.conf").exists()
         # The official instance must stay online during a shadow run.
         wrapper_before = (root / "wrapper.pid").read_text()
         with subprocess.Popen(prefix + rust + ["-shadow"], **opts, stdout=subprocess.PIPE) as peer:
@@ -226,13 +226,13 @@ def exercise(root, ns):
         (root / "fail-once").touch()
         assert "ROLLBACK_COMPLETE" in run("./switch_core.sh", "rust", ok=False)
         assert not live.is_symlink() and ready.exists()
-        assert (root / "approuted-backup").read_bytes() == live.read_bytes()
+        assert (root / "rabbod-backup").read_bytes() == live.read_bytes()
         assert "CORE_HEALTHY_OK rust" in run("./switch_core.sh", "rust")
-        assert live.resolve() == root / "approuted-rs"
-        for path in ["/", "/ui", "/ui/index.html", "/approute/", "/approute/ui/", "/approute/ui/index.html"]:
-            assert "AppRoute" in run("curl", "-fsS", "http://127.0.0.1:9091" + path)
+        assert live.resolve() == root / "rabbod-rs"
+        for path in ["/", "/ui", "/ui/index.html", "/rabbo/", "/rabbo/ui/", "/rabbo/ui/index.html"]:
+            assert "Rabbo" in run("curl", "-fsS", "http://127.0.0.1:9091" + path)
         assert "401" in run("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
-                            "http://127.0.0.1:9091/approute/metrics")
+                            "http://127.0.0.1:9091/rabbo/metrics")
         wrapper = int((root / "wrapper.pid").read_text())
         # Change a live DNS setting while retaining the startup DNS mode.
         config.write_text(cfg.replace("listen: ':1053'", "listen: ':1053', filter_aaaa: false, mode: fake-ip"))
@@ -241,7 +241,7 @@ def exercise(root, ns):
         assert api("/router/config")["dnsMode"] == "real-ip" and ready.exists()
         config.write_text(cfg)
         assert "CORE_HEALTHY_OK backup" in run("./switch_core.sh", "backup")
-        assert live.resolve() == root / "approuted-backup"
+        assert live.resolve() == root / "rabbod-backup"
         assert "CORE_HEALTHY_OK rust" in run("./switch_core.sh", "rust")
         wrapper = (root / "wrapper.pid").read_text().strip()
         pids = []
@@ -253,8 +253,8 @@ def exercise(root, ns):
         assert (pids[0] / "stat").read_text().split()[3] == wrapper
         daemon = int(pids[0].name)
         os.kill(daemon, signal.SIGKILL)
-        eventually(lambda: not ready.exists() and not (root / "dnsmasq.d/99-approuted.conf").exists())
-        run("nft", "list", "table", "inet", "approuted", ok=False)
+        eventually(lambda: not ready.exists() and not (root / "dnsmasq.d/99-rabbod.conf").exists())
+        run("nft", "list", "table", "inet", "rabbod", ok=False)
         assert "0x50005734" not in run("ip", "rule", "show")
         print("RR1e: Rust upgrade, rollback, HUP, supervisor activation and crash cleanup passed")
     finally:

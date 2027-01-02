@@ -87,12 +87,16 @@ final class FlowStore: ObservableObject {
     }
 
     private func poll() {
+        Task { await refresh() }
+    }
+
+    /// Reads what the log gained since the last poll. The agent's `connections` calls it too: with no window open the timer is slow,
+    /// and a connection opened since the last tick would have no app.
+    func refresh() async {
         guard let indexer, !isPolling else { return }
         isPolling = true
-        Task {
-            await indexer.poll { [weak self] snapshot in self?.apply(snapshot) }
-            isPolling = false
-        }
+        await indexer.poll { [weak self] snapshot in self?.apply(snapshot) }
+        isPolling = false
     }
 
     /// Assigns an aggregated snapshot; the aggregation itself happened off the main actor.

@@ -391,7 +391,7 @@ impl Listeners {
                     Ok(None) => {}
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                     Err(e) => {
-                        eprintln!("approuted: UDP recvmsg: {e}");
+                        eprintln!("rabbod: UDP recvmsg: {e}");
                         tokio::time::sleep(Duration::from_millis(100)).await;
                     }
                 }

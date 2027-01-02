@@ -3,7 +3,7 @@ import ServiceManagement
 
 /// Text and state rules of the Settings window, kept out of the views so they can be tested.
 enum SettingsText {
-    /// The 内核 row's `.help`: the generation name the core reports (`AppRoute core 2`), not a version users can compare, so it is not a visible value; nil while there is nothing to name.
+    /// The 内核 row's `.help`: the generation name the core reports (`Rabbo core 2`), not a version users can compare, so it is not a visible value; nil while there is nothing to name.
     static func kernelVersion(_ version: String?, running: Bool) -> String? {
         guard running, let version, !version.isEmpty else { return nil }
         return version

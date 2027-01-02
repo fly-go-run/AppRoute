@@ -17,7 +17,7 @@ pub(crate) const COUNTRY_SET: &str = "geoip-cn";
 pub(crate) const COUNTRY_TIMEOUT_MS: u64 = 900;
 pub(crate) const PROBE_URL: &str = "https://www.gstatic.com/generate_204";
 pub(crate) const LEGACY_SUBSCRIPTION_INTERVAL: u64 = 86400;
-pub(crate) const APPLE_URL: &str = "https://github.com/fly-go-run/approute-rules/raw/release/geosite/apple.txt";
+pub(crate) const APPLE_URL: &str = "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/apple.txt";
 pub(crate) const DOMESTIC: [SocketAddr; 2] = [
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(119, 29, 29, 29)), 53),
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(180, 76, 76, 76)), 53),
@@ -29,19 +29,19 @@ pub(crate) const GATEWAY_DNS: [SocketAddr; 2] = [
 pub(crate) const COMPACT: Preset = Preset {
     rules: "DOMAIN-SUFFIX,local,DIRECT\nDOMAIN-SUFFIX,lan,DIRECT\nDOMAIN-SUFFIX,cn,DIRECT\nRULE-SET,geosite-cn,DIRECT\nRULE-SET,geoip-cn,DIRECT\nMATCH,节点选择",
     providers: &[
-        ("geosite-cn", "https://github.com/fly-go-run/approute-rules/raw/release/geosite/cn.txt", "domain"),
-        ("geoip-cn", "https://github.com/fly-go-run/approute-rules/raw/release/geoip/cn.txt", "ipcidr"),
+        ("geosite-cn", "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/cn.txt", "domain"),
+        ("geoip-cn", "https://github.com/fly-go-run/rabbo-rules/raw/release/geoip/cn.txt", "ipcidr"),
     ],
 };
 pub(crate) const GATEWAY: Preset = Preset {
     rules: "RULE-SET,geosite-private,DIRECT\nRULE-SET,geoip-private,DIRECT,no-resolve\nRULE-SET,geosite-apple,DIRECT\nRULE-SET,geosite-ai,节点选择\nRULE-SET,geosite-global,节点选择\nDOMAIN-SUFFIX,cn,DIRECT\nRULE-SET,geosite-cn,DIRECT\nRULE-SET,geoip-cn,DIRECT\nMATCH,节点选择",
     providers: &[
-        ("geosite-private", "https://github.com/fly-go-run/approute-rules/raw/release/geosite/private.txt", "domain"),
-        ("geoip-private", "https://github.com/fly-go-run/approute-rules/raw/release/geoip/private.txt", "ipcidr"),
-        ("geosite-apple", "https://github.com/fly-go-run/approute-rules/raw/release/geosite/apple.txt", "domain"),
-        ("geosite-ai", "https://github.com/fly-go-run/approute-rules/raw/release/geosite/category-ai-!cn.txt", "domain"),
-        ("geosite-global", "https://github.com/fly-go-run/approute-rules/raw/release/geosite/geolocation-!cn.txt", "domain"),
-        ("geosite-cn", "https://github.com/fly-go-run/approute-rules/raw/release/geosite/cn.txt", "domain"),
-        ("geoip-cn", "https://github.com/fly-go-run/approute-rules/raw/release/geoip/cn.txt", "ipcidr"),
+        ("geosite-private", "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/private.txt", "domain"),
+        ("geoip-private", "https://github.com/fly-go-run/rabbo-rules/raw/release/geoip/private.txt", "ipcidr"),
+        ("geosite-apple", "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/apple.txt", "domain"),
+        ("geosite-ai", "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/category-ai-!cn.txt", "domain"),
+        ("geosite-global", "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/geolocation-!cn.txt", "domain"),
+        ("geosite-cn", "https://github.com/fly-go-run/rabbo-rules/raw/release/geosite/cn.txt", "domain"),
+        ("geoip-cn", "https://github.com/fly-go-run/rabbo-rules/raw/release/geoip/cn.txt", "ipcidr"),
     ],
 };

@@ -177,7 +177,7 @@ mod tests {
     // a write lands whole and the older copy goes after a sync.
     #[test]
     fn private_directories_and_durable_writes() {
-        let root = std::env::temp_dir().join(format!("approute-desktop-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rabbo-desktop-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let dir = root.join("a").join("b");
         create_dir(&dir).unwrap();

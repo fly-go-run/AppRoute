@@ -76,7 +76,7 @@ enum OverviewProbeExit: Equatable {
     }
 }
 
-/// Signposts for 概览's sampling (OV1a): `log stream --predicate 'subsystem == "org.approute.AppRoute" AND category == "Overview"' --signpost`.
+/// Signposts for 概览's sampling (OV1a): `log stream --predicate 'subsystem == "top.recodex.Rabbo" AND category == "Overview"' --signpost`.
 /// `sampling start` and `sampling stop` bracket the task, `sample` marks every poll, `commit` times the publish. A hidden
 /// page must show no `sample` at all. Names only.
 enum OverviewSignpost {

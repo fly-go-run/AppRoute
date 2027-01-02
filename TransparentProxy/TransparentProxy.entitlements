@@ -11,7 +11,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(TeamIdentifierPrefix)$(APPROUTE_APP_BUNDLE_ID)</string>
+		<string>$(TeamIdentifierPrefix)$(RABBO_APP_BUNDLE_ID)</string>
 	</array>
 	<key>com.apple.security.network.client</key>
 	<true/>
@@ -23,7 +23,7 @@
 	</array>
 	<key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
 	<array>
-		<string>/Library/Application Support/AppRoute/</string>
+		<string>/Library/Application Support/Rabbo/</string>
 		<string>/private/var/db/mds/</string>
 	</array>
 </dict>

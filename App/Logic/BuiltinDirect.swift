@@ -4,12 +4,12 @@ import Network
 /// Display copy of the core's rules. The Rust test swift_display_copies_match
 /// in rust-core/src/builtin.rs checks the lists against the engine.
 enum BuiltinDirect {
-    static let captiveHeader = "# 登录页检测（由 AppRoute 内置）"
+    static let captiveHeader = "# 登录页检测（由 Rabbo 内置）"
     static let captiveFooter = "# 登录页检测结束"
-    static let systemHeader = "# 系统服务（由 AppRoute 内置）"
+    static let systemHeader = "# 系统服务（由 Rabbo 内置）"
     static let systemFooter = "# 系统服务结束"
 
-    static let localNetworkHeader = "# 本地网络（由 AppRoute 内置）"
+    static let localNetworkHeader = "# 本地网络（由 Rabbo 内置）"
     static let localNetworkFooter = "# 本地网络结束"
 
     /// The local network goes DIRECT for every app, strict ones included, except DNS queries (port 53). The ranges equal
@@ -75,11 +75,11 @@ enum BuiltinDirect {
     /// The 内网域名 block as the core writes it: the built-in suffixes, then the owner's.
     static func intranetBlock(user: [String]) -> [String] { IntranetDomains.block(user: user) }
 
-    /// The suffix of a core flow's rule, when it is the 内网域名 one: an AND of a domain suffix and the inbound name `approute`,
-    /// in the form the controller writes its payload, `((DomainSuffix,corp.test) && (InName,approute))`.
+    /// The suffix of a core flow's rule, when it is the 内网域名 one: an AND of a domain suffix and the inbound name `rabbo`,
+    /// in the form the controller writes its payload, `((DomainSuffix,corp.test) && (InName,rabbo))`.
     static func intranetSuffix(type: String, payload: String?) -> String? {
         guard let payload, RuleTypeNames.key(type) == "and", payload.hasPrefix("(("),
-              payload.lowercased().hasSuffix(" && (inname,approute))") else { return nil }
+              payload.lowercased().hasSuffix(" && (inname,rabbo))") else { return nil }
         let first = payload.dropFirst(2).prefix { $0 != ")" }.components(separatedBy: ",")
         guard first.count == 2, RuleTypeNames.key(first[0]) == "domainsuffix" else { return nil }
         return first[1]

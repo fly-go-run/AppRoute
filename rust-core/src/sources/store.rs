@@ -258,8 +258,7 @@ mod tests {
     // older cache), and importing again changes nothing.
     #[test]
     fn import_replaces_only_what_the_cache_cannot_use() {
-        let dir =
-            std::env::temp_dir().join(format!("approute-source-import-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-source-import-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let store = Store::open(&dir, Some(&[7u8; 32])).unwrap();
         let url = "https://example.com/a";
@@ -330,8 +329,7 @@ mod tests {
     // to it); unreadable bytes are copied aside before they are.
     #[test]
     fn source_state_of_another_version_or_unreadable_is_kept() {
-        let dir =
-            std::env::temp_dir().join(format!("approute-source-state-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rabbo-source-state-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let store = Store::open(&dir, None).unwrap();

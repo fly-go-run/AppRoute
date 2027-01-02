@@ -6,11 +6,11 @@ struct RouteModulesView: View {
 
     static let webTemplate = #"""
     #!name=本地 HTTP 调试
-    [AppRoute]
+    [Rabbo]
     http-hosts = example.test
 
     [Map Local]
-    ^http://example\.test/hello$ data-type=text data="Hello, AppRoute" status-code=200
+    ^http://example\.test/hello$ data-type=text data="Hello, Rabbo" status-code=200
     """#
 
     @EnvironmentObject private var controller: ProxyController
@@ -33,7 +33,7 @@ struct RouteModulesView: View {
                                 .disabled(!controller.canEditPolicies)
                                 .dropDestination(for: String.self) { ids, _ in
                                     guard !busy, controller.canEditPolicies, let key = ids.first,
-                                          let from = items.firstIndex(where: { "approute-module:" + $0.id.uuidString == key }) else { return false }
+                                          let from = items.firstIndex(where: { "rabbo-module:" + $0.id.uuidString == key }) else { return false }
                                     move(from, to: index)
                                     return true
                                 }
@@ -111,7 +111,7 @@ struct RouteModulesView: View {
                         .disabled(!controller.isCoreServing || controller.outboundMode != .rule || controller.isFixture)
                 }
                 .padding(.horizontal, 12).frame(minHeight: 44)
-                .help("调试 HTTPS 的客户端须单独指定此证书，并在 CONNECT 上发送 X-AppRoute-Debug: 1")
+                .help("调试 HTTPS 的客户端须单独指定此证书，并在 CONNECT 上发送 X-Rabbo-Debug: 1")
             }
         }
         .font(.system(size: 13))
@@ -126,7 +126,7 @@ struct RouteModulesView: View {
             do {
                 let pem = try await ModuleDownload.debugCertificate(port: port)
                 let panel = NSSavePanel()
-                panel.nameFieldStringValue = "AppRoute-debug.pem"
+                panel.nameFieldStringValue = "Rabbo-debug.pem"
                 guard panel.runModal() == .OK, let url = panel.url else { return }
                 try pem.write(to: url, options: .atomic)
             } catch {
@@ -153,7 +153,7 @@ struct RouteModulesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { editor = item }
-            .draggable("approute-module:" + item.id.uuidString)
+            .draggable("rabbo-module:" + item.id.uuidString)
             .help([parsed.detail, parsed.version, SubscriptionEdit.sourceHost(item.url) ?? "", parsed.http?.summary ?? ""]
                 .filter { !$0.isEmpty }.joined(separator: "\n"))
             Menu { actions(item, at: index) } label: { Image(systemName: "ellipsis.circle").foregroundStyle(.secondary) }

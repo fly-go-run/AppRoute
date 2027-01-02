@@ -1,5 +1,5 @@
 #![cfg(feature = "proxy")]
-use approute_rust::Core;
+use rabbo_rust::Core;
 use serde_json::{json, Value};
 
 fn control(core: &Core, request: Value) -> Value {
@@ -9,7 +9,7 @@ fn control(core: &Core, request: Value) -> Value {
 fn profile(name: &str, entry: &str) -> Value {
     json!({
         "version":1,
-        "rules":"# 应用策略（由 AppRoute 生成）\nIN-USER,test,Old · origin\n# 应用策略结束\nMATCH,group",
+        "rules":"# 应用策略（由 Rabbo 生成）\nIN-USER,test,Old · origin\n# 应用策略结束\nMATCH,group",
         "appProfile":{"version":1,"subscriptions":[{"id":"origin","name":"Test"}],
             "chains":[{"node":"Old · origin","via":"Via · origin"}],
             "groups":[{"name":"group","type":"select","members":["REJECT","Old · origin"],"initial":"REJECT"}]},
@@ -93,9 +93,9 @@ fn restoring_a_missing_choice_does_not_block_valid_choices_or_relax_strict() {
     let dir = std::env::temp_dir().join(format!("ar-renames-restore-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let store = approute_rust::sources::Store::open(&dir, None).unwrap();
+    let store = rabbo_rust::sources::Store::open(&dir, None).unwrap();
     let core =
-        Core::start_on_store(json, approute_rust::platform::Platform::current(), store).unwrap();
+        Core::start_on_store(json, rabbo_rust::platform::Platform::current(), store).unwrap();
     control(
         &core,
         json!({"op":"restoreSelections","selections":{"absent":"gone","group":"DIRECT"}}),

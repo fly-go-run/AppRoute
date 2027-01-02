@@ -37,11 +37,11 @@ struct ConfigurationBackup {
         self.urlSecrets = urlSecrets
     }
 
-    /// `~/Library/Application Support/AppRoute/configuration.json`
+    /// `~/Library/Application Support/Rabbo/configuration.json`
     static func defaultFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("AppRoute/configuration.json")
+        return base.appendingPathComponent("Rabbo/configuration.json")
     }
 
     func save(_ configuration: ProxyConfiguration) throws {

@@ -83,8 +83,8 @@ func checkLocalLine() {
 alarm(90)
 signal(SIGPIPE, SIG_IGN)
 let env = ProcessInfo.processInfo.environment
-if let value = env["APPROUTE_LAB_CYCLES"], let cycles = Int(value) {
-  let base = env["APPROUTE_LAB_HOME"]!
+if let value = env["RABBO_LAB_CYCLES"], let cycles = Int(value) {
+  let base = env["RABBO_LAB_HOME"]!
   for index in 1...cycles {
     let gen = UInt64(index)
     check(ArTsConfigure(gen, base, #"{"hostname":"lifecycle"}"#) == 1, "start cycle")
@@ -105,9 +105,9 @@ if let value = env["APPROUTE_LAB_CYCLES"], let cycles = Int(value) {
   report("PASS cycles")
   exit(0)
 }
-if env["APPROUTE_LAB_LOCK"] == "1" {
-  let home = env["APPROUTE_LAB_HOME"]!
-  let host = env["APPROUTE_LAB_IP"]!
+if env["RABBO_LAB_LOCK"] == "1" {
+  let home = env["RABBO_LAB_HOME"]!
+  let host = env["RABBO_LAB_IP"]!
   let cfg = #"{"hostname":"lock-client"}"#
   func current() -> [String: Any] { status() }
   func hasPeer() -> Bool {
@@ -141,8 +141,8 @@ if env["APPROUTE_LAB_LOCK"] == "1" {
   report("PASS lock")
   exit(0)
 }
-if env["APPROUTE_LAB_RENEW"] == "1" {
-  let base = env["APPROUTE_LAB_HOME"]!
+if env["RABBO_LAB_RENEW"] == "1" {
+  let base = env["RABBO_LAB_HOME"]!
   check(ArTsConfigure(1, base, #"{"hostname":"renew"}"#) == 1, "configure renewal")
   waitFor("first authorization URL") { status()["authURL"] as? String != nil }
   report("AUTH " + (status()["authURL"] as! String))
@@ -161,10 +161,10 @@ if env["APPROUTE_LAB_RENEW"] == "1" {
   ArTsStop(1)
   exit(0)
 }
-let peer = env["APPROUTE_LAB_IP"]!
-let home = env["APPROUTE_LAB_HOME"]!
-let interactive = env["APPROUTE_LAB_KEY"] == nil
-let target = env["APPROUTE_LAB_TARGET"]!
+let peer = env["RABBO_LAB_IP"]!
+let home = env["RABBO_LAB_HOME"]!
+let interactive = env["RABBO_LAB_KEY"] == nil
+let target = env["RABBO_LAB_TARGET"]!
 let cfg =
   #"{"hostname":"ar-lab","forwards":[{"port":8001,"target":"\#(target)","allow":["\#(peer)"]}]}"#
 let t0 = now()
@@ -172,7 +172,7 @@ check(ArTsConfigure(1, home, cfg) == 1, "configure")
 check(ArTsConfigure(2, home, cfg) == 0, "stale configure")
 ArTsStop(2)
 check(ArTsDial(1, "127.0.0.1", 80, 0) < 0, "non-tailnet")
-if env["APPROUTE_LAB_APPROVAL"] == "1" {
+if env["RABBO_LAB_APPROVAL"] == "1" {
   waitFor("approval state") { status()["state"] as? String == "needs-approval" }
   check(ArTsDial(1, peer, 7001, 0) < 0, "approval dial")
   check(status(0)["authURL"] == nil, "approval privacy")
@@ -225,7 +225,7 @@ waitFor("listen", listening)
 let own = (status()["ips"] as! [String]).first { !$0.contains(":") }!
 report("FORWARD " + own)
 check(readLine() == "OK", "inbound echo")
-if env["APPROUTE_LAB_SPLIT"] == "1" {
+if env["RABBO_LAB_SPLIT"] == "1" {
   func answer(_ host: String) -> (Int32, [UInt8]) {
     var packet: [UInt8] = [0, 23, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]
     for label in host.split(separator: ".") {
@@ -267,7 +267,7 @@ let tcp = openFlow(peer, false)
 echo(tcp, [7], "warmup")
 let udp = openFlow(peer, true)
 echo(udp, [0, 1, 17], "udp")
-if let ip6 = env["APPROUTE_LAB_IP6"] {
+if let ip6 = env["RABBO_LAB_IP6"] {
   for datagram in [false, true] {
     let f = openFlow(ip6, datagram, "IPv6")
     echo(f, datagram ? [0, 1, 7] : [7], "IPv6")
@@ -286,7 +286,7 @@ if interactive {
   exit(0)
 }
 let block = (0..<16384).map { UInt8(truncatingIfNeeded: $0) }
-if env["APPROUTE_TCP_SWEEP"] == "1" {
+if env["RABBO_TCP_SWEEP"] == "1" {
   // A response barrier per request tests latency. A concurrent reader
   // keeps a separate bulk flow moving without a barrier per 16 KiB.
   var result = [String: Double]()

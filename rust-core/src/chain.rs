@@ -95,6 +95,18 @@ impl Node {
             _ => Err(std::io::ErrorKind::PermissionDenied.into()),
         }
     }
+    /// Whether a measurement of `old`, this node before an apply, still holds:
+    /// the same configuration, reached through the same entry. Unlike
+    /// `entry_node` this does not count as a use of an entry group.
+    pub(crate) fn same_path(&self, old: &Self) -> bool {
+        fn entry(node: &Node) -> Option<[u8; 32]> {
+            match node.entry.get()?.choice(false).0 {
+                Exit::Proxy(n) => Some(n.config_id),
+                _ => None,
+            }
+        }
+        self.config_id == old.config_id && entry(self) == entry(old)
+    }
     pub fn supports_udp(&self) -> bool {
         if self.udp == Some(false) || matches!(self.entry.get(), Some(Exit::Reject)) {
             return false;

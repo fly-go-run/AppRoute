@@ -1,5 +1,5 @@
 #![cfg(feature = "proxy")]
-use approute_rust::Core;
+use rabbo_rust::Core;
 use serde_json::{json, Value};
 
 // iOS saves manual links separately from subscription bodies. Neither source
@@ -55,7 +55,7 @@ fn reality_hints_are_not_tls_exceptions() {
     let fixture = "vless://1327f091-c2bb-4e7e-9b41-321f9b5f1118@127.0.0.1:443?security=reality&flow=xtls-rprx-vision&sni=proxy.test&fp=chrome&pbk=CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA#v";
     for preset in ["chrome", "qq", "360", "safari", "ios"] {
         let link = fixture.replace("fp=chrome", &format!("fp={preset}&spx=%2F"));
-        assert!(approute_rust::Probe::from_link(&link).is_some());
+        assert!(rabbo_rust::Probe::from_link(&link).is_some());
         let body = base64::engine::general_purpose::STANDARD.encode(&link);
         let cfg = json!({"version":1,"appProfile":{"version":1,"subscriptions":[{"id":"s","name":"Test"}]},"sourceBodies":{"s":body},"allowPartialSources":true,"rules":"MATCH,REJECT"});
         Core::validate(&cfg.to_string()).unwrap();
@@ -65,7 +65,7 @@ fn reality_hints_are_not_tls_exceptions() {
         "fp=chrome&allowInsecure=1",
         "fp=chrome&spx=%0A",
     ] {
-        assert!(approute_rust::Probe::from_link(&fixture.replace("fp=chrome", invalid)).is_none());
+        assert!(rabbo_rust::Probe::from_link(&fixture.replace("fp=chrome", invalid)).is_none());
     }
 }
 

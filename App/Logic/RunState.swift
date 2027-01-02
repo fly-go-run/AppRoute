@@ -15,7 +15,7 @@ final class RunState {
     /// Today's bytes through the core (OV1b), kept apart from `runtimeStatus` on purpose: it changes with nearly every poll while a
     /// connection moves, and a status that differed each time would redraw everything that reads it. Only the 今日 card reads this.
     var traffic: TrafficToday?
-    /// 仅 Tailscale (TS5): the tunnel runs for the tailnet node alone, so to every page AppRoute is off (not connected, no core
+    /// 仅 Tailscale (TS5): the tunnel runs for the tailnet node alone, so to every page Rabbo is off (not connected, no core
     /// serving). Set by the controller from the stored profile before `refreshDerived`.
     var tailscaleOnly = false
     private(set) var isConnected = false

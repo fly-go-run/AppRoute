@@ -100,7 +100,7 @@ enum SidebarStatus {
         return routingTitle == RoutingStatus.coreDownTitle ? routingTitle : nil
     }
 
-    /// The word of the spinner left of the switch (its tooltip and accessibility label) while AppRoute starts, stops,
+    /// The word of the spinner left of the switch (its tooltip and accessibility label) while Rabbo starts, stops,
     /// reconnects or prepares its core; nil otherwise. An extension problem is the line's.
     static func spinnerText(extensionLine: String?, routingTitle: String) -> String? {
         guard extensionLine == nil, RoutingStatus.isTransitional(routingTitle) else { return nil }

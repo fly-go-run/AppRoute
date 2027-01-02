@@ -4,7 +4,7 @@ import XCTest
 /// settings sheet's input rules.
 final class TailscaleOnlyTests: XCTestCase {
     private func profile(only: Bool = false, keep: Bool = false, forwards: [RoutingProfile.Tailscale.Forward] = [], enabled: Bool = true) -> String {
-        RoutingProfileCoding.encode(RoutingProfile(tailscale: .init(enabled: enabled, hostname: "approute", only: only, keepWhenOff: keep, forwards: forwards)))
+        RoutingProfileCoding.encode(RoutingProfile(tailscale: .init(enabled: enabled, hostname: "rabbo", only: only, keepWhenOff: keep, forwards: forwards)))
     }
 
     // MARK: profile
@@ -13,7 +13,7 @@ final class TailscaleOnlyTests: XCTestCase {
         let forward = RoutingProfile.Tailscale.Forward(port: 7656, target: "127.0.0.1:7656", allow: ["tag:relay"])
         let json = profile(only: true, keep: true, forwards: [forward])
         let decoded = try XCTUnwrap(RoutingProfileCoding.decode(json)?.tailscale)
-        XCTAssertEqual(decoded, .init(enabled: true, hostname: "approute", only: true, keepWhenOff: true, forwards: [forward]))
+        XCTAssertEqual(decoded, .init(enabled: true, hostname: "rabbo", only: true, keepWhenOff: true, forwards: [forward]))
         // A profile saved before the fields reads as off and none, and writes back without them (byte-identical to what it was).
         let older = try XCTUnwrap(RoutingProfileCoding.decode(profile())?.tailscale)
         XCTAssertFalse(older.only); XCTAssertFalse(older.keepWhenOff); XCTAssertTrue(older.forwards.isEmpty)
@@ -49,7 +49,7 @@ final class TailscaleOnlyTests: XCTestCase {
                             fakeIPDestination: fake, tailnetDestination: tailnet, protectedClient: protected, tailscaleOnly: only)
     }
 
-    /// AppRoute is off for everyone but the tailnet: no policy, strict mode or 禁止联网 applies, exactly like a stopped extension.
+    /// Rabbo is off for everyone but the tailnet: no policy, strict mode or 禁止联网 applies, exactly like a stopped extension.
     func testEverythingButTheTailnetGoesBackToTheSystem() {
         let policies: [(AppPolicy.Action?, Bool)] = [(nil, false), (.direct, false), (.block, false), (.proxy(target: "G"), false), (.proxy(target: "G"), true)]
         for (policy, strict) in policies {
@@ -80,7 +80,7 @@ final class TailscaleOnlyTests: XCTestCase {
     func testOwnFlowsAndProtectedClientsStayDirectAndTheFakeRangeGoesBackToTheSystem() {
         XCTAssertEqual(decide(nil, tailnet: true, own: true).action, .direct, "the node's own sockets never re-enter the core")
         XCTAssertEqual(decide(nil, tailnet: true, protected: true).action, .direct)
-        // Another client may own the range while AppRoute is off: Shadowrocket's DNS server is 198.18.0.2.
+        // Another client may own the range while Rabbo is off: Shadowrocket's DNS server is 198.18.0.2.
         for transport in [FlowDecision.Transport.tcp, .udp] {
             for routing in [FlowDecision.Routing.active, .coreUnavailable] {
                 let v = decide(.proxy(target: "节点选择"), strict: true, routing: routing, transport: transport, fake: true)
@@ -95,7 +95,7 @@ final class TailscaleOnlyTests: XCTestCase {
 
     // MARK: run state
 
-    /// To every page AppRoute is off in the mode, though the tunnel is connected.
+    /// To every page Rabbo is off in the mode, though the tunnel is connected.
     @MainActor func testPagesReadTheModeAsStopped() {
         let run = RunState()
         run.proxyStatus = .connected

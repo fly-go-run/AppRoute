@@ -67,7 +67,7 @@
     const input = trigger ? {purpose:"panel", panelName:name} : undefined;
     if (job) Object.assign(globalThis, {$httpClient:client,fetch:fetchText,setTimeout:setTimer,clearTimeout:clear});
     observe(run(request ?? undefined,response ?? undefined,done,argument,trigger || undefined,cronexp || undefined,
-        input,store,notification,{name,startTime:Date.now()},{"app-name":"AppRoute"},
+        input,store,notification,{name,startTime:Date.now()},{"app-name":"Rabbo"},
         {log:noop,warn:noop,error:noop,info:noop},
         {stringFromUTF8:a=>decodeURIComponent(Array.from(a,n=>"%"+n.toString(16).padStart(2,"0")).join(""))},
         job ? client : undefined,job ? fetchText : undefined,job ? setTimer : undefined,job ? clear : undefined));

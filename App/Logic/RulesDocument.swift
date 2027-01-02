@@ -1,8 +1,8 @@
 import Foundation
 
 /// The stored rules text (`ProxyConfiguration.rules`) as the 规则 page edits it: the owner's own lines first, then
-/// the rules imported from a Clash file (IMP1: `# AppRoute 导入的规则` and its lines, up to its own `MATCH`), then the built-in
-/// default (`# AppRoute 内置默认规则` and everything after it: `RULE-SET` lines and the final `MATCH`). An import replaces the
+/// the rules imported from a Clash file (IMP1: `# Rabbo 导入的规则` and its lines, up to its own `MATCH`), then the built-in
+/// default (`# Rabbo 内置默认规则` and everything after it: `RULE-SET` lines and the final `MATCH`). An import replaces the
 /// default (its `MATCH` ends the rules), so the two do not normally appear together.
 ///
 /// Every line keeps the exact text it was read from, so whatever an edit does not touch serialises byte for byte, and a
@@ -10,10 +10,10 @@ import Foundation
 /// default header, or whose default part has anything but comments, `RULE-SET` lines and one `MATCH`, is a hand-edited
 /// text: it shows as custom and raw rows only (`hasDefault == false`) and can be restored with `resetting()`.
 struct RulesDocument: Equatable, Sendable {
-    static let defaultHeader = "# AppRoute 内置默认规则"
+    static let defaultHeader = "# Rabbo 内置默认规则"
     /// The marker above the rules imported from a Clash file; the lines below it are kept exactly as written and are not edited
     /// row by row (the whole area is replaced by a re-import or removed).
-    static let importedHeader = "# AppRoute 导入的规则"
+    static let importedHeader = "# Rabbo 导入的规则"
 
     /// What the 添加规则 sheet offers: the common matches.
     enum Kind: String, CaseIterable, Identifiable, Sendable {
@@ -331,7 +331,7 @@ struct RulesDocument: Equatable, Sendable {
     fileprivate static func trimmed(_ line: String) -> String { line.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// `RULE-SET,name,target[,options]`.
-    fileprivate static func ruleSet(in line: String) -> RuleSetLine? {
+    static func ruleSet(in line: String) -> RuleSetLine? {
         let text = trimmed(line)
         guard !text.hasPrefix("#") else { return nil }
         let fields = text.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -446,7 +446,7 @@ struct RulesDocument: Equatable, Sendable {
     /// (`其他流量：拦截 → 节点选择`), so nothing changes silently; a reset of an untouched default has none. An own `MATCH`
     /// that a first reset carries into the default part is a target the owner chose, so the next reset reports it.
     ///
-    /// From a hand-edited text (no usable default part), everything before the first `# AppRoute 内置默认规则` marker is
+    /// From a hand-edited text (no usable default part), everything before the first `# Rabbo 内置默认规则` marker is
     /// the owner's, `RULE-SET` lines included. After the first marker (and with every further marker) the old default
     /// block is: its comments and rule lines the page can show are kept as the owner's, its `RULE-SET`, `MATCH` and other
     /// lines are replaced by the fresh default. An own `MATCH` ends the rules in place of the default's (as in

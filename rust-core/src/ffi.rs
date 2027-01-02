@@ -1,4 +1,4 @@
-//! The core's half of the C contract, `include/approute_rust.h`
+//! The core's half of the C contract, `include/rabbo_rust.h`
 //! (docs/specs/ABI1-single-c-contract.md). Signatures use the header's type
 //! names, so `scripts/check-abi.py` compares them with it one for one.
 use crate::{policy::Flow, Core};
@@ -1308,7 +1308,7 @@ mod tests {
             },
             time::Duration,
         };
-        let home = std::env::temp_dir().join(format!("approute-coexist-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("rabbo-coexist-{}", std::process::id()));
         std::fs::create_dir(&home).unwrap();
         let path = std::ffi::CString::new(home.to_str().unwrap()).unwrap();
         let options = ArCoreOptions {
@@ -1389,7 +1389,7 @@ mod tests {
     // the manual selections; a desktop core keeps its line probe.
     #[test]
     fn a_home_is_attached_at_start() {
-        let home = std::env::temp_dir().join(format!("approute-abi-home-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("rabbo-abi-home-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let path = std::ffi::CString::new(home.to_str().unwrap()).unwrap();

@@ -64,7 +64,7 @@ enum NetworkDNSDomains {
 
     /// Reads the dynamic store (empty when it cannot be read).
     static func current() -> Snapshot {
-        guard let store = SCDynamicStoreCreate(nil, "AppRoute" as CFString, nil, nil) else { return Snapshot() }
+        guard let store = SCDynamicStoreCreate(nil, "Rabbo" as CFString, nil, nil) else { return Snapshot() }
         // Read the global and scoped resolvers together, even while a VPN
         // is replacing a service. Never mix two generations of the store.
         guard var services = SCDynamicStoreCopyMultiple(store, [globalDNSKey] as CFArray,

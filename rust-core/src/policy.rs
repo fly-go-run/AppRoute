@@ -357,7 +357,7 @@ impl Policy {
         }
         let (config, report) =
             crate::import::config(json, previous.map(|p| &p.subscriptions), remembered)?;
-        let mut identities: HashMap<_, _> = config["nodes"]
+        let identities: HashMap<_, _> = config["nodes"]
             .as_array()
             .into_iter()
             .flatten()
@@ -392,14 +392,19 @@ impl Policy {
                 return Err("XHTTP requires VLESS".into());
             }
             let mut identity = blake3::Hasher::new();
-            identity.update(
-                identities
-                    .remove(&n.name)
-                    .ok_or("missing node identity")?
-                    .as_bytes(),
-            );
-            identity.update(&[u8::from(report.local_tls_exceptions.contains(&n.name))]);
-            if let Some(via) = chains.get(&n.name) {
+            let mut own = |name: &str| {
+                let json = identities.get(name)?;
+                identity.update(json.as_bytes());
+                identity.update(&[u8::from(report.local_tls_exceptions.contains(name))]);
+                Some(())
+            };
+            own(&n.name).ok_or("missing node identity")?;
+            // A landing is measured through its entry: an entry node moved to
+            // another server under the same name is another path. An entry
+            // group has no configuration here; `same_path` compares its choice.
+            let via = chains.get(&n.name);
+            via.and_then(|via| own(via));
+            if let Some(via) = via {
                 identity.update(via.as_bytes());
             }
             n.config_id = identity.finalize().into();
@@ -1005,7 +1010,7 @@ impl Policy {
         if let Some(source) = line
             .and_then(|i| i.checked_sub(1))
             .and_then(|i| self.rule_text.lines().nth(i))
-            .and_then(|s| s.strip_prefix("# AppRoute module "))
+            .and_then(|s| s.strip_prefix("# Rabbo module "))
             .filter(|s| {
                 s.len() <= 48
                     && s.bytes()
@@ -1041,7 +1046,7 @@ mod tests {
 
     #[test]
     fn preview_reports_only_the_winning_module() {
-        let cfg = json!({"version":1,"rules":"# AppRoute module a1:7\nDOMAIN,test.invalid,REJECT\n# AppRoute module a2:8\nDOMAIN,test.invalid,DIRECT\nMATCH,DIRECT"});
+        let cfg = json!({"version":1,"rules":"# Rabbo module a1:7\nDOMAIN,test.invalid,REJECT\n# Rabbo module a2:8\nDOMAIN,test.invalid,DIRECT\nMATCH,DIRECT"});
         let p = Policy::compile(&cfg.to_string()).unwrap();
         let preview = |host: &str| {
             serde_json::from_str::<serde_json::Value>(&p.preview(&flow(host), None).unwrap())
@@ -1055,7 +1060,7 @@ mod tests {
     fn desktop_policy_health_fallback_recovers_without_relaxing_strict() {
         let cfg = json!({"version":1,"appProfile":{"version":1},
           "shareLinks":"socks5://127.0.0.1:1#first\nsocks5://127.0.0.1:2#second",
-          "rules":"# 应用策略（由 AppRoute 生成）\nIN-USER,com.app,first · 可回退\n# 应用策略结束\nMATCH,REJECT"});
+          "rules":"# 应用策略（由 Rabbo 生成）\nIN-USER,com.app,first · 可回退\n# 应用策略结束\nMATCH,REJECT"});
         let p = Policy::compile(&cfg.to_string()).unwrap();
         let mut f = flow("test.invalid");
         let primary = &p.nodes["first"];

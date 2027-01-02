@@ -139,7 +139,7 @@ enum OutboundMode: String, Codable, Sendable, CaseIterable {
     }
 
     /// Markers around the generated block; keep both identical to the core's.
-    static let blockHeader = "# 出站模式（由 AppRoute 生成）"
+    static let blockHeader = "# 出站模式（由 Rabbo 生成）"
     static let blockFooter = "# 出站模式结束"
 
     private static func block(match: String) -> String { [blockHeader, match, blockFooter].joined(separator: "\n") }
@@ -195,7 +195,7 @@ enum RoutingRules {
 
     /// Markers around the generated policy rules. The core treats
     /// only the lines between them as policy rules (an unknown target there becomes REJECT); keep both pairs identical.
-    static let policyHeader = "# 应用策略（由 AppRoute 生成）"
+    static let policyHeader = "# 应用策略（由 Rabbo 生成）"
     static let policyFooter = "# 应用策略结束"
 
     /// App policy rules first (sorted by id for a stable order) between the two markers, then the user's rules area: the
@@ -223,7 +223,7 @@ enum ProviderMessage: Codable, Sendable {
     /// Replace the imported nodes in place (unchanged nodes keep their objects, connections and the selector
     /// choices); the app saves the same share links into the provider configuration first.
     case applyNodes(shareLinks: String)
-    /// Replace nodes, rules and the routing profile in one validated step (`AppRouteCoreApply`) together with the
+    /// Replace nodes, rules and the routing profile in one validated step (`RabboCoreApply`) together with the
     /// app policies. `profile` is the `RoutingProfile` JSON as stored (empty = none). Sent whenever the profile
     /// changes, or nodes and rules change together; a single nodes or rules change keeps its own message.
     /// `secretURLs` (`CoreConfigurationKey.secretURLs`, subscription URLs by id) replaces the core's; nil keeps the ones it
@@ -234,12 +234,12 @@ enum ProviderMessage: Codable, Sendable {
     case queryStatus
     /// Restart only the embedded core, keeping flow capture and enforcement active.
     case retryCore(CoreRetryRequest)
-    /// Refresh one subscription now (`AppRouteCoreRefreshSubscription`); the reply's error is `subscription <id>: <reason>`.
+    /// Refresh one subscription now (`RabboCoreRefreshSubscription`); the reply's error is `subscription <id>: <reason>`.
     case refreshSubscription(id: String)
-    /// Read a Clash configuration (`AppRouteCoreAnalyzeClash`, IMP1): pure, needs no running core. The reply's `payload` is the
+    /// Read a Clash configuration (`RabboCoreAnalyzeClash`, IMP1): pure, needs no running core. The reply's `payload` is the
     /// analysis JSON, which holds secrets (node passwords, URLs with tokens). Contains secrets: never log the message.
     case analyzeClash(yaml: String, localID: String)
-    /// Download a rule set the owner is about to add (`AppRouteCoreProbeRuleSet`, RS1) and say what it is; the reply's `payload` is the
+    /// Download a rule set the owner is about to add (`RabboCoreProbeRuleSet`, RS1) and say what it is; the reply's `payload` is the
     /// `RuleSetProbe` JSON. `behavior` and `format` are the owner's corrections (nil = detect). Contains an address that may carry a
     /// token: never log the message.
     case probeRuleSet(url: String, behavior: String?, format: String?)
@@ -297,7 +297,7 @@ struct ExtensionRuntimeStatus: Codable, Sendable, Equatable {
     /// extension that predates it. Not shown anywhere in the UI.
     var v2Summary: String? = nil
     /// 仅 Tailscale (TS5): the extension runs for the tailnet node alone and hands every other flow back to the system. To the app
-    /// AppRoute is then off. nil: not in that mode, or an extension that predates it.
+    /// Rabbo is then off. nil: not in that mode, or an extension that predates it.
     var tailscaleOnly: Bool? = nil
     /// Saving the fake-IP pool to disk is failing (a full disk, a read-only home): the mappings are lost at the next restart. nil: all well
     /// or unknown (an extension that predates it).

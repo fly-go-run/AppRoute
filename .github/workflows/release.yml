@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-router:
-    name: Build Linux/OpenWrt approuted
+    name: Build Linux/OpenWrt rabbod
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,11 +45,11 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "AppRoute $TAG" --generate-notes
+            gh release create "$TAG" --title "Rabbo $TAG" --generate-notes
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             # A published release may already contain verified binaries and checksums.
             assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-            for file in .build/router/approuted-rs-linux-{amd64,arm64}{,.sha256}; do
+            for file in .build/router/rabbod-rs-linux-{amd64,arm64}{,.sha256}; do
               if grep -Fxq "$(basename "$file")" <<< "$assets"; then
                 echo "Existing router assets on $TAG. Use a manual run to replace them."
                 exit 0
@@ -57,8 +57,8 @@ jobs:
             done
           fi
           gh release upload "$TAG" \
-            .build/router/approuted-rs-linux-amd64 \
-            .build/router/approuted-rs-linux-amd64.sha256 \
-            .build/router/approuted-rs-linux-arm64 \
-            .build/router/approuted-rs-linux-arm64.sha256 \
+            .build/router/rabbod-rs-linux-amd64 \
+            .build/router/rabbod-rs-linux-amd64.sha256 \
+            .build/router/rabbod-rs-linux-arm64 \
+            .build/router/rabbod-rs-linux-arm64.sha256 \
             --clobber

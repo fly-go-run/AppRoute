@@ -200,7 +200,7 @@ struct RuleTextSheet: View {
             .contentShape(Rectangle())
     }
 
-    /// 对应到…: the policies AppRoute has, for a name it does not.
+    /// 对应到…: the policies Rabbo has, for a name it does not.
     private func mapMenu(line: Int) -> some View {
         let options = targets()
         return Menu {

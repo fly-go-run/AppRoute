@@ -103,7 +103,7 @@ final class ProfileMigrationTests: XCTestCase {
         let lines = outcome.configuration.rules.components(separatedBy: "\n").filter { !$0.isEmpty }
         XCTAssertEqual(lines.last, "MATCH,其他国外 AI", "the owner's final rule stays final (and follows the rename)")
         XCTAssertEqual(lines.filter { $0.hasPrefix("MATCH") }.count, 1, "no default MATCH before it")
-        XCTAssertTrue(outcome.configuration.rules.hasPrefix("DOMAIN,a.com,DIRECT\nDOMAIN,late.com,DIRECT\n\n# AppRoute 内置默认规则\n"))
+        XCTAssertTrue(outcome.configuration.rules.hasPrefix("DOMAIN,a.com,DIRECT\nDOMAIN,late.com,DIRECT\n\n# Rabbo 内置默认规则\n"))
         XCTAssertEqual(lines.dropLast().last, "RULE-SET,geoip-cn,DIRECT", "the default rules keep their order up to the end")
         XCTAssertEqual(outcome.movedMatch, 1)
         XCTAssertEqual(outcome.keptLines, 3)

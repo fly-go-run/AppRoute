@@ -285,7 +285,7 @@ extension SubscriptionEdit {
 struct SubscriptionStateCache {
     let fileURL: URL
 
-    /// `~/Library/Application Support/AppRoute/subscriptions.json`
+    /// `~/Library/Application Support/Rabbo/subscriptions.json`
     static func defaultFileURL() -> URL {
         ConfigurationBackup.defaultFileURL().deletingLastPathComponent().appendingPathComponent("subscriptions.json")
     }

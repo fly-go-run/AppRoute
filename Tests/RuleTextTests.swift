@@ -91,8 +91,8 @@ final class RuleTextTests: XCTestCase {
     }
 
     func testTheAreaMarkersAreRefused() {
-        let result = analyze("DOMAIN,a.example,DIRECT\n# AppRoute 内置默认规则")
-        XCTAssertEqual(result.diagnostics.map(\.text), ["第 2 行：这是 AppRoute 的内部标记，不能手写"])
+        let result = analyze("DOMAIN,a.example,DIRECT\n# Rabbo 内置默认规则")
+        XCTAssertEqual(result.diagnostics.map(\.text), ["第 2 行：这是 Rabbo 的内部标记，不能手写"])
     }
 
     func testCommentsAndBlankLinesAreNeverTouched() {
@@ -156,7 +156,7 @@ final class RuleTextTests: XCTestCase {
 
     // MARK: The stored source
 
-    private let tail = "# AppRoute 内置默认规则\nRULE-SET,geosite-cn,DIRECT\nMATCH,节点选择"
+    private let tail = "# Rabbo 内置默认规则\nRULE-SET,geosite-cn,DIRECT\nMATCH,节点选择"
 
     func testCustomSourceIsTheStoredLinesExactly() {
         let stored = "# 公司内网\nDOMAIN-SUFFIX,corp.example.com,DIRECT\n\nthis is no rule\nDOMAIN,a.example,REJECT\n\n\n" + tail
@@ -198,10 +198,10 @@ final class RuleTextTests: XCTestCase {
     }
 
     func testAnImportedAreaIsKept() {
-        let stored = "DOMAIN,old.example,DIRECT\n\n# AppRoute 导入的规则\nDOMAIN,imported.example,DIRECT\nMATCH,节点选择"
+        let stored = "DOMAIN,old.example,DIRECT\n\n# Rabbo 导入的规则\nDOMAIN,imported.example,DIRECT\nMATCH,节点选择"
         var document = RulesDocument(parsing: stored)
         document.replaceCustom(source: "DOMAIN,a.example,DIRECT")
-        XCTAssertEqual(document.text, "DOMAIN,a.example,DIRECT\n\n# AppRoute 导入的规则\nDOMAIN,imported.example,DIRECT\nMATCH,节点选择")
+        XCTAssertEqual(document.text, "DOMAIN,a.example,DIRECT\n\n# Rabbo 导入的规则\nDOMAIN,imported.example,DIRECT\nMATCH,节点选择")
     }
 
     func testTheAnalysisOfAStoredSourceIsQuiet() {
@@ -311,7 +311,7 @@ final class RuleTextTests: XCTestCase {
     func testTheStandardFileLivesInTheAppsOwnSupportFolder() {
         let url = ExternalRuleFile.standardURL
         XCTAssertEqual(url.lastPathComponent, "自定义规则.txt")
-        XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "AppRoute")
+        XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "Rabbo")
         XCTAssertTrue(url.path.contains("Application Support"))
     }
 
@@ -407,7 +407,7 @@ final class RuleTextTests: XCTestCase {
 
     @MainActor
     func testARedoQueuedBehindAnUndoStillBeingCommittedIsNotSkipped() async {
-        final class Stored { var rules = "DOMAIN,a.example,DIRECT\n\n# AppRoute 内置默认规则\nMATCH,节点选择" }
+        final class Stored { var rules = "DOMAIN,a.example,DIRECT\n\n# Rabbo 内置默认规则\nMATCH,节点选择" }
         let stored = Stored()
         let hooks = PolicySync.Hooks(save: { _, _ in "" }, delivery: { .never }, currentRules: { "" }, send: { _, _ in nil },
                                      rollback: { _ in }, applied: { _ in }, report: { _ in })

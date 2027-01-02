@@ -188,7 +188,7 @@ final class DefaultProfileTests: XCTestCase {
 
     func testRuleSetsAreOurOwnCompiledTextSets() {
         let sets = DefaultProfile.make().profile.ruleSets
-        let prefix = "https://github.com/fly-go-run/approute-rules/raw/release/"
+        let prefix = "https://github.com/fly-go-run/rabbo-rules/raw/release/"
         for set in sets {
             XCTAssertTrue(set.url.hasPrefix(prefix + (set.behavior == .domain ? "geosite/" : "geoip/")), set.url)
             XCTAssertTrue(set.url.hasSuffix(".txt"), set.url)

@@ -1,7 +1,7 @@
 import XCTest
 
 class FlowLogTestCase: XCTestCase {
-    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AppRouteTests-\(UUID().uuidString)")
+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("RabboTests-\(UUID().uuidString)")
     var log: URL { directory.appendingPathComponent("flows.jsonl") }
     var rotated: URL { directory.appendingPathComponent("flows.1.jsonl") }
 

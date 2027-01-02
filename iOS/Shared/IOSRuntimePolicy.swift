@@ -431,7 +431,7 @@ enum IOSRustProfile {
         }
         guard let ts = try JSONDecoder().decode(Options.self, from: Data(profile.utf8)).tailscale,
               ts.enabled else { return nil }
-        let name = ts.hostname ?? "approute-iphone"
+        let name = ts.hostname ?? "rabbo-iphone"
         guard (1...63).contains(name.utf8.count), !name.hasPrefix("-"), !name.hasSuffix("-"),
               name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
         else { throw Failure.invalid }

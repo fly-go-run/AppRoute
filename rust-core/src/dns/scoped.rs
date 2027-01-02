@@ -347,7 +347,7 @@ mod tests {
         let p = parse(&bytes).unwrap();
         assert!(!p.answers.is_empty(), "{p:?}");
         // mDNSResponder may report a missing name as NoSuchRecord.
-        let raw = query("approute-missing-name.apple.com", TYPE::A);
+        let raw = query("rabbo-missing-name.apple.com", TYPE::A);
         let bytes = exchange(index, &raw)
             .await
             .unwrap()

@@ -41,7 +41,7 @@ final class DiagnosticsBundleTests: XCTestCase {
         let runtime = ExtensionRuntimeStatus(coreRunning: true, paused: false, coreError: nil, missingTargets: ["旧组"],
                                              coreStarting: false, groupIssues: nil, ruleSetErrors: nil, extensionBuild: "7")
         return DiagnosticsBundle.Input(
-            appVersion: "0.1.0", appBuild: "7", coreVersion: "AppRoute core 2", macOSVersion: "Version 26.0",
+            appVersion: "0.1.0", appBuild: "7", coreVersion: "Rabbo core 2", macOSVersion: "Version 26.0",
             extensionState: .activated, proxyStatus: "运行中", routingPaused: false, runtime: runtime,
             rules: Self.rules,
             profile: profile, shareLinks: Self.shareLinks,
@@ -69,18 +69,18 @@ final class DiagnosticsBundleTests: XCTestCase {
         let files = Dictionary(uniqueKeysWithValues: DiagnosticsBundle.entries(for: makeInput()).map {
             ($0.name, String(decoding: $0.data, as: UTF8.self)) })
         XCTAssertEqual(Set(files.keys), Set(["summary.txt", "routing-status.json", "nodes.txt", "rules.txt", "profile.json"]
-            .map { "AppRoute-diagnostics/\($0)" }))
-        let summary = try XCTUnwrap(files["AppRoute-diagnostics/summary.txt"])
-        for part in ["AppRoute 0.1.0 (7)", "内核: AppRoute core 2", "Version 26.0", "系统扩展: 已启用", "节点: 5 个"] {
+            .map { "Rabbo-diagnostics/\($0)" }))
+        let summary = try XCTUnwrap(files["Rabbo-diagnostics/summary.txt"])
+        for part in ["Rabbo 0.1.0 (7)", "内核: Rabbo core 2", "Version 26.0", "系统扩展: 已启用", "节点: 5 个"] {
             XCTAssertTrue(summary.contains(part), part)
         }
-        let nodes = try XCTUnwrap(files["AppRoute-diagnostics/nodes.txt"])
+        let nodes = try XCTUnwrap(files["Rabbo-diagnostics/nodes.txt"])
         for name in ["香港 Reality", "日本 Hysteria2", "美国 SS", "新加坡 Trojan", "东京 VMess"] {
             XCTAssertTrue(nodes.contains(name), name)
         }
-        XCTAssertTrue(try XCTUnwrap(files["AppRoute-diagnostics/rules.txt"]).contains("MATCH,节点选择"))
-        XCTAssertTrue(try XCTUnwrap(files["AppRoute-diagnostics/routing-status.json"]).contains("\"coreRunning\" : true"))
-        let profile = try XCTUnwrap(files["AppRoute-diagnostics/profile.json"])
+        XCTAssertTrue(try XCTUnwrap(files["Rabbo-diagnostics/rules.txt"]).contains("MATCH,节点选择"))
+        XCTAssertTrue(try XCTUnwrap(files["Rabbo-diagnostics/routing-status.json"]).contains("\"coreRunning\" : true"))
+        let profile = try XCTUnwrap(files["Rabbo-diagnostics/profile.json"])
         XCTAssertTrue(profile.contains("https://rules.example.com/…\""), "the rule set address shrinks to its host")
     }
 
@@ -116,8 +116,8 @@ final class DiagnosticsBundleTests: XCTestCase {
         input.runtime?.v2Summary = Self.v2Line
         let files = Dictionary(uniqueKeysWithValues: DiagnosticsBundle.entries(for: input).map {
             ($0.name, String(decoding: $0.data, as: UTF8.self)) })
-        XCTAssertEqual(files["AppRoute-diagnostics/v2-summary.txt"], Self.v2Line + "\n")
-        XCTAssertFalse(try XCTUnwrap(files["AppRoute-diagnostics/routing-status.json"]).contains(Self.v2Line), "the line is written once")
+        XCTAssertEqual(files["Rabbo-diagnostics/v2-summary.txt"], Self.v2Line + "\n")
+        XCTAssertFalse(try XCTUnwrap(files["Rabbo-diagnostics/routing-status.json"]).contains(Self.v2Line), "the line is written once")
         XCTAssertNil(DiagnosticsBundle.entries(for: makeInput()).first { $0.name.hasSuffix("v2-summary.txt") }, "no file without a line")
     }
 
@@ -187,9 +187,9 @@ final class DiagnosticsBundleTests: XCTestCase {
 
 final class SettingsTextTests: XCTestCase {
     func testKernelRowShowsOnlyTheStateAndKeepsTheVersionForHelp() {
-        XCTAssertEqual(SettingsText.kernelVersion("AppRoute core 2", running: true), "AppRoute core 2")
+        XCTAssertEqual(SettingsText.kernelVersion("Rabbo core 2", running: true), "Rabbo core 2")
         XCTAssertNil(SettingsText.kernelVersion(nil, running: true))
-        XCTAssertNil(SettingsText.kernelVersion("AppRoute core 2", running: false), "nothing about a core that is not there")
+        XCTAssertNil(SettingsText.kernelVersion("Rabbo core 2", running: false), "nothing about a core that is not there")
         XCTAssertEqual(SettingsText.kernelState(running: true), "运行中")
         XCTAssertEqual(SettingsText.kernelState(running: false), "未运行")
     }

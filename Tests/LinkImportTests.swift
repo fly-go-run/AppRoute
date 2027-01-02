@@ -4,55 +4,55 @@ import XCTest
 final class LinkImportTests: XCTestCase {
     private func parse(_ text: String) -> LinkImport? { URL(string: text).flatMap(LinkImport.parse) }
 
-    // MARK: approute://add-subscription
+    // MARK: rabbo://add-subscription
 
     func testSubscriptionLinkCarriesTheDecodedAddressAndName() {
-        let link = parse("approute://add-subscription?url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dx&name=Work")
+        let link = parse("rabbo://add-subscription?url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dx&name=Work")
         XCTAssertEqual(link, .subscription(address: "https://example.com/sub?token=x", name: "Work"))
     }
 
     func testSubscriptionNameIsPercentDecodedTrimmedAndOptional() {
-        XCTAssertEqual(parse("approute://add-subscription?url=https%3A%2F%2Fa.example%2Fs&name=%E5%85%AC%E5%8F%B8%20")
+        XCTAssertEqual(parse("rabbo://add-subscription?url=https%3A%2F%2Fa.example%2Fs&name=%E5%85%AC%E5%8F%B8%20")
             , .subscription(address: "https://a.example/s", name: "公司"))
-        XCTAssertEqual(parse("approute://add-subscription?url=https%3A%2F%2Fa.example%2Fs"),
+        XCTAssertEqual(parse("rabbo://add-subscription?url=https%3A%2F%2Fa.example%2Fs"),
                        .subscription(address: "https://a.example/s", name: nil))
-        XCTAssertEqual(parse("approute://add-subscription?url=https%3A%2F%2Fa.example%2Fs&name="),
+        XCTAssertEqual(parse("rabbo://add-subscription?url=https%3A%2F%2Fa.example%2Fs&name="),
                        .subscription(address: "https://a.example/s", name: nil))
     }
 
     func testSubscriptionLinkWithoutAddressStillOpensTheSheet() {
-        XCTAssertEqual(parse("approute://add-subscription"), .subscription(address: "", name: nil))
-        XCTAssertEqual(parse("approute://add-subscription?name=Work"), .subscription(address: "", name: "Work"))
+        XCTAssertEqual(parse("rabbo://add-subscription"), .subscription(address: "", name: nil))
+        XCTAssertEqual(parse("rabbo://add-subscription?name=Work"), .subscription(address: "", name: "Work"))
     }
 
     func testAnOverlongSubscriptionAddressIsDroppedNotCut() {
         let long = "https://example.com/" + String(repeating: "a", count: LinkImport.maxBytes)
         let encoded = long.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        XCTAssertEqual(parse("approute://add-subscription?url=\(encoded)"), .subscription(address: "", name: nil))
+        XCTAssertEqual(parse("rabbo://add-subscription?url=\(encoded)"), .subscription(address: "", name: nil))
     }
 
     func testAnOverlongNameIsShortened() {
         let name = String(repeating: "n", count: 500)
-        guard case .subscription(_, let got)? = parse("approute://add-subscription?name=\(name)") else { return XCTFail() }
+        guard case .subscription(_, let got)? = parse("rabbo://add-subscription?name=\(name)") else { return XCTFail() }
         XCTAssertEqual(got?.count, LinkImport.maxNameLength)
     }
 
-    // MARK: approute://add-nodes
+    // MARK: rabbo://add-nodes
 
     func testNodesLinkKeepsLinesInOrder() {
         let a = "vless://11111111-1111-1111-1111-111111111111@a.example:443?security=tls#A"
         let b = "trojan://pw@b.example:443#B"
         let encoded = [a, "broken line", b].joined(separator: "\n").addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        XCTAssertEqual(parse("approute://add-nodes?links=\(encoded)"), .nodes([a, "broken line", b].joined(separator: "\n")))
+        XCTAssertEqual(parse("rabbo://add-nodes?links=\(encoded)"), .nodes([a, "broken line", b].joined(separator: "\n")))
     }
 
     func testNodesLinkWithoutLinksIsAnEmptyRequest() {
-        XCTAssertEqual(parse("approute://add-nodes"), .nodes(""))
-        XCTAssertEqual(parse("approute://add-nodes?links="), .nodes(""))
+        XCTAssertEqual(parse("rabbo://add-nodes"), .nodes(""))
+        XCTAssertEqual(parse("rabbo://add-nodes?links="), .nodes(""))
     }
 
     func testRepeatedLinksParametersJoin() {
-        XCTAssertEqual(parse("approute://add-nodes?links=vless%3A%2F%2Fa&links=ss%3A%2F%2Fb"), .nodes("vless://a\nss://b"))
+        XCTAssertEqual(parse("rabbo://add-nodes?links=vless%3A%2F%2Fa&links=ss%3A%2F%2Fb"), .nodes("vless://a\nss://b"))
     }
 
     func testNodeInputOverTheCapKeepsOnlyWholeLines() {
@@ -72,7 +72,7 @@ final class LinkImportTests: XCTestCase {
     func testASingleLineOverTheCapIsDroppedNotCut() {
         let line = "vless://" + String(repeating: "é", count: LinkImport.maxBytes)
         let encoded = line.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        XCTAssertEqual(parse("approute://add-nodes?links=\(encoded)"), .nodes(""))
+        XCTAssertEqual(parse("rabbo://add-nodes?links=\(encoded)"), .nodes(""))
     }
 
     func testInputAtTheCapIsKeptWhole() {
@@ -116,8 +116,8 @@ final class LinkImportTests: XCTestCase {
     func testOtherURLsAreIgnored() {
         XCTAssertNil(parse("https://example.com/sub"))
         XCTAssertNil(parse("clash://install-config?url=x"))
-        XCTAssertNil(parse("approute://delete-everything?x=1"))
-        XCTAssertNil(parse("approute:///add-nodes"))
+        XCTAssertNil(parse("rabbo://delete-everything?x=1"))
+        XCTAssertNil(parse("rabbo:///add-nodes"))
     }
 
     // MARK: no secrets in descriptions

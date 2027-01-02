@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "approute_rust.h"
+#include "rabbo_rust.h"
 
 static JavaVM *vm;
 static jclass owner_class;
@@ -18,7 +18,7 @@ static void detach_worker(void *value) {
     JavaVM *jvm = value;
     (*jvm)->DetachCurrentThread(jvm);
 }
-#define API(name) Java_org_approute_android_RustTunnel_##name
+#define API(name) Java_top_recodex_rabbo_RustTunnel_##name
 #define CORE(n) ((ArCore *)(uintptr_t)(n))
 #define TUN(n) ((ArAttached *)(uintptr_t)(n))
 
@@ -26,7 +26,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *jvm, void *reserved) {
     (void)reserved;
     JNIEnv *env = NULL;
     if ((*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
-    jclass cls = (*env)->FindClass(env, "org/approute/android/RustTunnel");
+    jclass cls = (*env)->FindClass(env, "top/recodex/rabbo/RustTunnel");
     if (!cls) return JNI_ERR;
     owner_method = (*env)->GetStaticMethodID(env, cls, "ownerPolicy", "(I[BI[BI)I");
     if (!owner_method) return JNI_ERR;
@@ -102,7 +102,7 @@ static struct {
 } ts;
 
 static void load_ts(void) {
-    void *lib = dlopen("libapproute_tailnet.so", RTLD_NOW | RTLD_LOCAL);
+    void *lib = dlopen("librabbo_tailnet.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) return;
     ts.Configure = dlsym(lib, "ArTsConfigure");
     ts.Stop = dlsym(lib, "ArTsStop");

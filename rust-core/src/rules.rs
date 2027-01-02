@@ -728,11 +728,11 @@ impl Condition {
                     v.eq_ignore_ascii_case(f.kind)
                         || (v.eq_ignore_ascii_case("SOCKS") && f.kind == "SOCKS5")
                 }
-                // AppRoute's generated intranet rules use the non-strict inbound.
+                // Rabbo's generated intranet rules use the non-strict inbound.
                 _ => {
                     v == f.in_name
-                        || (v == "approute" && f.transparent() && !f.strict)
-                        || (v == "approute-strict" && f.router() && f.strict)
+                        || (v == "rabbo" && f.transparent() && !f.strict)
+                        || (v == "rabbo-strict" && f.router() && f.strict)
                 }
             }),
             Self::Process(v) => v.eq_ignore_ascii_case(f.process),

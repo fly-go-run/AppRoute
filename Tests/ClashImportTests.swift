@@ -449,11 +449,11 @@ final class ClashImportTests: XCTestCase {
         var claim = ImportStartClaim()
         claim.claim()
         claim.userTouched()
-        XCTAssertFalse(claim.release(), "preview open, the owner paused or started: cancel leaves AppRoute as they left it")
+        XCTAssertFalse(claim.release(), "preview open, the owner paused or started: cancel leaves Rabbo as they left it")
         claim.claim()
         XCTAssertTrue(claim.release(), "untouched: cancel stops what the import started")
         XCTAssertFalse(claim.release(), "once")
-        // A failed import releases the claim (AppRoute is stopped again); the retry claims again.
+        // A failed import releases the claim (Rabbo is stopped again); the retry claims again.
         claim.claim()
         XCTAssertTrue(claim.release())
         claim.claim()
@@ -514,7 +514,7 @@ final class ClashImportTests: XCTestCase {
     }
 
     func testTheBackupKeepsLocalSourcesInTheSecretItemOnly() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("approute-imp-backup-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rabbo-imp-backup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let links = MemorySecrets(), urls = MemorySecrets()
         let backup = ConfigurationBackup(fileURL: dir.appendingPathComponent("configuration.json"), secrets: links, urlSecrets: urls)
@@ -550,7 +550,7 @@ final class ClashImportTests: XCTestCase {
 
     // MARK: The imported-rules area
 
-    private let importedText = "DOMAIN,mine.example.com,DIRECT\n\n# AppRoute 导入的规则\nRULE-SET,a,REJECT\nGEOIP,CN,DIRECT\nMATCH,G\n"
+    private let importedText = "DOMAIN,mine.example.com,DIRECT\n\n# Rabbo 导入的规则\nRULE-SET,a,REJECT\nGEOIP,CN,DIRECT\nMATCH,G\n"
 
     func testImportedAreaParsesAndWritesBackByteForByte() {
         let document = RulesDocument(parsing: importedText)
@@ -562,14 +562,14 @@ final class ClashImportTests: XCTestCase {
     }
 
     func testImportedAreaBeforeADefaultPartKeepsBoth() {
-        let text = importedText + "# AppRoute 内置默认规则\nRULE-SET,x,DIRECT\nMATCH,节点选择\n"
+        let text = importedText + "# Rabbo 内置默认规则\nRULE-SET,x,DIRECT\nMATCH,节点选择\n"
         let document = RulesDocument(parsing: text)
         XCTAssertEqual(document.text, text)
         XCTAssertEqual(document.importedRules?.count, 3)
         XCTAssertTrue(document.hasDefault)
         XCTAssertEqual(document.matchTarget, "节点选择")
         // An imported area that follows the default is part of a hand-edited default: the text is custom rows only.
-        let odd = RulesDocument(parsing: "# AppRoute 内置默认规则\nMATCH,A\n# AppRoute 导入的规则\nDOMAIN,a,B\n")
+        let odd = RulesDocument(parsing: "# Rabbo 内置默认规则\nMATCH,A\n# Rabbo 导入的规则\nDOMAIN,a,B\n")
         XCTAssertNil(odd.importedRules)
     }
 
@@ -577,9 +577,9 @@ final class ClashImportTests: XCTestCase {
         var document = RulesDocument(parsing: "DOMAIN,mine.example.com,DIRECT\n\n" + DefaultProfile.make().rules)
         document.setImported(rules: ["DOMAIN,a.example.com,REJECT", "MATCH,G"])
         XCTAssertFalse(document.hasDefault)
-        XCTAssertEqual(document.text, "DOMAIN,mine.example.com,DIRECT\n\n# AppRoute 导入的规则\nDOMAIN,a.example.com,REJECT\nMATCH,G")
+        XCTAssertEqual(document.text, "DOMAIN,mine.example.com,DIRECT\n\n# Rabbo 导入的规则\nDOMAIN,a.example.com,REJECT\nMATCH,G")
         document.addCustom(RulesDocument.Rule(kind: .domain, value: "new.example.com", target: "DIRECT")!)
-        XCTAssertTrue(document.text.hasPrefix("DOMAIN,new.example.com,DIRECT\nDOMAIN,mine.example.com,DIRECT\n\n# AppRoute 导入的规则"))
+        XCTAssertTrue(document.text.hasPrefix("DOMAIN,new.example.com,DIRECT\nDOMAIN,mine.example.com,DIRECT\n\n# Rabbo 导入的规则"))
         document.removeImported()
         XCTAssertNil(document.importedRules)
         XCTAssertEqual(document.text, "DOMAIN,new.example.com,DIRECT\nDOMAIN,mine.example.com,DIRECT")
@@ -664,7 +664,7 @@ final class ClashImportTests: XCTestCase {
         XCTAssertEqual(try ProviderExchange.interpretAnalysis(ok).get(), "{}")
         let failed = try JSONEncoder().encode(ProviderReply(ok: false, error: "the file is empty"))
         XCTAssertEqual(ProviderExchange.interpretAnalysis(failed), .failure(.init(text: "文件是空的")))
-        XCTAssertEqual(ProviderExchange.interpretAnalysis(nil), .failure(.init(text: "系统扩展没有回应。重新激活或重启 AppRoute 后再试。")))
+        XCTAssertEqual(ProviderExchange.interpretAnalysis(nil), .failure(.init(text: "系统扩展没有回应。重新激活或重启 Rabbo 后再试。")))
         XCTAssertEqual(ProviderExchange.interpretAnalysis(Data("nope".utf8)), .failure(.init(text: "无法解析系统扩展的回应")))
     }
 

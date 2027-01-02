@@ -139,7 +139,7 @@ impl Tunnel {
         })
     }
 
-    /// Same batch header as AppRoute's iOS bridge. Validate the whole batch
+    /// Same batch header as Rabbo's iOS bridge. Validate the whole batch
     /// and reserve capacity before enqueuing anything.
     pub fn inject(&self, mut data: &[u8]) -> io::Result<usize> {
         if data.is_empty() || data.len() > MAX_BYTES {

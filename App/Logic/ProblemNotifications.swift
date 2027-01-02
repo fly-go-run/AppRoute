@@ -111,7 +111,7 @@ final class ProblemNotificationDispatcher: ProblemNotificationPoster {
 
     init(client: NotificationClient) { self.client = client }
 
-    /// A notification is shown as a banner unless the owner is looking at AppRoute's window; it always lands in the centre's list.
+    /// A notification is shown as a banner unless the owner is looking at Rabbo's window; it always lands in the centre's list.
     static func showsBanner(appActive: Bool, mainWindowVisible: Bool) -> Bool { !(appActive && mainWindowVisible) }
 
     func post(_ problem: Problem) {

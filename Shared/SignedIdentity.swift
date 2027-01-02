@@ -38,7 +38,7 @@ struct SignedIdentity: Hashable, Sendable {
     }
 }
 
-/// A proxy client whose own connections AppRoute never captures (D1c): another VPN's tunnel process sends everything it
+/// A proxy client whose own connections Rabbo never captures (D1c): another VPN's tunnel process sends everything it
 /// carries, so routing it through the core would loop. Matched by the verified signing identity of the tunnel process
 /// (`SignedIdentity.requirement`), not by a name the process can claim. No other VPN client is covered yet.
 enum ProtectedClient {

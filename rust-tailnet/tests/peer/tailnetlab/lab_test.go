@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"approute.test/peer/lab"
+	"rabbo.test/peer/lab"
 	"github.com/miekg/dns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/dnstype"
@@ -27,7 +27,7 @@ import (
 // labBinary is rust-tailnet/tests/lab.swift linked with rust-tailnet's lab
 // build, from scripts/test-tailnet-lab.sh.
 func labBinary(t *testing.T) string {
-	dir := os.Getenv("APPROUTE_LAB_DIR")
+	dir := os.Getenv("RABBO_LAB_DIR")
 	if dir == "" {
 		t.Skip("use scripts/test-tailnet-lab.sh")
 	}
@@ -40,7 +40,7 @@ func labBinary(t *testing.T) string {
 // on a private pipe.
 func TestTailnetRounds(t *testing.T) {
 	binary := labBinary(t)
-	rounds, err := strconv.Atoi(os.Getenv("APPROUTE_ROUNDS"))
+	rounds, err := strconv.Atoi(os.Getenv("RABBO_ROUNDS"))
 	if err != nil || rounds < 1 || rounds > 50 {
 		t.Fatal("use 1..50 rounds")
 	}
@@ -136,21 +136,21 @@ func runRound(t *testing.T, binary string, round int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary)
-	cmd.Env = []string{"RUST_BACKTRACE=1", "HOME=" + t.TempDir(), "APPROUTE_LAB_CONTROL=" + c.URL, "APPROUTE_LAB_HOME=" + t.TempDir(), "APPROUTE_LAB_IP=" + peer.IP.String(), "APPROUTE_LAB_TARGET=" + local.Addr().String()}
+	cmd.Env = []string{"RUST_BACKTRACE=1", "HOME=" + t.TempDir(), "RABBO_LAB_CONTROL=" + c.URL, "RABBO_LAB_HOME=" + t.TempDir(), "RABBO_LAB_IP=" + peer.IP.String(), "RABBO_LAB_TARGET=" + local.Addr().String()}
 	if round < 0 {
-		cmd.Env = append(cmd.Env, "APPROUTE_LAB_APPROVAL=1")
+		cmd.Env = append(cmd.Env, "RABBO_LAB_APPROVAL=1")
 	}
 	if split {
-		cmd.Env = append(cmd.Env, "APPROUTE_LAB_SPLIT=1")
+		cmd.Env = append(cmd.Env, "RABBO_LAB_SPLIT=1")
 	}
-	if round > 0 && os.Getenv("APPROUTE_TCP_SWEEP") == "1" {
-		cmd.Env = append(cmd.Env, "APPROUTE_TCP_SWEEP=1")
+	if round > 0 && os.Getenv("RABBO_TCP_SWEEP") == "1" {
+		cmd.Env = append(cmd.Env, "RABBO_TCP_SWEEP=1")
 	}
 	if key != "" {
-		cmd.Env = append(cmd.Env, "APPROUTE_LAB_KEY="+key)
+		cmd.Env = append(cmd.Env, "RABBO_LAB_KEY="+key)
 	}
 	if peer.IP6.IsValid() {
-		cmd.Env = append(cmd.Env, "APPROUTE_LAB_IP6="+peer.IP6.String())
+		cmd.Env = append(cmd.Env, "RABBO_LAB_IP6="+peer.IP6.String())
 	}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -259,7 +259,7 @@ func runRound(t *testing.T, binary string, round int) {
 			fmt.Fprintln(input, "OK")
 			forwarded = true
 		case "PROFILE":
-			if os.Getenv("APPROUTE_SAMPLE_IDLE") == "1" {
+			if os.Getenv("RABBO_SAMPLE_IDLE") == "1" {
 				err := exec.Command("/usr/bin/sample", strconv.Itoa(cmd.Process.Pid), "1", "2", "-file", filepath.Join(filepath.Dir(binary), "idle.txt")).Run()
 				if err != nil {
 					t.Error(err)
@@ -301,7 +301,7 @@ func runRenew(t *testing.T, timed bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary)
-	cmd.Env = []string{"RUST_BACKTRACE=1", "HOME=" + t.TempDir(), "APPROUTE_LAB_CONTROL=" + c.URL, "APPROUTE_LAB_HOME=" + t.TempDir(), "APPROUTE_LAB_RENEW=1"}
+	cmd.Env = []string{"RUST_BACKTRACE=1", "HOME=" + t.TempDir(), "RABBO_LAB_CONTROL=" + c.URL, "RABBO_LAB_HOME=" + t.TempDir(), "RABBO_LAB_RENEW=1"}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +373,7 @@ func checkWorkers(t *testing.T, diagnostics string) {
 		return
 	}
 	for _, s := range strings.Split(diagnostics, "\n") {
-		if strings.Contains(s, "panicked at") || strings.Contains(s, "ts_runtime::") || strings.Contains(s, "ts_netstack_smoltcp::") || strings.Contains(s, "kameo::") || strings.Contains(s, "approute_tailnet::") {
+		if strings.Contains(s, "panicked at") || strings.Contains(s, "ts_runtime::") || strings.Contains(s, "ts_netstack_smoltcp::") || strings.Contains(s, "kameo::") || strings.Contains(s, "rabbo_tailnet::") {
 			t.Log(s)
 		}
 	}
@@ -389,7 +389,7 @@ func TestTailnetShutdown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary)
-	cmd.Env = []string{"RUST_BACKTRACE=1", "HOME=" + t.TempDir(), "APPROUTE_LAB_CONTROL=" + c.URL, "APPROUTE_LAB_KEY=" + key, "APPROUTE_LAB_HOME=" + t.TempDir(), "APPROUTE_LAB_CYCLES=40"}
+	cmd.Env = []string{"RUST_BACKTRACE=1", "HOME=" + t.TempDir(), "RABBO_LAB_CONTROL=" + c.URL, "RABBO_LAB_KEY=" + key, "RABBO_LAB_HOME=" + t.TempDir(), "RABBO_LAB_CYCLES=40"}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.Output()

@@ -81,7 +81,7 @@ final class IntranetTests: XCTestCase {
 
     func testIntranetRulesOnlyMatchNonStrictInbound() {
         let expected = (IntranetDomains.builtin + ["corp.test"]).map {
-            "AND,((DOMAIN-SUFFIX,\($0)),(IN-NAME,approute)),DIRECT"
+            "AND,((DOMAIN-SUFFIX,\($0)),(IN-NAME,rabbo)),DIRECT"
         }
         XCTAssertEqual(IntranetDomains.rules(user: ["corp.test"]), expected)
     }
@@ -255,7 +255,7 @@ final class IntranetTests: XCTestCase {
     }
 
     func testTheBlockReadsAsBuiltInRuleThenDirect() {
-        let payload = "((DomainSuffix,corp.example.com) && (InName,approute))"
+        let payload = "((DomainSuffix,corp.example.com) && (InName,rabbo))"
         let result = steps(record(handling: .core), FlowCoreInfo(rule: "AND", rulePayload: payload, chain: ["DIRECT"]))
         XCTAssertEqual(result.dropFirst().map { [$0.name, $0.via].compactMap { $0 }.joined(separator: "|") }, ["内网域名|内置规则", "直连|出口"])
         XCTAssertEqual(result[1].help, "*.corp.example.com", "the suffix is the tooltip")
@@ -263,7 +263,7 @@ final class IntranetTests: XCTestCase {
         XCTAssertEqual(BuiltinDirect.intranetSuffix(type: "And", payload: payload.uppercased()), "CORP.EXAMPLE.COM")
         // The owner's own AND rules read as written.
         XCTAssertNil(BuiltinDirect.intranetSuffix(type: "AND", payload: "((DomainSuffix,corp.example.com) && (DstPort,443))"))
-        XCTAssertNil(BuiltinDirect.intranetSuffix(type: "AND", payload: "((Domain,corp.example.com) && (InName,approute))"))
+        XCTAssertNil(BuiltinDirect.intranetSuffix(type: "AND", payload: "((Domain,corp.example.com) && (InName,rabbo))"))
         XCTAssertNil(BuiltinDirect.intranetSuffix(type: "DomainSuffix", payload: "corp.example.com"))
         XCTAssertNil(BuiltinDirect.intranetSuffix(type: "AND", payload: nil))
         let own = steps(record(handling: .core), FlowCoreInfo(rule: "AND", rulePayload: "((DomainSuffix,x.test) && (DstPort,443))", chain: ["DIRECT"]))

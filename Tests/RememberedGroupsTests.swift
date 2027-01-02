@@ -1,6 +1,6 @@
 import XCTest
 
-/// UX10: the groups of 节点与策略组 while AppRoute is off, and the choices made there.
+/// UX10: the groups of 节点与策略组 while Rabbo is off, and the choices made there.
 final class RememberedGroupsTests: XCTestCase {
     private func response() -> ProxiesResponse {
         func node(_ name: String, _ type: String = "Vless", delay: Int = 80) -> ProxyEntry {
@@ -51,7 +51,7 @@ final class RememberedGroupsTests: XCTestCase {
 
     func testGroupsAreFilteredByTheCurrentProfile() {
         let remembered = RememberedGroups(live: live)
-        // 香港 was removed from the profile while AppRoute was off; the built-in two always exist.
+        // 香港 was removed from the profile while Rabbo was off; the built-in two always exist.
         XCTAssertEqual(remembered.snapshots(profile: profile("国外 AI")).map(\.name), ["节点选择", "自动选择", "国外 AI"])
         XCTAssertEqual(remembered.snapshots(profile: nil).map(\.name), ["节点选择", "自动选择"])
         // A profile group that never ran has nothing remembered, so it does not appear.

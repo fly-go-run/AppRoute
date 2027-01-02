@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-/// UserDefaults for tests: one fixed suite per test (`approute.tests.<Class>.<method>`), and no plist left in
+/// UserDefaults for tests: one fixed suite per test (`rabbo.tests.<Class>.<method>`), and no plist left in
 /// ~/Library/Preferences afterwards.
 ///
 /// No UUID names: cfprefsd keeps state for every new domain, and on 2026-11-24 thousands of one-off UUID domains
@@ -10,7 +10,7 @@ import XCTest
 /// the file at teardown gets it written back. Teardown therefore only empties the domain; once the test bundle has
 /// finished, each file is deleted after its empty write has landed.
 enum IsolatedDefaults {
-    static let prefix = "approute.tests"
+    static let prefix = "rabbo.tests"
 
     fileprivate static let registry: Registry = {
         let registry = Registry()
@@ -18,7 +18,7 @@ enum IsolatedDefaults {
         return registry
     }()
 
-    /// `-[OverviewTests testX]` → `approute.tests.OverviewTests.testX`
+    /// `-[OverviewTests testX]` → `rabbo.tests.OverviewTests.testX`
     fileprivate static func baseName(for test: XCTestCase) -> String {
         prefix + "." + test.name.replacingOccurrences(of: "-[", with: "").replacingOccurrences(of: "]", with: "")
             .replacingOccurrences(of: " ", with: ".")

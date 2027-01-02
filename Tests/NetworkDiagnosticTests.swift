@@ -161,6 +161,6 @@ final class NetworkDiagnosticTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.name.hasSuffix("network-diagnostics.jsonl") })
         let readme = String(decoding: try XCTUnwrap(entries.first { $0.name.hasSuffix("network-diagnostics-readme.txt") }).data, as: UTF8.self)
         XCTAssertTrue(readme.contains("not HTTP/TLS/application success"))
-        XCTAssertTrue(readme.contains("still passing through AppRoute"))
+        XCTAssertTrue(readme.contains("still passing through Rabbo"))
     }
 }

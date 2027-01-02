@@ -23,7 +23,7 @@ CONFIG = """
 home_dir: HOME
 dhcp_leases: HOME/leases
 inbound: {redir_port: 7894, tproxy_port: 7893, socks_listen: ':1085', workers: 2}
-controller: {listen: ':19091', secret: controller-test, base_path: /approute/}
+controller: {listen: ':19091', secret: controller-test, base_path: /rabbo/}
 dns:
   listen: ':11053'
   direct_servers: [198.51.100.2:5353]
@@ -60,7 +60,7 @@ def api(ns, path, verb="GET", data=None, auth=True, status=200):
             head, raw = f.read().split(b"\r\n\r\n", 1)
         assert int(head.split()[1]) == status, (verb, path, head, raw[:100])
         if b"text/html" in head:
-            assert b"AppRoute" in raw and b"controller-test" not in raw
+            assert b"Rabbo" in raw and b"controller-test" not in raw
             return
         return json.loads(raw) if raw else None
 
@@ -335,7 +335,7 @@ def exercise(stack, client, router, upstream, binary, home):
     nft = ["ip", "netns", "exec", router, "nft"]
     subprocess.run(nft + ["-f", "-"], check=True, text=True, input="""
 add rule inet rr1 tcp_in iifname "lan" meta l4proto { tcp, udp } th dport 53 redirect to :11053
-table inet approuted {
+table inet rabbod {
     set node_bypass_v4 { type ipv4_addr; }
 }
 table inet passwall {
@@ -353,16 +353,16 @@ table inet passwall {
         with node.accept()[0] as health:
             health.settimeout(3)
             assert read(health, 3) == b"\x05\x01\x00"
-        for path in ["/", "/ui", "/approute/", "/approute/ui/index.html"]:
+        for path in ["/", "/ui", "/rabbo/", "/rabbo/ui/index.html"]:
             api(client, path, auth=False)
-        for path in ["/metrics", "/approute/router/config", "/uiX"]:
+        for path in ["/metrics", "/rabbo/router/config", "/uiX"]:
             api(client, path, auth=False, status=401)
         contract(client)
         assert api(client, "/preview", "POST", {"host": "protected.test", "network": "udp", "port": 443})["outcome"] == "quic-blocked"
         assert api(client, "/preview", "POST", {"host": "files.lan"})["outcome"] == "direct"
         assert api(client, "/preview", "POST", {"host": "files.lan", "srcIP": "192.0.2.3"})["outcome"] == "strict-direct"
         assert api(client, "/preview", "POST", {"host": "normal.test", "srcIP": "192.0.2.4"})["outcome"] == "reject"
-        data = api(client, "/approute/router/config")
+        data = api(client, "/rabbo/router/config")
         assert data["outboundMode"] == "rule" and "controller-test" not in str(data)
         assert "socks5://" not in str(data)
         assert api(client, "/router/devices")[CLIENT] == "laptop"
@@ -382,7 +382,7 @@ table inet passwall {
             assert key in m, key
         assert m["dns"]["proxyDoH"] == 1 and m["dns"]["blockedHTTPS"] == 2, m["dns"]
         assert m["conflicts"]["severity"] == "critical", m
-        assert NODE.encode() in subprocess.check_output(nft + ["list", "set", "inet", "approuted", "node_bypass_v4"])
+        assert NODE.encode() in subprocess.check_output(nft + ["list", "set", "inet", "rabbod", "node_bypass_v4"])
         # Reject the gateway's own LAN resolver as an upstream, just like loopback.
         cfg.write_text(config.replace("198.51.100.2:5353", "192.0.2.1:53"))
         api(client, "/reload", "POST", status=400)

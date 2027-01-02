@@ -28,7 +28,7 @@ struct CoreIdentity: Hashable {
 }
 
 extension CoreIdentity {
-    /// The packet tunnel of a proxy client AppRoute leaves alone (`ProtectedClient`), by its verified signature.
+    /// The packet tunnel of a proxy client Rabbo leaves alone (`ProtectedClient`), by its verified signature.
     var isProtectedTunnel: Bool { ProtectedClient.isProtectedTunnel(signed) }
 }
 

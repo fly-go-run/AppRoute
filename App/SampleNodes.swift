@@ -88,7 +88,7 @@ actor SampleController: ControllerAPI {
         return sample
     }
 
-    /// What the sample core lists, as the app remembers it after a run (UX10): the groups the page shows while AppRoute is off.
+    /// What the sample core lists, as the app remembers it after a run (UX10): the groups the page shows while Rabbo is off.
     static func rememberedGroups() -> RememberedGroups {
         RememberedGroups(live: sampleResponse().policyGroups())
     }

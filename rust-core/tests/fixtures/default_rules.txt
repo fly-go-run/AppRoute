@@ -1,4 +1,4 @@
-# AppRoute 内置默认规则
+# Rabbo 内置默认规则
 RULE-SET,geosite-private,DIRECT
 RULE-SET,geosite-ai-cn,国内 AI
 RULE-SET,geosite-anthropic,Claude

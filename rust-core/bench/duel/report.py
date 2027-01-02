@@ -1,4 +1,4 @@
-"""Recompute the paired AppRoute benchmark from the harness JSON lines."""
+"""Recompute the paired Rabbo benchmark from the harness JSON lines."""
 import json
 import math
 import random
@@ -28,7 +28,7 @@ OTHER = [
     ("p95_us", "建连 P95 µs", 1),
     ("rss_MiB", "峰值 RSS MiB", 1),
 ]
-CORES = ("concord", "approute")
+CORES = ("concord", "rabbo")
 
 
 def require(condition, message):
@@ -87,7 +87,7 @@ def stages_report(meta, data):
     print("| 线路 | 内核 | 握手 P50 µs | 回显及关闭 P50 µs | 全程 P50 µs | 全程 P95 µs | 连接/s | CPU µs/次 |")
     print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for mode, pairs in data.items():
-        for c, label in zip(CORES, ("FlClashCore", "AppRoute")):
+        for c, label in zip(CORES, ("FlClashCore", "Rabbo")):
             cells = [MODES[mode], label]
             for key in ("open_p50_us", "echo_close_p50_us", "p50_us", "p95_us", "connect_s", "cpu_connect"):
                 scale = 1000 if key == "cpu_connect" else 1
@@ -102,10 +102,10 @@ def report(meta, data):
         return stages_report(meta, data)
     n = meta["rounds"]
     rng = random.Random(961)
-    print("# AppRoute Rust 与 FlClash v0.9.6 内核实测\n")
+    print("# Rabbo Rust 与 FlClash v0.9.6 内核实测\n")
     print(f"macOS {meta['arch']}，每条线路 {n} 对新进程，预热 {meta['warm']}，"
           f"计时 {meta['window']}，建连每轮 {meta['connections']} 次。"
-          "下表的百分比均为 AppRoute 相对 FlClashCore 的变化。\n")
+          "下表的百分比均为 Rabbo 相对 FlClashCore 的变化。\n")
     point = {}
     draws = {}
     for mode, pairs in data.items():
@@ -113,7 +113,7 @@ def report(meta, data):
         # workload types but resample independent routes separately.
         picks = [rng.choices(range(n), k=n) for _ in range(10000)]
         for key, _, _ in RATE + CPU + OTHER:
-            ratios = [p["approute"][key] / p["concord"][key] for p in pairs]
+            ratios = [p["rabbo"][key] / p["concord"][key] for p in pairs]
             point[mode, key] = fmean(ratios)
             draws[mode, key] = [sum(ratios[i] for i in sample) / n for sample in picks]
 
@@ -136,14 +136,14 @@ def report(meta, data):
           "区间跨零时方向不确定。\n")
     for mode, pairs in data.items():
         print(f"## {MODES[mode]}\n")
-        print("| 指标 | FlClashCore | AppRoute | 相对变化 | 95% 区间 |")
+        print("| 指标 | FlClashCore | Rabbo | 相对变化 | 95% 区间 |")
         print("| --- | ---: | ---: | ---: | ---: |")
         for key, label, scale in RATE + CPU + OTHER:
             a, b = [median(p[c][key] for p in pairs) / scale for c in CORES]
             diff = fmt(point[mode, key], draws[mode, key])
             print(f"| {label} | {a:,.2f} | {b:,.2f} | {diff} |")
         a, b = [sum(p[c]["udp_lost"] for p in pairs) for c in CORES]
-        print(f"\n计时阶段合计未收到的 UDP 回包数为 FlClashCore {a} 个，AppRoute {b} 个。\n")
+        print(f"\n计时阶段合计未收到的 UDP 回包数为 FlClashCore {a} 个，Rabbo {b} 个。\n")
     print("详见[测量方法与限制](../duel/README.md)。")
 
 

@@ -512,7 +512,7 @@ extension ClashImportEdit {
     }
 }
 
-/// Whether an import turned AppRoute on and so may turn it off again. The owner touching the switch (start, pause or resume,
+/// Whether an import turned Rabbo on and so may turn it off again. The owner touching the switch (start, pause or resume,
 /// stop, restart) while the preview is open takes the claim away: what they chose stays, whatever the import does next.
 struct ImportStartClaim: Equatable, Sendable {
     private(set) var started = false
@@ -521,7 +521,7 @@ struct ImportStartClaim: Equatable, Sendable {
 
     mutating func userTouched() { started = false }
 
-    /// Ends the claim; true when AppRoute is to be stopped because the import started it.
+    /// Ends the claim; true when Rabbo is to be stopped because the import started it.
     mutating func release() -> Bool {
         defer { started = false }
         return started

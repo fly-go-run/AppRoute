@@ -11,7 +11,7 @@ pub enum Target {
     Android,
     /// The R66S daemon: Linux with the `router` feature.
     Router,
-    /// The standalone Linux proxy (`approute-rs`).
+    /// The standalone Linux proxy (`rabbo-rs`).
     Linux,
 }
 

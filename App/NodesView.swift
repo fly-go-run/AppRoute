@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The groups the 节点 page shows: what the running core lists, or (UX10) the groups it listed last while AppRoute is off, the core is
+/// The groups the 节点 page shows: what the running core lists, or (UX10) the groups it listed last while Rabbo is off, the core is
 /// still starting or has not answered yet. Without anything remembered that is nothing, and the page shows only the 全部节点 table.
 @MainActor func visibleGroups(_ nodes: NodeStore, serving: Bool) -> (groups: [GroupSnapshot], isLive: Bool) {
     let live = serving && nodes.hasLoaded
@@ -160,7 +160,7 @@ struct NodesToolbar: ToolbarContent {
 
     let isActive: Bool
     let offersTiles: Bool
-    /// Nil hides 测速 (AppRoute is off, or there is nothing to test).
+    /// Nil hides 测速 (Rabbo is off, or there is nothing to test).
     var test: (() -> Void)?
     var isTesting = false
     var inspector: Inspector?
@@ -258,7 +258,7 @@ struct NodeTilesDetail: View {
 
     var body: some View {
         let group = group
-        // Remembered groups (AppRoute off, or the core still starting) have no delays to show or to measure.
+        // Remembered groups (Rabbo off, or the core still starting) have no delays to show or to measure.
         let isLive = shownGroups.isLive
         let list = controller.nodeList
         let subSections = controller.subscriptionSections
@@ -297,10 +297,14 @@ struct NodeTilesDetail: View {
                 NodeInspector(entry: single, onDelete: { requestDelete(single.name, list: list) },
                               onCopy: { copyLink(single.name, list: list) }, onRenamed: { nav.inspectedNode = $0 })
                     .id(single.name)
+                    .scrollContentBackground(.hidden)
+                    .paneTint()
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
             } else if let subscribed = inspectedSubscribed {
                 SubscriptionNodeInspector(node: subscribed)
                     .id(subscribed.id)
+                    .scrollContentBackground(.hidden)
+                    .paneTint()
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
             }
         }

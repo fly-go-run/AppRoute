@@ -86,6 +86,22 @@ extension AppEntry {
         return isStrict ? "「\(name)」已不存在，流量会被拦截" : "「\(name)」已不存在，现在使用自动选择"
     }
 
+    /// Whether the app of this entry's policy is gone from this Mac: a policy outlives its app. Only for an app's policy: a tool's
+    /// path changes with its versions. `locate` is where the system knows the app, for one that was moved; an app on a volume that is
+    /// not mounted is not judged.
+    func isNotInstalled(fileExists: (String) -> Bool, locate: (String) -> String?) -> Bool {
+        guard case let .bundle(identifier, stored)? = policy?.match else { return false }
+        var paths = [stored]
+        if case let .bundle(seen) = identity.kind, seen != stored { paths.insert(seen, at: 0) }
+        if paths.contains(where: fileExists) { return false }
+        let volumes = paths.map { ($0 as NSString).pathComponents }.filter { $0.count > 2 && $0[1] == "Volumes" }
+        if volumes.contains(where: { !fileExists("/Volumes/" + $0[2]) }) { return false }
+        guard let moved = locate(identifier) else { return true }
+        return moved.contains("/.Trash/") || !fileExists(moved)
+    }
+
+    static let notInstalledNote = "这台 Mac 上已没有此应用，改为「跟随默认」可移除设置"
+
     /// Whether the 目标已失效 badge carries the red triangle: only an app that is blocked because of it (UX4).
     var missingTargetBlocks: Bool { isStrict }
 
@@ -220,6 +236,22 @@ enum AppList {
     static func claimingPolicy(for identity: AppIdentity, in policies: [AppPolicy]) -> AppPolicy? {
         if let pattern = identity.pathPattern { return policies.first { $0.pathPattern == pattern } }
         return bundlePolicy(for: identity, in: policies) ?? patternPolicy(for: identity, in: policies)
+    }
+
+    /// The policy that decides the app's route, whichever row shows it: the extension's order (`AppPolicyIndex.lookup`), a bundle
+    /// policy, the exact path, the signed identity (the stored path when the tool could not be verified), then a path pattern.
+    static func decidingPolicy(for identity: AppIdentity, in policies: [AppPolicy]) -> AppPolicy? {
+        if let claiming = bundlePolicy(for: identity, in: policies) { return claiming }
+        if let path = identity.executablePath, !path.isEmpty {
+            if let exact = policies.first(where: { $0.match == .executable(path: path) }) { return exact }
+            let signed = policies.first { policy in
+                guard case let .signed(id, team, stored) = policy.match else { return false }
+                if let signed = identity.signed { return signed.identifier == id && signed.team == team }
+                return stored == path
+            }
+            if let signed { return signed }
+        }
+        return claimingPolicy(for: identity, in: policies)
     }
 
     /// What 按路径添加… / 编辑路径… does for a process (AP4).

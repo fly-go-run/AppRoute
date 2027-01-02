@@ -16,7 +16,7 @@ def check(label, data):
         if mark not in data:
             raise ValueError(f"{label} is missing the Rust identity store")
     for mark in (b"Go buildinf:", b"runtime.goexit", b"tailscale.com/tsnet",
-                 b"APPROUTE_LAB_", b"tskey-auth-kTEST", b"dyn_eq..DynEq", b"dyn-eq-0.1."):
+                 b"RABBO_LAB_", b"tskey-auth-kTEST", b"dyn_eq..DynEq", b"dyn-eq-0.1."):
         if mark in data:
             raise ValueError(f"{label} contains a retired dependency or test-only marker")
     print(label, len(data), "bytes")
@@ -30,14 +30,14 @@ for path in (args.mac, args.ios):
 
 with ZipFile(args.apk) as apk:
     prefix = "lib/arm64-v8a/"
-    if prefix + "libapproutets.so" in apk.namelist():
-        raise ValueError("APK contains libapproutets.so, the removed Go tsnet library")
+    if prefix + "librabbots.so" in apk.namelist():
+        raise ValueError("APK contains librabbots.so, the removed Go tsnet library")
     for name in apk.namelist():
         if name.startswith("lib/") and name.endswith(".so"):
             data = apk.read(name)
             if b"Go buildinf:" in data or b"runtime.goexit" in data:
                 raise ValueError(f"{name} contains a Go runtime")
-    for lib in ("libapproute_rust.so", "libapproute_rust_jni.so", "libapproute_tailnet.so"):
+    for lib in ("librabbo_rust.so", "librabbo_rust_jni.so", "librabbo_tailnet.so"):
         data = apk.read(prefix + lib)
         if data[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", data, 18)[0] != 183:
             raise ValueError(f"{lib} is not an ARM64 ELF")
@@ -50,7 +50,7 @@ with ZipFile(args.apk) as apk:
                 loads.append(struct.unpack_from("<Q", data, off + 48)[0])
         if not loads or min(loads) < 16384:
             raise ValueError(f"{lib} has insufficient LOAD alignment")
-        if lib == "libapproute_tailnet.so":
+        if lib == "librabbo_tailnet.so":
             for suffix in ("Configure", "Stop", "Status", "Free", "Dial", "DNS",
                            "Rebind", "AndroidLink", "Action"):
                 if ("ArTs"+suffix).encode() + b"\0" not in data:

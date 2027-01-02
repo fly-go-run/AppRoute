@@ -1,5 +1,7 @@
 use super::{config::Config, monitor::Monitor};
-use crate::{desktop, engine::State, gateway::Response, policy::Policy, sources::Pass};
+use crate::{
+    desktop, engine::State, gateway::Response, policy::Policy, rest::refused, sources::Pass,
+};
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 use std::{
@@ -15,6 +17,8 @@ pub(crate) struct Gateway {
     pub base: String,
     pub monitor: Monitor,
     updates: tokio::sync::Mutex<()>,
+    /// How many of an agent's tests and diagnoses run at once (AG1).
+    pub(super) probes: tokio::sync::Semaphore,
     start: Instant,
     /// The UDP TPROXY counters, once its listeners started.
     pub(crate) tproxy: OnceLock<Arc<super::udp_pool::Stats>>,
@@ -75,6 +79,7 @@ impl Gateway {
             monitor: Monitor::new(&cfg),
             cfg: RwLock::new(cfg),
             updates: Default::default(),
+            probes: tokio::sync::Semaphore::new(4),
             start: Instant::now(),
             tproxy: OnceLock::new(),
         })
@@ -140,7 +145,7 @@ impl Gateway {
         self.monitor.sync.notify_one();
         // Publication succeeded. A cache write failure cannot roll the live policy back.
         if cache.commit().await.is_err() {
-            eprintln!("approuted: policy active, source cache write failed");
+            eprintln!("rabbod: policy active, source cache write failed");
         }
         Ok(())
     }
@@ -269,15 +274,20 @@ impl crate::gateway::Controller for Gateway {
             ("PUT", ["router", "mode"]) => Box::pin(async move {
                 let input = serde_json::from_slice::<Value>(body).map_err(|_| 400u16)?;
                 let mode = input["mode"].as_str().ok_or(400u16)?;
-                self.reload(state, Some(mode), false)
-                    .await
-                    .map_err(|_| 400u16)?;
-                Ok((204, Value::Null))
+                match self.reload(state, Some(mode), false).await {
+                    Ok(()) => Ok((204, Value::Null)),
+                    Err(e) => refused(e),
+                }
             }),
             ("POST", ["reload"]) => Box::pin(async move {
-                self.reload(state, None, false).await.map_err(|_| 400u16)?;
-                Ok((204, Value::Null))
+                match self.reload(state, None, false).await {
+                    Ok(()) => Ok((204, Value::Null)),
+                    Err(e) => refused(e),
+                }
             }),
+            ("POST", ["ctl"]) => {
+                Box::pin(async move { Ok((200, super::agent::answer(self, state, p, body).await)) })
+            }
             ("GET", ["status" | "metrics"]) => Box::pin(async move {
                 let result: Value = serde_json::from_str(&state.status().map_err(|_| 503u16)?)
                     .map_err(|_| 503u16)?;

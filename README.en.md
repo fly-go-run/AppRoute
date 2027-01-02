@@ -2,28 +2,28 @@
   <img src="docs/images/icon.png" width="88" alt="">
 </p>
 
-<h1 align="center">AppRoute</h1>
+<h1 align="center">Rabbo</h1>
 
 <p align="center">An open-source proxy client that routes by app, for Mac, Android, iPhone and OpenWrt.</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-0.1.5-arm64.dmg"><b>Download for Mac</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-0.2.0-arm64.dmg"><b>Download for Mac</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk"><b>Download for Android</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk"><b>Download for Android</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://approute.recodex.top/en/">Website</a>
+  <a href="https://rabbo.recodex.top/en/">Website</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://approute.recodex.top/en/docs/">Docs</a>
+  <a href="https://rabbo.recodex.top/en/docs/">Docs</a>
   &nbsp;&nbsp;&nbsp;
   <a href="README.md">简体中文</a>
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/overview-dark.png">
-  <img src="docs/images/en/overview-light.png" alt="AppRoute overview with app traffic grouped by exit node" width="100%">
+  <img src="docs/images/en/overview-light.png" alt="Rabbo overview with app traffic grouped by exit node" width="100%">
 </picture>
 
-Screenshots are translated. The app itself is in Simplified Chinese, see [button names](https://approute.recodex.top/en/docs/start/#s5).
+Screenshots are translated. The app itself is in Simplified Chinese, see [button names](https://rabbo.recodex.top/en/docs/start/#s5).
 
 ## Features
 
@@ -52,7 +52,7 @@ When the node you picked for an app goes down, the app moves to another working 
 ### Also included
 
 - Clash subscriptions and share links
-- Encrypted `.approute` files to move nodes and rules between devices
+- Encrypted `.rabbo` files to move nodes and rules between devices
 - Built-in [Tailscale](rust-tailnet/README.md)
 - [Custom modules](docs/route-modules.md) for routing rules, HTTP rewrites, schedules and panels
 
@@ -60,18 +60,18 @@ When the node you picked for an app goes down, the app moves to another working 
 
 | Platform | Requirements | Get it |
 | --- | --- | --- |
-| Mac | macOS 15 or later, Apple silicon | [DMG 0.1.5](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-0.1.5-arm64.dmg) |
-| Android | Android 10 or later, ARM64 | [APK 0.3.9](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk), [guide](https://approute.recodex.top/en/docs/android/) |
-| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/approuted-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/approuted-rs-linux-amd64), [setup guide](https://approute.recodex.top/en/docs/router/) |
-| iPhone | iOS 18 or later | [Build and sign it yourself](https://approute.recodex.top/en/docs/ios/) |
+| Mac | macOS 15 or later, Apple silicon | [DMG 0.2.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-0.2.0-arm64.dmg) |
+| Android | Android 10 or later, ARM64 | [APK 0.4.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk), [guide](https://rabbo.recodex.top/en/docs/android/) |
+| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/rabbod-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/rabbod-rs-linux-amd64), [setup guide](https://rabbo.recodex.top/en/docs/router/) |
+| iPhone | iOS 18 or later | [Build and sign it yourself](https://rabbo.recodex.top/en/docs/ios/) |
 
 You can also install the Mac app with Homebrew:
 
 ```sh
-brew install --cask fly-go-run/tap/approute
+brew install --cask fly-go-run/tap/rabbo
 ```
 
-On first launch, click **Activate**, then allow AppRoute in System Settings → General → Login Items & Extensions → Network Extensions. You need your own node or subscription. See the [quick start](https://approute.recodex.top/en/docs/start/) for every step.
+On first launch, click **Activate**, then allow Rabbo in System Settings → General → Login Items & Extensions → Network Extensions. You need your own node or subscription. See the [quick start](https://rabbo.recodex.top/en/docs/start/) for every step.
 
 ## Protocols
 
@@ -79,8 +79,8 @@ On first launch, click **Activate**, then allow AppRoute in System Settings → 
 | --- | --- |
 | Proxies | VLESS (REALITY, Vision), Hysteria 2, Trojan, Shadowsocks (including SS-2022), VMess, TUIC v5, AnyTLS, SOCKS5, HTTP |
 | Transports | TCP, WebSocket, gRPC, XHTTP |
-| Imports | Clash YAML, Base64 subscriptions, share links, `.approute` backups |
-| Rules | Built-in [approute-rules](https://github.com/fly-go-run/approute-rules), with remote updates and custom sets |
+| Imports | Clash YAML, Base64 subscriptions, share links, `.rabbo` backups |
+| Rules | Built-in [rabbo-rules](https://github.com/fly-go-run/rabbo-rules), with remote updates and custom sets |
 
 See the [Rust engine](rust-core/README.md) for supported combinations.
 
@@ -91,8 +91,8 @@ You need Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and rustup. Th
 ```sh
 brew install xcodegen rustup
 rustup toolchain install 1.96.1 --profile minimal
-APPROUTE_UNSIGNED=1 scripts/build.sh
-open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample -ApplePersistenceIgnoreState YES
+RABBO_UNSIGNED=1 scripts/build.sh
+open -n .build/Build/Products/Debug/Rabbo.app --args --fixture sample -ApplePersistenceIgnoreState YES
 ```
 
 Signed installs, other platforms and tests are covered in [CONTRIBUTING.en.md](CONTRIBUTING.en.md).

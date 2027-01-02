@@ -68,8 +68,11 @@ struct ConnectionsPage: View {
                 previewShown: previewShown,
                 rerun: runPreview(options:),
                 addRule: { ruleRequest = RuleRequest(host: $0) })
+            .paneTint()
             .inspectorColumnWidth(min: 240, ideal: 270, max: 420)
         }
+        // Nothing scrolls under the toolbar here, and the system's grey behind it would stand out from the canvas.
+        .toolbarBackgroundVisibility(isActive ? .hidden : .automatic, for: .windowToolbar)
         .onChange(of: selection) {
             if !selection.isEmpty { previewShown = false }
             if selection.count == 1 { showInspector = true }
@@ -348,7 +351,7 @@ private struct ConnectionsList: View {
             .padding(.horizontal, 20)
             .frame(height: 40)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(CalmTheme.canvas)
     }
 
     /// One calm bar above the table: quick 1-click segmented filter (全部 / 代理 / 直连 / 未连接), plus app chip & failure summary when active.
@@ -376,7 +379,7 @@ private struct ConnectionsList: View {
                 .frame(height: 44)
                 Divider()
             }
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(CalmTheme.canvas)
         }
     }
 

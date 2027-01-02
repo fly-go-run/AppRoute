@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or prune AppRoute compiler intermediates after builds have stopped."""
+"""Preview or prune Rabbo compiler intermediates after builds have stopped."""
 import argparse
 import os
 from pathlib import Path
@@ -23,9 +23,9 @@ def entries():
                     yield root / profile / name
     for triple in ("aarch64-linux-android", "aarch64-apple-ios-sim"):
         yield TARGET / triple / "release" / "mobile-test"
-    yield TARGET / "aarch64-apple-ios-sim" / "release" / "libapproute_rust.a"
-    for name in ("zig-cache", "zig-local", "ios-check/module-cache", "ios-check/libapproutecore.a",
-                 "mac-check/module-cache", "mac-check/libapproutecore.a", "mac-check/mac-smoke"):
+    yield TARGET / "aarch64-apple-ios-sim" / "release" / "librabbo_rust.a"
+    for name in ("zig-cache", "zig-local", "ios-check/module-cache", "ios-check/librabbocore.a",
+                 "mac-check/module-cache", "mac-check/librabbocore.a", "mac-check/mac-smoke"):
         yield TARGET / name
     for name in ("go-baseline", "go64-baseline", "go128-baseline", "compare",
                  "duel", "jni-test", "abi-test", "mobile-test", "udp-swift-test", "backup-swift-test", "overlay.json", "relay64.go",

@@ -18,7 +18,7 @@ pub trait MapGuard: Send + Sync {
                   ('node_signature', 'String')]
         for field, ty in fields:
             change(base, "src/config.rs", "    pub ephemeral: bool,",
-                   f"    pub ephemeral: bool,\n    /// AppRoute Tailnet Lock integration.\n{skip}    pub {field}: Option<{ty}>,")
+                   f"    pub ephemeral: bool,\n    /// Rabbo Tailnet Lock integration.\n{skip}    pub {field}: Option<{ty}>,")
             change(base, "src/config.rs", "            ephemeral: false,",
                    f"            ephemeral: false,\n            {field}: None,")
             if base == sdk:

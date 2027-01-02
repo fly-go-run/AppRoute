@@ -55,7 +55,7 @@ extension ProxyController {
         guard draft.preview.canImport else { return draft.preview.blockers.first }
         importsInProgress += 1
         defer { importsInProgress -= 1 }
-        // A retry after a failed import that stopped AppRoute again: it has to run for the apply.
+        // A retry after a failed import that stopped Rabbo again: it has to run for the apply.
         if let failure = await ensureRunningForImport() { return failure }
         // The import's fields on top of what is stored now: app policies the owner changed meanwhile stay.
         var updated = configuration
@@ -79,7 +79,7 @@ extension ProxyController {
         return Self.withoutNotAppliedPrefix(failure)
     }
 
-    /// The owner closed the preview without importing: AppRoute is stopped again when this import started it.
+    /// The owner closed the preview without importing: Rabbo is stopped again when this import started it.
     func cancelImport() async { await stopIfStartedForImport() }
 
     /// Why an imported file cannot be deleted (custom rules or chains still use its groups, or it is the last node source), or nil.

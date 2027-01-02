@@ -1,6 +1,6 @@
 #![cfg(feature = "proxy")]
 
-use approute_rust::Core;
+use rabbo_rust::Core;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::{
@@ -277,7 +277,7 @@ async fn overlapping_groups_share_checks_and_rule_updates_keep_measurements() {
 
 #[tokio::test]
 async fn mobile_same_path_wakes_skip_recent_checks_but_a_path_change_reprobes() {
-    use approute_rust::platform::{Platform, Target};
+    use rabbo_rust::platform::{Platform, Target};
     for target in [Target::Ios, Target::Android] {
         let (primary, first) = listener().await;
         let port = listener().await.1;

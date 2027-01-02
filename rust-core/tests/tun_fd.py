@@ -31,7 +31,7 @@ def verify(root, command):
         dst.setblocking(False)
         cli = not command
         if cli:
-            command = ["target/release/approute-rs", "--tun-fd"]
+            command = ["target/release/rabbo-rs", "--tun-fd"]
         fd = dst.fileno()
         with subprocess.Popen([*command, str(fd), path], pass_fds=[fd], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as process:

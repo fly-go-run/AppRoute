@@ -190,7 +190,7 @@ async fn send(state: &Arc<State>, host: &str, request: Request<Full<Bytes>>) -> 
             host,
             port: 443,
             udp: false,
-            process: "AppRoute",
+            process: "Rabbo",
             user: "module",
             path: "",
             kind: "HTTP",

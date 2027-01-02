@@ -1,6 +1,6 @@
 import Foundation
 
-/// The option structs of approute_rust.h (ABI1, docs/specs/ABI1-single-c-contract.md),
+/// The option structs of rabbo_rust.h (ABI1, docs/specs/ABI1-single-c-contract.md),
 /// filled in with their C strings borrowed for one call. Shared by the Mac and iPhone hosts.
 enum CoreABI {
     /// The tailnet a core dials through: the Tailscale backend's generation and callbacks.

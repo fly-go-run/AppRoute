@@ -249,7 +249,7 @@ impl Stats {
         {
             shape.last_warn = Some(now);
             eprintln!(
-                "approuted: UDP protection: {} local, {} global rejections, {} loops",
+                "rabbod: UDP protection: {} local, {} global rejections, {} loops",
                 get(&c.rejected_local),
                 get(&c.rejected_global),
                 get(&c.loops)

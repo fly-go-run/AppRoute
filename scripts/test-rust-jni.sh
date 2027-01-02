@@ -6,12 +6,12 @@ export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 21)}"
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 classes=../Android/app/build/tmp/kotlin-classes/debug
 stdlib=("$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.1.21/*/kotlin-stdlib-2.1.21.jar)
-test -f "$classes/org/approute/android/RustTunnel.class"
+test -f "$classes/top/recodex/rabbo/RustTunnel.class"
 test -f "${stdlib[0]}"
 out=target/release/jni-test
 mkdir -p "$out"
 cc -Wall -Werror -dynamiclib -Iinclude -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" \
-    android/bridge.c target/release/libapproute_rust.a -ldl -lpthread -lm -framework Security -framework CoreFoundation -o "$out/libapproute_rust_jni.dylib"
+    android/bridge.c target/release/librabbo_rust.a -ldl -lpthread -lm -framework Security -framework CoreFoundation -o "$out/librabbo_rust_jni.dylib"
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -d "$out" tests/TunnelSmoke.java
 python3 -B tests/tun_fd.py "$JAVA_HOME/bin/java" -Xcheck:jni "-Djava.library.path=$out" \
     -cp "$out:$classes:${stdlib[0]}:$sdk/platforms/android-36/android.jar" TunnelSmoke

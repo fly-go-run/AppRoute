@@ -22,7 +22,7 @@ class ReportTest(unittest.TestCase):
                     # Paired speed ratios are 1 and 2. A ratio of medians would
                     # instead give 7/4 because reference changes between pairs.
                     ref = 1 if i == 1 else 3
-                    factor = i if core == "approute" else 1
+                    factor = i if core == "rabbo" else 1
                     m = {key: ref * factor for key, _, _ in report.RATE}
                     m.update({key: ref / factor for key, _, _ in report.OTHER + report.CPU})
                     m.update(udp_lost=0, sampled_ms=98, lifetime_ms=100)

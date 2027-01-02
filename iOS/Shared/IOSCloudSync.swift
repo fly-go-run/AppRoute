@@ -84,7 +84,7 @@ struct CloudResult: Sendable {
 }
 
 struct CloudSyncEnvelope: Codable, Sendable {
-    static let expectedFormat = "approute-icloud-v1"
+    static let expectedFormat = "rabbo-icloud-v1"
 
     var format: String = expectedFormat
     var revision: Int
@@ -101,7 +101,7 @@ enum CloudSyncAvailability: Equatable, Sendable {
 
 actor IOSCloudSyncService {
     static var containerIdentifier: String { AppIdentifiers.iCloudContainerID }
-    private static let fileName = "sync-state.approute.enc"
+    private static let fileName = "sync-state.rabbo.enc"
     private static var keychainService: String { AppIdentifiers.iCloudSyncKeychainService }
     private static let keychainAccount = "master-v1"
 
@@ -281,7 +281,7 @@ actor IOSCloudSyncService {
     }
 
     private func keyQuery() throws -> [String: Any] {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "AppRouteSyncKeyGroup") as? String,
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "RabboSyncKeyGroup") as? String,
               group.hasSuffix(".sync"), !group.contains("$") else {
             throw Self.makeError(8, "未配置共享钥匙串")
         }
@@ -339,6 +339,6 @@ actor IOSCloudSyncService {
     }
 
     static func makeError(_ code: Int, _ message: String) -> NSError {
-        NSError(domain: "AppRoute.CloudSync", code: code, userInfo: [NSLocalizedDescriptionKey: message])
+        NSError(domain: "Rabbo.CloudSync", code: code, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }

@@ -82,7 +82,7 @@ struct OverviewTabView: View {
                     Button("重试停止") { Task { await manager.stopVPN() } }
                         .disabled(manager.isBusy)
                 } else {
-                    Toggle("AppRoute", isOn: Binding(
+                    Toggle("Rabbo", isOn: Binding(
                         get: { switchIsOn },
                         set: { wantOn in
                             Task {

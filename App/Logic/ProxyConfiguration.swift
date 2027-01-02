@@ -37,10 +37,10 @@ struct ProxyConfiguration: Equatable, ImportedSourceDocument {
     /// like the share links (node passwords), kept only here, in the Keychain backup and in the extension's copy; written only
     /// while there is one.
     var localSources: [String: String]
-    /// Choices made in 节点与策略组 while AppRoute was off (select group -> member): handed to the next start, dropped by the app once the
+    /// Choices made in 节点与策略组 while Rabbo was off (select group -> member): handed to the next start, dropped by the app once the
     /// core serves. Written only while there is one.
     var pendingSelections: [String: String]
-    /// The last version a core accepted, while the stored one has not been through a core (RS0: saved while AppRoute was off, or in
+    /// The last version a core accepted, while the stored one has not been through a core (RS0: saved while Rabbo was off, or in
     /// a mode that hides the user rules from the core). nil: the stored version is the one the core took.
     var lastGood: LastGood?
     var controllerPort: Int

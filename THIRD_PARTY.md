@@ -4,9 +4,9 @@ Every piece of borrowed or linked third-party code is recorded here: project, li
 
 The About panel's credits are generated from this file (`scripts/gen-credits.py`, checked by `scripts/test_credits.py`): every `##` or `###` heading of the form `<name> — <license>` is listed with its license and the address on its `- Project:` line, and an `- Includes:` line adds the grouped dependencies. A heading without ` — <license>` (our own code, build-time tools that do not ship) is not credited.
 
-## approute-rules rule sets (bundled snapshot) — MIT, WTFPL, APNIC terms
+## rabbo-rules rule sets (bundled snapshot) — MIT, WTFPL, APNIC terms
 
-- Project: https://github.com/fly-go-run/approute-rules (our own public repository; `main` has the compiler `cmd/rulegen` and its MIT `LICENSE`, branch `release` has the compiled data, `NOTICE` and `report.txt`), rebuilt daily from the upstream sources below.
+- Project: https://github.com/fly-go-run/rabbo-rules (our own public repository; `main` has the compiler `cmd/rulegen` and its MIT `LICENSE`, branch `release` has the compiled data, `NOTICE` and `report.txt`), rebuilt daily from the upstream sources below.
 - Version: the `release` branch at commit `0e3850341fc3f212c01db1f9a572510afa1141ba` (2026-10-08); upstream versions are in its `report.txt`: v2fly/domain-list-community `e84921279c9142434b43cb84ec6c17f987e025df`, APNIC `delegated-apnic-latest` serial 20261009, Google `goog.json` / `cloud.json` 2026-10-08, Telegram `cidr.txt`, felixonmars/dnsmasq-china-list `7184c9f1fe8817a04826e462dd695d08c5a68523`.
 - Sources and licenses (the full texts are in the `NOTICE` of the `release` branch):
   - v2fly/domain-list-community (https://github.com/v2fly/domain-list-community), MIT: the domain lists `geosite/*.txt`.
@@ -23,11 +23,11 @@ The About panel's credits are generated from this file (`scripts/gen-credits.py`
 - Project: https://github.com/tailscale/tailscale-rs, version 0.7.1. Archive checksums are pinned in `rust-tailnet/Cargo.lock` and `rust-tailnet/prepare.py`. See [the upstream notice](rust-tailnet/LICENSE.tailscale).
 - The built-in Tailscale of the Rust-core hosts (macOS, iOS, Android). `rust-tailnet/prepare.py` extends the pinned SDK in the build directory for peer enumeration, TCP source port selection, registration, sensitive log redaction, DERP measurement deduplication and a complete device shutdown (background tasks stop with their owner, `Device::stop` through a shared handle). The isolated test control and relay options are only enabled by the lab build.
 
-- The build patches `ts_transport` 0.7.1 (`crates/net/ts_transport`, upstream commit `a2a56c41b1db72d50d59d71d35c6669ff9639d14`). AppRoute implements endpoint equality using the SDK's existing dynamic ordering. The SDK files retain their BSD notices.
+- The build patches `ts_transport` 0.7.1 (`crates/net/ts_transport`, upstream commit `a2a56c41b1db72d50d59d71d35c6669ff9639d14`). Rabbo implements endpoint equality using the SDK's existing dynamic ordering. The SDK files retain their BSD notices.
 
 ### geiserx_ts_tka — BSD-3-Clause
 
-- Project: https://github.com/GeiserX/tailscale-rs, crate `geiserx_ts_tka` 0.68.0. [BSD notice](rust-tailnet/LICENSE.tailscale). AppRoute uses signed authority replay, Ed25519 node-key verification and re-signing in the Rust Tailscale client. The project uses ed25519-dalek and ed25519-zebra through this verification path.
+- Project: https://github.com/GeiserX/tailscale-rs, crate `geiserx_ts_tka` 0.68.0. [BSD notice](rust-tailnet/LICENSE.tailscale). Rabbo uses signed authority replay, Ed25519 node-key verification and re-signing in the Rust Tailscale client. The project uses ed25519-dalek and ed25519-zebra through this verification path.
 - The local `ts_tunnel` 0.7.1 adapter uses ring 0.17.14 for the same ChaCha20-Poly1305 transport format. The original counters, replay window, session and handshake are unchanged.
 
 ### smoltcp — 0BSD
@@ -64,4 +64,4 @@ binary from those projects is included in the Rust engine or its test harness.
 The isolated [loopback peer](rust-tailnet/tests/peer/go.mod) uses
 [tailscale.com](https://github.com/tailscale/tailscale) v1.104.1 and
 [miekg/dns](https://github.com/miekg/dns) v1.1.73 (BSD-3-Clause).
-Only test processes run this code. No Go runtime ships with AppRoute.
+Only test processes run this code. No Go runtime ships with Rabbo.

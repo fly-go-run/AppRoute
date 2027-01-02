@@ -418,9 +418,9 @@ final class EnhancedModeSwitchOffTests: XCTestCase {
     }
 }
 
-/// FX1 item E (`docs/specs/FX1-small-fixes-2026-11-26.md`): the Settings switch while AppRoute is off.
+/// FX1 item E (`docs/specs/FX1-small-fixes-2026-11-26.md`): the Settings switch while Rabbo is off.
 final class EnhancedModeSwitchedWhileOffTests: XCTestCase {
-    func testSwitchedWhileAppRouteIsOffNeverEnablesTheDNSProxy() {
+    func testSwitchedWhileRabboIsOffNeverEnablesTheDNSProxy() {
         // Stopped, on or off: only the preference is stored, the DNS proxy is made sure to be off.
         XCTAssertEqual(EnhancedModeChange.after(isRunning: false), .keepDNSProxyOff)
         // What keeping it off asks of the system: nothing when ours is not enabled, a disable when it is, never an enable.

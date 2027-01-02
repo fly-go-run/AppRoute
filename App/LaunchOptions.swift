@@ -20,7 +20,7 @@ enum LaunchOptions {
     /// `--mode global|direct` (with `--fixture sample`): the sample starts in that outbound mode (design review).
     static let mode = value(after: "--mode").flatMap(OutboundMode.init(rawValue:))
 
-    /// `--stopped` (with `--fixture sample`): the sample starts with AppRoute switched off (design review).
+    /// `--stopped` (with `--fixture sample`): the sample starts with Rabbo switched off (design review).
     static let stopped = ProcessInfo.processInfo.arguments.contains("--stopped")
 
     /// `--overview idle|unavailable|quiet|bursty` (with `--fixture sample`, on 概览): the live connections stand still, the controller does not
@@ -99,6 +99,10 @@ enum LaunchOptions {
     /// `--background` (with `--fixture`): the app is never activated and its windows are placed beyond every screen, so a design
     /// review launch does not take the owner's focus (`ReviewBackground`); ignored without `--fixture`.
     static var background: Bool { isFixture && ProcessInfo.processInfo.arguments.contains("--background") }
+
+    /// `--agent-socket <path>` (with `--fixture`): answers `rabbo` on that socket (AG1). Without it a fixture run listens nowhere.
+    /// At most 103 bytes; the command line reaches it with `RABBO_SOCKET=<path>`.
+    static let agentSocket = value(after: "--agent-socket")
 
     /// `--window-width <points>` (with `--fixture ... --background`): the main window is resized to that content width once, so a narrow window can be reviewed without dragging it (design review).
     static let windowWidth = value(after: "--window-width").flatMap(Double.init).map { CGFloat($0) }

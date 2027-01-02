@@ -227,7 +227,7 @@ async fn request(
                 .map_err(|_| 404u16)?;
             return empty();
         }
-        ("GET", ["version"]) => json!({"version":"AppRoute Rust core 1"}),
+        ("GET", ["version"]) => json!({"version":"Rabbo Rust core 1"}),
         ("GET", ["status" | "metrics"]) => {
             serde_json::from_str(&state.status().map_err(|_| 503u16)?).map_err(|_| 503u16)?
         }
@@ -289,18 +289,17 @@ async fn request(
             let input = json_body()?;
             let member = input["name"].as_str().ok_or(400u16)?;
             // A saved choice writes a file (PL2-M1): off the I/O thread.
-            if state.selections.get().is_some() {
+            let selected = if state.selections.get().is_some() {
                 let state = state.clone();
                 let name = (*name).to_owned();
                 let member = member.to_owned();
                 tokio::task::spawn_blocking(move || state.select(&name, &member))
                     .await
                     .map_err(|_| 503u16)?
-                    .map_err(|_| 400u16)?;
             } else {
-                state.select(name, member).map_err(|_| 400u16)?;
-            }
-            return empty();
+                state.select(name, member)
+            };
+            return selected.map_or_else(refused, |()| empty());
         }
         ("GET", ["proxies", name, "line"]) => {
             let probe = state.desktop.as_ref().and_then(|d| d.line).ok_or(400u16)?;
@@ -416,9 +415,8 @@ async fn request(
                 .map(|s| s.parse().map(|ip| std::net::SocketAddr::new(ip, 0)))
                 .transpose()
                 .map_err(|_| 400u16)?;
-            let restored = p.dns.restore(host).map_err(|_| 400u16)?;
             let f = Flow {
-                host: restored.as_deref().unwrap_or(host),
+                host,
                 port,
                 source,
                 strict: data["strict"] == true,
@@ -430,37 +428,7 @@ async fn request(
                 kind: "TUNNEL",
                 in_name: "native",
             };
-            // A gateway previews as a LAN device would be routed (RR2).
-            let f = if p.inbound.is_some() {
-                let f = p
-                    .identify(Flow {
-                        source: Some(source.unwrap_or_else(|| ([127, 0, 0, 1], 0).into())),
-                        in_name: if net == "udp" { "tproxy" } else { "redirect" },
-                        ..f
-                    })
-                    .map_err(|_| 400u16)?;
-                if let Some(rule) = p.gateway_direct(&f, None) {
-                    return Ok((
-                        200,
-                        json!({"rule":rule,"payload":"","candidateChain":["DIRECT"],"outcome":"direct"}),
-                    ));
-                }
-                f
-            } else {
-                f
-            };
-            let preview = if let Some(v) = p.preview(&f, None) {
-                v
-            } else {
-                let ip = p
-                    .dns
-                    .real(f.host, port)
-                    .await
-                    .ok()
-                    .and_then(|a| a.first().map(|s| s.ip()));
-                p.preview(&f, Some(ip)).ok_or(400u16)?
-            };
-            let result: V = serde_json::from_str(&preview).map_err(|_| 400u16)?;
+            let (result, _) = preview(&p, f).await?;
             if let Some(inbound) = &p.inbound {
                 return Ok((200, inbound.present_preview(&f, result)));
             }
@@ -469,6 +437,52 @@ async fn request(
         _ => return Err(404),
     };
     Ok((200, result))
+}
+
+/// A refused change with its reason: one of the core's own fixed texts,
+/// which the log shows as well, never a value from the configuration.
+pub(crate) fn refused(reason: String) -> Response {
+    Ok((400, json!({"message":reason})))
+}
+
+/// How a new flow would be routed, and the text of the rule that decides
+/// (empty before the rules). A gateway previews as a LAN device, or as
+/// itself without a source, would be routed (RR2).
+pub(crate) async fn preview(p: &Policy, f: Flow<'_>) -> Result<(V, String), u16> {
+    let restored = p.dns.restore(f.host).map_err(|_| 400u16)?;
+    let mut f = Flow {
+        host: restored.as_deref().unwrap_or(f.host),
+        ..f
+    };
+    if p.inbound.is_some() {
+        f = p
+            .identify(Flow {
+                source: Some(f.source.unwrap_or_else(|| ([127, 0, 0, 1], 0).into())),
+                in_name: if f.udp { "tproxy" } else { "redirect" },
+                ..f
+            })
+            .map_err(|_| 400u16)?;
+        if let Some(rule) = p.gateway_direct(&f, None) {
+            return Ok((
+                json!({"rule":rule,"payload":"","candidateChain":["DIRECT"],"outcome":"direct"}),
+                String::new(),
+            ));
+        }
+    }
+    let mut answer = None;
+    let mut text = p.preview(&f, answer);
+    if text.is_none() {
+        answer = Some(
+            p.dns
+                .real(f.host, f.port)
+                .await
+                .ok()
+                .and_then(|a| a.first().map(|s| s.ip())),
+        );
+        text = p.preview(&f, answer);
+    }
+    let result = serde_json::from_str(&text.ok_or(400u16)?).map_err(|_| 400u16)?;
+    Ok((result, p.routed(&f, answer).1))
 }
 
 pub(crate) fn timestamp(ms: i64) -> String {

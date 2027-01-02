@@ -214,7 +214,7 @@ struct DecisionChain: Equatable {
             switch reason {
             case FlowReason.missingTarget: add("目标已失效", "应用策略", .error)
             case FlowReason.blocked: add("已拦截", "应用策略", .blocked)
-            case FlowReason.strict: add("已拦截", "严格模式", .error, help: "AppRoute 已暂停")
+            case FlowReason.strict: add("已拦截", "严格模式", .error, help: "Rabbo 已暂停")
             case FlowReason.unidentified: add("已拦截", "来源未知", .error)
             default: add("已拦截", "QUIC", .blocked, help: FlowOutcome.quicBlockedText)
             }
@@ -506,7 +506,7 @@ struct DecisionChain: Equatable {
 struct ConnectionFailureDiagnosis: Equatable {
     var phase: String
     var reason: String
-    /// A concrete step to take in AppRoute; nil when there is none to name.
+    /// A concrete step to take in Rabbo; nil when there is none to name.
     var guidance: String?
     var elapsedMs: Int64?
     var causeIsKnown = true

@@ -1,7 +1,7 @@
 import Foundation
 
 /// What 订阅 needs from the controller: the profile's subscriptions, their nodes for 全部节点, and the edits. Every edit goes
-/// through `save`, so the running core gets it as one validated apply (`AppRouteCoreApply`). The URL travels only in
+/// through `save`, so the running core gets it as one validated apply (`RabboCoreApply`). The URL travels only in
 /// `ProxyConfiguration.secretURLs` (NE preferences, the Keychain backup and the provider message), never in the profile.
 extension ProxyController {
     var subscriptions: [RoutingProfile.Subscription] { configuration.profile?.subscriptions ?? [] }

@@ -7,7 +7,7 @@ import Network
 /// the extension. It never dials, never resolves through the system and never records anything; the core may resolve a name if an IP
 /// rule needs it, exactly as for a real flow.
 enum RoutePreviewDecision {
-    /// What `AppRouteCorePreviewRoute` is called with.
+    /// What `RabboCorePreviewRoute` is called with.
     typealias Core = (_ host: String, _ port: UInt16, _ network: String, _ identity: CoreIdentity, _ flags: UInt32) throws -> CorePreviewReport
 
     /// 其他应用 (no identity): what the core sees is empty, so no `IN-USER`, `PROCESS-NAME` or `PROCESS-PATH` rule can match it, however
@@ -35,7 +35,7 @@ enum RoutePreviewDecision {
                                   chain: report.candidateChain, outcome: report.outcome, mode: report.mode, moduleSource: report.moduleSource)
     }
 
-    /// What `AppRouteCoreDiagnose` is called with: the destination, the app and the flags of a real flow, and the whole budget.
+    /// What `RabboCoreDiagnose` is called with: the destination, the app and the flags of a real flow, and the whole budget.
     typealias DiagnoseCore = (_ host: String, _ port: UInt16, _ identity: CoreIdentity, _ flags: UInt32, _ timeoutMs: Int) throws -> CoreDiagnosisReport
 
     /// The whole budget of a diagnosis (the core gives each step 5 s).

@@ -1,6 +1,6 @@
 #![cfg(feature = "proxy")]
 
-use approute_rust::Core;
+use rabbo_rust::Core;
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -449,8 +449,8 @@ fn manual_probes_outlive_core_and_never_dial_direct() {
     let snapshot = core.probe("probe").unwrap();
     assert!(core.probe("DIRECT").is_none());
     drop(core);
-    let link = approute_rust::Probe::from_link(&format!("http://127.0.0.1:{port}#probe")).unwrap();
-    assert!(approute_rust::Probe::from_link("file:///bad").is_none());
+    let link = rabbo_rust::Probe::from_link(&format!("http://127.0.0.1:{port}#probe")).unwrap();
+    assert!(rabbo_rust::Probe::from_link("file:///bad").is_none());
     for probe in [snapshot, link] {
         let handle = thread::spawn(move || probe.run("http://health.invalid/path"));
         let mut peer = origin.accept().unwrap().0;

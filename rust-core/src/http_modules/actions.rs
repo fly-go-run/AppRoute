@@ -87,7 +87,7 @@ pub(super) fn safe_header(s: &str) -> Result<HeaderName, ()> {
             | "cookie"
             | "set-cookie"
             | "content-encoding"
-            | "x-approute-debug"
+            | "x-rabbo-debug"
             | "expect"
     ) {
         return Err(());

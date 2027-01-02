@@ -1,8 +1,8 @@
 import Foundation
 
 /// RT2: the custom rules as plain text. Reads what an owner pastes or types (Clash, Shadowrocket, Surge lines), says line by line
-/// what is wrong, and translates what has one clear meaning in AppRoute (`Proxy` is 节点选择, `direct` is DIRECT). Nothing is
-/// guessed: a policy name AppRoute does not have stays unresolved until the owner maps it, and a line is never turned into DIRECT
+/// what is wrong, and translates what has one clear meaning in Rabbo (`Proxy` is 节点选择, `direct` is DIRECT). Nothing is
+/// guessed: a policy name Rabbo does not have stays unresolved until the owner maps it, and a line is never turned into DIRECT
 /// because it could not be read. The line count never changes, so a diagnostic's line is the line in the editor.
 enum RuleText {
     /// What the analysis may check against.
@@ -24,7 +24,7 @@ enum RuleText {
         let line: Int?
         let kind: Kind
         let message: String
-        /// The policy name nothing in AppRoute matches: the view offers 对应到… for it.
+        /// The policy name nothing in Rabbo matches: the view offers 对应到… for it.
         var unresolvedPolicy: String?
 
         var id: String { "\(line ?? 0)|\(kind)|\(message)" }
@@ -41,9 +41,9 @@ enum RuleText {
         var firstProblemLine: Int? { problemLines.min() }
     }
 
-    /// Spellings of the block policy that other clients use; AppRoute has one.
+    /// Spellings of the block policy that other clients use; Rabbo has one.
     private static let rejectAliases: Set<String> = ["reject-tinygif", "reject-dict", "reject-array", "reject-no-drop"]
-    /// Rule options that ask for a DNS behaviour AppRoute does not have. The rule works without them, so they are removed and said.
+    /// Rule options that ask for a DNS behaviour Rabbo does not have. The rule works without them, so they are removed and said.
     private static let dnsOptions: Set<String> = ["force-remote-dns", "extended-matching", "pre-matching"]
 
     /// Every comment line the app itself writes into the rules text the core receives (the generated blocks, the built-in ones, the
@@ -170,8 +170,8 @@ enum RuleText {
         func note(_ message: String) -> Diagnostic { Diagnostic(line: number, kind: .note, message: message) }
 
         if text.isEmpty { return (raw, []) }
-        if structuralMarkers.contains(text) || text.hasPrefix("# AppRoute module ") {
-            return (raw, [problem("这是 AppRoute 的内部标记，不能手写")])
+        if structuralMarkers.contains(text) || text.hasPrefix("# Rabbo module ") {
+            return (raw, [problem("这是 Rabbo 的内部标记，不能手写")])
         }
         if text.hasPrefix("#") { return (raw, []) }
 

@@ -1,6 +1,6 @@
 #![cfg(feature = "proxy")]
-use approute_rust::Core;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use rabbo_rust::Core;
 use serde_json::json;
 
 #[test]
@@ -303,9 +303,9 @@ fn imported_preferences_and_ws_early_data_preserve_transport_and_tls() {
         format!("vless://{id}@127.0.0.1:443?security=tls&type=xhttp&mode=stream-up&path=%2Ftest&host=proxy.test"),
         format!("vless://{}?remarks=Test&security=tls",STANDARD.encode(format!("none:{id}@127.0.0.1:443"))),
     ] {
-        assert!(approute_rust::Probe::from_link(&url).is_some(),"{url}");
+        assert!(rabbo_rust::Probe::from_link(&url).is_some(),"{url}");
         let insecure=format!("{url}&allowInsecure=1");
-        assert!(approute_rust::Probe::from_link(&insecure).is_none());
+        assert!(rabbo_rust::Probe::from_link(&insecure).is_none());
     }
 }
 
@@ -322,7 +322,7 @@ fn unsupported_transport_security_combinations_cannot_fall_back() {
         format!("{prefix}&alpn=http%2F1.1"),
         format!("{prefix}&ed=2048"),
     ] {
-        assert!(approute_rust::Probe::from_link(&url).is_none(), "{url}");
+        assert!(rabbo_rust::Probe::from_link(&url).is_none(), "{url}");
     }
 }
 
@@ -372,12 +372,12 @@ fn stale_group_members_and_region_labels_are_resolved_on_refresh() {
 #[test]
 fn geo_migration_matches_catalog_and_unknown_rules_fail_closed() {
     let mut duplicate = json!({"version":1, "rules":"GEOIP,CN,REJECT", "appProfile":{"version":1, "ruleSets":[
-        {"name":"geoip-cn","url":"https://github.com/fly-go-run/approute-rules/raw/release/geoip/cn.txt",
+        {"name":"geoip-cn","url":"https://github.com/fly-go-run/rabbo-rules/raw/release/geoip/cn.txt",
         "behavior":"ipcidr","format":"text","interval":86400}
     ]}});
     Core::validate(&duplicate.to_string()).unwrap();
     duplicate["appProfile"]["ruleSets"][0]["url"] =
-        json!("https://github.com/fly-go-run/approute-rules/raw/release/geoip/private.txt");
+        json!("https://github.com/fly-go-run/rabbo-rules/raw/release/geoip/private.txt");
     assert!(Core::validate(&duplicate.to_string()).is_err());
     let config = |r: &str| json!({"version":1,"rules":r}).to_string();
     let rules="GEOSITE,lan,REJECT-DROP\nGEOIP,CN,DIRECT,no-resolve\nDOMAIN-REGEX,^(?!.*deny).*fixture$,REJECT\nDST-PORT,*,DIRECT";

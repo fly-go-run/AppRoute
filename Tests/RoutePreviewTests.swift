@@ -95,8 +95,8 @@ final class RoutePreviewTests: XCTestCase {
         // given nothing a PROCESS-PATH-WILDCARD, PROCESS-NAME or IN-USER rule could match.
         let policies = [
             policy(.block),
-            AppPolicy(match: .bundle(identifier: "com.approute.preview.other", path: "/x"), displayName: "x", action: .block),
-            AppPolicy(match: .executable(path: "/usr/local/bin/approute-preview-other"), displayName: "y", action: .proxy(target: "A"), strict: true),
+            AppPolicy(match: .bundle(identifier: "com.rabbo.preview.other", path: "/x"), displayName: "x", action: .block),
+            AppPolicy(match: .executable(path: "/usr/local/bin/rabbo-preview-other"), displayName: "y", action: .proxy(target: "A"), strict: true),
             AppPolicy(match: .executable(path: "/usr/local/bin/tool"), displayName: "z", action: .block),
         ]
         let (result, spy) = try decide(request(), policies: policies)

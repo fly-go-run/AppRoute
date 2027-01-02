@@ -1,6 +1,6 @@
 import Foundation
 
-/// Whether the Mac has a usable network, sent to the core with every event (`AppRouteCoreNetworkEvent`). Going offline or to
+/// Whether the Mac has a usable network, sent to the core with every event (`RabboCoreNetworkEvent`). Going offline or to
 /// sleep closes nothing in the core; it only pauses the background node checks.
 enum NetworkConnectivity: Int32, Equatable, Sendable {
     case online = 0

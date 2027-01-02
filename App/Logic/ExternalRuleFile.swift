@@ -30,11 +30,11 @@ struct ExternalRuleFile: Sendable {
     let url: URL
     private(set) var baseline: String?
 
-    /// `~/Library/Application Support/AppRoute/自定义规则.txt`
+    /// `~/Library/Application Support/Rabbo/自定义规则.txt`
     static var standardURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("AppRoute", isDirectory: true).appendingPathComponent("自定义规则.txt")
+        return base.appendingPathComponent("Rabbo", isDirectory: true).appendingPathComponent("自定义规则.txt")
     }
 
     init(url: URL = Self.standardURL) {

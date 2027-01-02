@@ -851,8 +851,7 @@ fn migrate_geo(root: &mut serde_json::Map<String, Value>) -> Result<(), String> 
             _ => return Err("invalid GEO parameters".into()),
         };
         let name = format!("{key}-{code}");
-        let url =
-            format!("https://github.com/fly-go-run/approute-rules/raw/release/{key}/{code}.txt");
+        let url = format!("https://github.com/fly-go-run/rabbo-rules/raw/release/{key}/{code}.txt");
         let behavior = if key == "geoip" { "ipcidr" } else { "domain" };
         additions.insert(name.clone(), json!({"behavior":behavior,"snapshot":url}));
         lines.push(format!("RULE-SET,{name},{target}{suffix}"));
@@ -892,7 +891,7 @@ fn app_profile(
     };
     let mut p = match input {
         Value::String(v) if v.trim().is_empty() => json!({"version":1}),
-        Value::String(v) => serde_json::from_str(&v).map_err(|_| "invalid AppRoute profile")?,
+        Value::String(v) => serde_json::from_str(&v).map_err(|_| "invalid Rabbo profile")?,
         object => object,
     };
     let p = p.as_object_mut().ok_or("profile must be an object")?;
@@ -912,7 +911,7 @@ fn app_profile(
             )
     });
     if p.remove("version") != Some(json!(1)) {
-        return Err("unsupported AppRoute profile version".into());
+        return Err("unsupported Rabbo profile version".into());
     }
     if let Some(port) = p.remove("mixedPort") {
         root.insert("mixedPort".into(), port);
@@ -1015,7 +1014,7 @@ fn app_profile(
         .ok_or("invalid profile groups")?
         .clone();
     if !p.is_empty() {
-        return Err("unrecognized AppRoute profile setting".into());
+        return Err("unrecognized Rabbo profile setting".into());
     }
     let probe = crate::defaults::PROBE_URL;
     for g in &mut groups {
@@ -1053,7 +1052,7 @@ fn app_profile(
             .insert("ruleSets".into(), Value::Object(sets))
             .is_some()
     {
-        return Err("ambiguous AppRoute groups or rule sets".into());
+        return Err("ambiguous Rabbo groups or rule sets".into());
     }
     let rules = root.get_mut("rules").ok_or("missing rules")?;
     let text = rules.as_str().ok_or("invalid rules")?;

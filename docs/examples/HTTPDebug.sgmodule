@@ -1,11 +1,11 @@
-#!name=AppRoute 本机调试
+#!name=Rabbo 本机调试
 #!desc=只访问保留的 example.test 域名，验证本地响应、重定向、脚本和 HTTPS 调试。
 #!version=1.0
 
 [Rule]
 DOMAIN,demo.example.test,DIRECT
 
-[AppRoute]
+[Rabbo]
 http-hosts = demo.example.test
 
 [MITM]
@@ -16,7 +16,7 @@ hostname = %APPEND% demo.example.test
 ^http://demo\.example\.test/blocked$ _ reject
 
 [Map Local]
-^https?://demo\.example\.test/hello$ data-type=text data="Hello, AppRoute" status-code=200
+^https?://demo\.example\.test/hello$ data-type=text data="Hello, Rabbo" status-code=200
 
 [Script]
 demo = type=http-request, pattern=^https?://demo\.example\.test/script$, script-path=inline:demo

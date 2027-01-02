@@ -1,4 +1,4 @@
-mod diagnose;
+pub(crate) mod diagnose;
 use crate::Core;
 use serde_json::{json, Value};
 

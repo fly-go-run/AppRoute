@@ -1,25 +1,25 @@
-# AppRoute Rust Tailscale
+# Rabbo Rust Tailscale
 
-本模块在 Rust 代理内核旁提供内置 Tailscale：[tailscale-rs 0.7.1](https://github.com/tailscale/tailscale-rs) 和 AppRoute 的适配层，实现 [`approute_rust.h`](../rust-core/include/approute_rust.h) 中的 `Ar*` 接口。2026-12-18 起是 macOS、iOS 和 Android 唯一的 Tailscale 实现，移动端支持仍在验证中。[上游 SDK 文档](https://docs.rs/tailscale/latest/tailscale/) 仍将其列为未经完整安全审计的预览版。iOS、Android、自动密钥轮换和 Tailnet Lock 尚未得到上游支持。
+本模块在 Rust 代理内核旁提供内置 Tailscale：[tailscale-rs 0.7.1](https://github.com/tailscale/tailscale-rs) 和 Rabbo 的适配层，实现 [`rabbo_rust.h`](../rust-core/include/rabbo_rust.h) 中的 `Ar*` 接口。2026-12-18 起是 macOS、iOS 和 Android 唯一的 Tailscale 实现，移动端支持仍在验证中。[上游 SDK 文档](https://docs.rs/tailscale/latest/tailscale/) 仍将其列为未经完整安全审计的预览版。iOS、Android、自动密钥轮换和 Tailnet Lock 尚未得到上游支持。
 
 ## 身份与回退
 
-- AppRoute 只使用 Rust 内核。Go 测试对端与客户端独立构建。
+- Rabbo 只使用 Rust 内核。Go 测试对端与客户端独立构建。
 - Rust 版首次加入真实网络需要重新登录，会使用独立的节点身份。状态位于核心工作目录的 `tailscale-rust/identity.json`，目录权限为 0700，文件为 0600。密钥以本地文件保存。损坏时拒绝重建，不能把该文件加入诊断包。
 - Rust 版不读写 Go 的 `tailscale/tailscaled.state`。回退只能换回已保留的旧版客户端，两套身份互相独立。回退本身不会从控制台删除 Rust 设备。
 
 ## 构建
 
-在仓库根目录执行。Rust 代理内核继续使用原工具链。试验模块默认使用 Rust 1.96.1，允许通过 `APPROUTE_TAILNET_TOOLCHAIN` 指定已安装的工具链。下列命令面向 Apple Silicon、iOS 真机 ARM64 和 Android ARM64，使用项目现有的 Xcode、XcodeGen、JDK 21 与 NDK。
+在仓库根目录执行。Rust 代理内核继续使用原工具链。试验模块默认使用 Rust 1.96.1，允许通过 `RABBO_TAILNET_TOOLCHAIN` 指定已安装的工具链。下列命令面向 Apple Silicon、iOS 真机 ARM64 和 Android ARM64，使用项目现有的 Xcode、XcodeGen、JDK 21 与 NDK。
 
 ```sh
 rustup target add --toolchain 1.96.1 aarch64-apple-ios aarch64-linux-android
 xcodegen generate
 out="$PWD/.build/rust-tailnet"
 mkdir -p "$out"
-xcodebuild -project AppRoute.xcodeproj -scheme AppRoute -configuration Release \
+xcodebuild -project Rabbo.xcodeproj -scheme Rabbo -configuration Release \
   -sdk macosx -arch arm64 -derivedDataPath "$out/mac" CODE_SIGNING_ALLOWED=NO build
-xcodebuild -project AppRoute.xcodeproj -scheme AppRouteiOS -configuration Release \
+xcodebuild -project Rabbo.xcodeproj -scheme RabboiOS -configuration Release \
   -sdk iphoneos -arch arm64 -derivedDataPath "$out/ios" CODE_SIGNING_ALLOWED=NO build
 (cd Android && JAVA_HOME="$(/usr/libexec/java_home -v 21)" ANDROID_HOME="$HOME/Library/Android/sdk" \
   ./gradlew :app:assembleRelease)
@@ -29,7 +29,7 @@ python3 rust-tailnet/tests/check_artifacts.py \
   "$out"/ios/Build/Products/Release-iphoneos/*.appex/PacketTunneliOS "$out/rust-unsigned.apk"
 ```
 
-Apple 平台将代理和 Tailscale 合成一个静态库，避免链接两份 Rust 运行库。Android 通过 JNI 在首次开启 Tailscale 的 VPN 启动时按需加载独立的 `libapproute_tailnet.so`（2026-12-18 前名为 `libapproutets.so`），保留原有的应用 UID 排除策略。产物检查会核对架构、测试标记、常见 Go 标记（APK 中任何 Go 运行时或旧的 `libapproutets.so` 都算失败）、Android 的 ELF 段对齐和 JNI 需要的符号名。它不能代替真机加载或安全审计。
+Apple 平台将代理和 Tailscale 合成一个静态库，避免链接两份 Rust 运行库。Android 通过 JNI 在首次开启 Tailscale 的 VPN 启动时按需加载独立的 `librabbo_tailnet.so`（2026-12-18 前名为 `librabbots.so`），保留原有的应用 UID 排除策略。产物检查会核对架构、测试标记、常见 Go 标记（APK 中任何 Go 运行时或旧的 `librabbots.so` 都算失败）、Android 的 ELF 段对齐和 JNI 需要的符号名。它不能代替真机加载或安全审计。
 
 ## SDK 适配
 
@@ -53,10 +53,10 @@ Apple 平台将代理和 Tailscale 合成一个静态库，避免链接两份 Ru
 rust-tailnet/cargo.sh test --release --lib
 scripts/test-rust-macos.sh
 scripts/test-tailnet-lab.sh 10
-APPROUTE_TCP_SWEEP=1 scripts/test-tailnet-lab.sh 8
+RABBO_TCP_SWEEP=1 scripts/test-tailnet-lab.sh 8
 ```
 
-端到端测试在 `rust-tailnet/tests/peer/tailnetlab`（仅测试代码，不进任何产物）：独立临时目录、回环的 Tailscale 测试控制面、临时证书的 DERP、STUN 和 Go tsnet 回显对端（`rust-tailnet/tests/peer/lab`）。Go 只用作测试基础设施和参考对端。测试用的 `lab` 功能允许本机控制面和临时证书，禁止将这种产物打包发布。不要在压测期间并行编译、开其他压测或启用 `APPROUTE_SAMPLE_IDLE`。
+端到端测试在 `rust-tailnet/tests/peer/tailnetlab`（仅测试代码，不进任何产物）：独立临时目录、回环的 Tailscale 测试控制面、临时证书的 DERP、STUN 和 Go tsnet 回显对端（`rust-tailnet/tests/peer/lab`）。Go 只用作测试基础设施和参考对端。测试用的 `lab` 功能允许本机控制面和临时证书，禁止将这种产物打包发布。不要在压测期间并行编译、开其他压测或启用 `RABBO_SAMPLE_IDLE`。
 
 ### 本地扩展的能力范围
 

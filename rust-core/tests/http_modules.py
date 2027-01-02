@@ -13,7 +13,7 @@ import threading
 import time
 import secrets
 
-CORE = Path(__file__).resolve().parents[1] / "target/release/approute-rs"
+CORE = Path(__file__).resolve().parents[1] / "target/release/rabbo-rs"
 LOCAL = "127.0.0.1"
 
 
@@ -52,7 +52,7 @@ def tls(port, pem):
     client.load_verify_locations(cadata=pem)
     client.set_alpn_protocols(["http/1.1"])
     with socket.create_connection((LOCAL, port), 5) as sock:
-        sock.sendall(b"CONNECT demo.example.test:443 HTTP/1.1\r\nHost: demo.example.test:443\r\nX-AppRoute-Debug: 1\r\n\r\n")
+        sock.sendall(b"CONNECT demo.example.test:443 HTTP/1.1\r\nHost: demo.example.test:443\r\nX-Rabbo-Debug: 1\r\n\r\n")
         assert b"200 Connection Established" in sock.recv(1024)
         with client.wrap_socket(sock, server_hostname="demo.example.test") as conn:
             conn.sendall(b"GET /demo HTTP/1.1\r\nHost: demo.example.test\r\nConnection: close\r\n\r\n")
@@ -90,7 +90,7 @@ def run(folder, origin):
     ]
     config["httpModules"].append({"jobs":[{"name":"isolated","script":"$done({content:String($persistentStore.read('n'))})"}]})
     secret = secrets.token_hex(24)
-    env = dict(os.environ, APPROUTE_CONTROLLER_PORT="0", APPROUTE_CONTROLLER_SECRET=secret)
+    env = dict(os.environ, RABBO_CONTROLLER_PORT="0", RABBO_CONTROLLER_SECRET=secret)
     file = folder / "local.json"
     file.write_text(json.dumps(config))
     with subprocess.Popen([CORE, file], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
@@ -137,16 +137,16 @@ def run(folder, origin):
             assert exchange(port, base + "/old/id", "a" * (512 * 1024 + 1))[0] == 413
             assert exchange(port, "http://blocked.example.test/demo")[0] == 403
             with socket.create_connection((LOCAL, port), 5) as sock:
-                sock.sendall(b"CONNECT other.example.test:443 HTTP/1.1\r\nHost: other.example.test\r\nX-AppRoute-Debug: 1\r\n\r\n")
+                sock.sendall(b"CONNECT other.example.test:443 HTTP/1.1\r\nHost: other.example.test\r\nX-Rabbo-Debug: 1\r\n\r\n")
                 assert b"403" in sock.recv(1024)
-            status, pem, _ = exchange(port, "/.well-known/approute-debug.pem")
+            status, pem, _ = exchange(port, "/.well-known/rabbo-debug.pem")
             assert status == 200 and "BEGIN CERTIFICATE" in pem and "PRIVATE KEY" not in pem
             tls(port, pem)
             cert = folder / "debug.pem"
             cert.write_text(pem)
             result = subprocess.run([
                 "/usr/bin/curl", "-q", "-fsS", "--max-time", "5", "--http2", "--noproxy", "",
-                "--proxy", f"http://{LOCAL}:{port}", "--proxy-header", "X-AppRoute-Debug: 1",
+                "--proxy", f"http://{LOCAL}:{port}", "--proxy-header", "X-Rabbo-Debug: 1",
                 "--cacert", str(cert), "-w", "%{http_version}", "https://demo.example.test/demo",
             ], text=True, capture_output=True, timeout=7)
             assert result.returncode == 0 and result.stdout == "private fixture2", result

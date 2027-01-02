@@ -248,7 +248,7 @@
           "exit": "REJECT",
           "rule": "IP-CIDR,100.64.0.0/10"
         },
-        "reason": "approuted has no tailnet bridge; tailscaled runs beside it and nftables bypasses 100.64/10."
+        "reason": "rabbod has no tailnet bridge; tailscaled runs beside it and nftables bypasses 100.64/10."
       }
     }
   },

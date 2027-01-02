@@ -36,7 +36,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     private let networkEvents = OSAllocatedUnfairLock(initialState: NetworkEventRecorder())
     private let coreEvents = OSAllocatedUnfairLock(initialState: CoreEventTracker())
     private lazy var recordEvent: @Sendable (EventRecord) -> Void = { [events] record in events.append(record) }
-    /// Path changes and sleep/wake -> `AppRouteCoreNetworkEvent`. One log line per event with the core's connection counts, no
+    /// Path changes and sleep/wake -> `RabboCoreNetworkEvent`. One log line per event with the core's connection counts, no
     /// hostnames. Every wake is logged with its time, to measure dark wakes later.
     private lazy var networkWatcher = NetworkWatcher(apply: { [logger, events, networkEvents, descriptors] event, interface in
         descriptors.record(.network)
@@ -731,7 +731,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         // Inside the extension's sandbox container; the core stores its cache and geodata here.
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-        return base.appendingPathComponent("AppRoute/core", isDirectory: true)
+        return base.appendingPathComponent("Rabbo/core", isDirectory: true)
     }
 
     private static func pid(of flow: NEAppProxyFlow) -> Int32? {

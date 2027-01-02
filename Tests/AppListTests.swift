@@ -152,6 +152,37 @@ final class AppListTests: XCTestCase {
         XCTAssertEqual(tool.kind, .commandLine(path: "/usr/local/bin/tool"))
     }
 
+    // MARK: 未安装
+
+    private func isNotInstalled(_ match: AppPolicy.Match, files: Set<String> = [], located: String? = nil, flows: [FlowRecord] = []) -> Bool? {
+        let policy = AppPolicy(match: match, displayName: "A", action: .direct)
+        return AppList.sections(stats: stats(flows), policies: [policy]).configured.first?
+            .isNotInstalled(fileExists: files.contains, locate: { _ in located })
+    }
+
+    func testAnAppWhoseBundleIsGoneIsNotInstalled() {
+        let app = AppPolicy.Match.bundle(identifier: "com.a", path: "/Applications/A.app")
+        XCTAssertEqual(isNotInstalled(app), true)
+        XCTAssertEqual(isNotInstalled(app, files: ["/Applications/A.app"]), false)
+    }
+
+    func testAMovedAppIsInstalledUnlessItIsInTheTrash() {
+        let app = AppPolicy.Match.bundle(identifier: "com.a", path: "/Applications/A.app")
+        XCTAssertEqual(isNotInstalled(app, files: ["/Users/u/Applications/A.app"], located: "/Users/u/Applications/A.app"), false)
+        XCTAssertEqual(isNotInstalled(app, files: ["/Users/u/.Trash/A.app"], located: "/Users/u/.Trash/A.app"), true)
+        XCTAssertEqual(isNotInstalled(app, located: "/Applications/A.app"), true, "the system's record may outlive the app")
+        let seen = record(at: 0, signing: "com.a", exec: "/Users/u/A.app/Contents/MacOS/A", bundle: "/Users/u/A.app", bundleID: "com.a")
+        XCTAssertEqual(isNotInstalled(app, files: ["/Users/u/A.app"], flows: [seen]), false, "where its connections came from")
+    }
+
+    func testAnAppOnAnUnmountedVolumeAndAToolAreNotJudged() {
+        let external = AppPolicy.Match.bundle(identifier: "com.a", path: "/Volumes/SSD/A.app")
+        XCTAssertEqual(isNotInstalled(external), false)
+        XCTAssertEqual(isNotInstalled(external, files: ["/Volumes/SSD"]), true)
+        XCTAssertEqual(isNotInstalled(.executable(path: "/opt/tool-1.0")), false)
+        XCTAssertEqual(isNotInstalled(.signed(identifier: "com.t", team: "T", path: "/opt/tool-1.0")), false)
+    }
+
     // MARK: List word
 
     func testListWordIsThePolicyOfAConfiguredApp() {

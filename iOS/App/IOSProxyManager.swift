@@ -6,19 +6,19 @@ import UIKit
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let approuteConfiguration = UTType(exportedAs: AppIdentifiers.configurationUTTypeID, conformingTo: .json)
+    static let rabboConfiguration = UTType(exportedAs: AppIdentifiers.configurationUTTypeID, conformingTo: .json)
 }
 
-/// Central @MainActor state and coordinator for AppRoute iOS:
+/// Central @MainActor state and coordinator for Rabbo iOS:
 /// manages `NETunnelProviderManager`, On-Demand keepalive & SSID rules, cached REST controller calls,
-/// timeout-guarded AppMessage IPC (Tailscale, strict destinations, memory/TUN telemetry), `.approute` import, and iCloud sync.
+/// timeout-guarded AppMessage IPC (Tailscale, strict destinations, memory/TUN telemetry), `.rabbo` import, and iCloud sync.
 @MainActor
 @Observable
 final class IOSProxyManager {
     private static var tunnelBundleID: String { AppIdentifiers.iosTunnelBundleID }
     private static let stateFileURL = IOSAppGroup.containerURL.appendingPathComponent("ios-state.json")
     private static let migrationKey = "ios.stateMigration.0.1.2"
-    private nonisolated static let logQueue = DispatchQueue(label: "AppRoute.AppLog", qos: .utility)
+    private nonisolated static let logQueue = DispatchQueue(label: "Rabbo.AppLog", qos: .utility)
     private nonisolated static let maxAppLogBytes: UInt64 = 256 * 1024
 
     struct PersistedState: Codable {
@@ -115,9 +115,9 @@ final class IOSProxyManager {
     var pendingTailscaleAuthURL: URL? = nil
 
     // Import confirmation / password sheets
-    var pendingImportEnvelope: IOSApprouteFileCodec.Envelope? = nil
+    var pendingImportEnvelope: IOSRabboFileCodec.Envelope? = nil
     var pendingImportNeedsPassword: Bool = false
-    var pendingPlainImport: IOSApprouteDocument? = nil
+    var pendingPlainImport: IOSRabboDocument? = nil
     var pendingLinkImport: LinkImport? = nil
     var importAlertMessage: String? = nil
 
@@ -148,7 +148,7 @@ final class IOSProxyManager {
     private var lastSampleUpload: Int64 = 0
     private var lastSampleDownload: Int64 = 0
     private var lastSampleDate: Date? = nil
-    #if APPROUTE_REVIEW_DEMO
+    #if RABBO_REVIEW_DEMO
     // Review build: the demo answers controller requests itself, never the network.
     private let clientCache = IOSDemoController.cache
     #else
@@ -157,7 +157,7 @@ final class IOSProxyManager {
     private let cloudSync = IOSCloudSyncService()
 
     init() {
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         // Design review (`-demo …`): synthetic state only, no tunnel manager, App Group, iCloud or network.
         if IOSDemo.seed(self) { return }
         #endif
@@ -343,7 +343,7 @@ final class IOSProxyManager {
                 manager = existing
             } else {
                 let created = NETunnelProviderManager()
-                created.localizedDescription = "AppRoute"
+                created.localizedDescription = "Rabbo"
                 manager = created
             }
             observeVPNStatus()
@@ -396,14 +396,14 @@ final class IOSProxyManager {
     }
 
     func startVPN() async {
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         if IOSDemo.start(self) { return }
         #endif
         await requestVPN(.start)
     }
 
     func stopVPN() async {
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         if IOSDemo.stop(self) { return }
         #endif
         await requestVPN(.stop)
@@ -631,11 +631,11 @@ final class IOSProxyManager {
         let enableProfile = explicitStart || manager.isEnabled || manager.protocolConfiguration == nil
         let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         proto.providerBundleIdentifier = Self.tunnelBundleID
-        proto.serverAddress = "AppRoute Local Tunnel"
+        proto.serverAddress = "Rabbo Local Tunnel"
         proto.disconnectOnSleep = false
         proto.providerConfiguration = buildProviderConfiguration()
 
-        manager.localizedDescription = "AppRoute"
+        manager.localizedDescription = "Rabbo"
         manager.protocolConfiguration = proto
         manager.isEnabled = enableProfile
 
@@ -824,7 +824,7 @@ final class IOSProxyManager {
 
     func selectNode(group: String, node: String) async {
         guard isRunning else { return }
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         if IOSDemo.select(self, group: group, node: node) { return }
         #endif
         // Serialize selection with policy replacement in the extension.
@@ -1057,7 +1057,7 @@ final class IOSProxyManager {
         return .success(decoded)
     }
 
-    // MARK: - Configuration Mutations & .approute Import
+    // MARK: - Configuration Mutations & .rabbo Import
 
     func setOutboundMode(_ mode: OutboundMode) {
         guard state.outboundMode != mode else { return }
@@ -1153,7 +1153,7 @@ final class IOSProxyManager {
 
     func handleIncomingURL(_ url: URL) {
         if url.isFileURL {
-            Task { await readApprouteFileURL(url) }
+            Task { await readRabboFileURL(url) }
             return
         }
         if let parsed = LinkImport.parse(url) {
@@ -1161,13 +1161,13 @@ final class IOSProxyManager {
         }
     }
 
-    private func readApprouteFileURL(_ url: URL) async {
+    private func readRabboFileURL(_ url: URL) async {
         let outcome: Result<Data, IOSActionError> = await Task.detached(priority: .userInitiated) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 let values = try url.resourceValues(forKeys: [.fileSizeKey])
-                if let size = values.fileSize, size > IOSApprouteFileCodec.maxBytes {
+                if let size = values.fileSize, size > IOSRabboFileCodec.maxBytes {
                     return .failure(IOSActionError("文件过大，无法导入"))
                 }
                 let data = try Data(contentsOf: url)
@@ -1179,15 +1179,15 @@ final class IOSProxyManager {
 
         switch outcome {
         case .success(let data):
-            prepareApprouteImport(data: data)
+            prepareRabboImport(data: data)
         case .failure(let err):
             importAlertMessage = err.message
         }
     }
 
-    func prepareApprouteImport(data: Data) {
+    func prepareRabboImport(data: Data) {
         do {
-            switch try IOSApprouteFileCodec.open(data) {
+            switch try IOSRabboFileCodec.open(data) {
             case .document(let doc):
                 pendingPlainImport = doc
             case .locked(let envelope):
@@ -1235,8 +1235,8 @@ final class IOSProxyManager {
     /// Runs PBKDF2-SHA256 + AES-GCM unlock off `@MainActor` so 600K–10M KDF rounds never freeze the UI.
     func confirmEncryptedImport(password: String) async -> String? {
         guard let envelope = pendingImportEnvelope else { return "没有待导入的文件" }
-        let result: Result<IOSApprouteDocument, Error> = await Task.detached(priority: .userInitiated) {
-            Result { try IOSApprouteFileCodec.unlock(envelope, password: password) }
+        let result: Result<IOSRabboDocument, Error> = await Task.detached(priority: .userInitiated) {
+            Result { try IOSRabboFileCodec.unlock(envelope, password: password) }
         }.value
         switch result {
         case .success(let doc):
@@ -1249,7 +1249,7 @@ final class IOSProxyManager {
         }
     }
 
-    private func applyImportedDocument(_ doc: IOSApprouteDocument) {
+    private func applyImportedDocument(_ doc: IOSRabboDocument) {
         // Keep this iPhone's own Tailscale section intact (device-local identity).
         let localTailscale = state.profile?.tailscale
         if doc.includesSecrets {
@@ -1265,7 +1265,7 @@ final class IOSProxyManager {
             state.secretURLs = doc.subscriptionURLs ?? [:]
             state.localSources = doc.localSources ?? [:]
         } else {
-            // Secretless `.approute` (matching macOS `ConfigurationDocument.candidate(replacing:)`):
+            // Secretless `.rabbo` (matching macOS `ConfigurationDocument.candidate(replacing:)`):
             // preserve this iPhone's existing subscriptions & local sources, and drop any `secret:` rule sets
             // whose URLs are not present on this device (along with their RULE-SET lines).
             var droppedRuleSets: Set<String> = []
@@ -1902,7 +1902,7 @@ final class IOSProxyManager {
         }
         while out.hasPrefix("-") { out.removeFirst() }
         while out.hasSuffix("-") { out.removeLast() }
-        return out.isEmpty ? "approute-iphone" : out
+        return out.isEmpty ? "rabbo-iphone" : out
     }
 
     private static func defaultDeviceHostname() -> String {

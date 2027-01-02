@@ -243,7 +243,7 @@ enum EmbeddedCore {
         if !TailscaleSwitch.isOnly(profile: input.profile) { RustSources.clean(session.core) }
         let connectivity = state.lock.withLock { state.connectivity }
         if connectivity != .online { _ = deliver(NetworkEvent(connectivity: connectivity), to: session) }
-        #if !APPROUTE_MAC_TEST
+        #if !RABBO_MAC_TEST
         // Only the production Mac host starts direct reachability checks.
         _ = session.readiness(enable: true)
         #endif

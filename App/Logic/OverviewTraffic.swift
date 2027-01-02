@@ -25,7 +25,7 @@ struct OverviewTraffic: Equatable, Sendable {
         /// The last minute carried no bytes.
         case idle
         case flowing(MinuteExitGroups)
-        /// The controller did not answer while AppRoute runs.
+        /// The controller did not answer while Rabbo runs.
         case unavailable
     }
 
@@ -198,7 +198,7 @@ struct OverviewSampling {
     }
 }
 
-/// Today's bytes kept in the app: while AppRoute is off the core says nothing, and the card keeps the last value of the same local
+/// Today's bytes kept in the app: while Rabbo is off the core says nothing, and the card keeps the last value of the same local
 /// day (still true) instead of vanishing. Two integers and a day, in the app's defaults.
 enum TodayMemory {
     static let key = "LastTodayTraffic"
@@ -217,7 +217,7 @@ enum TodayMemory {
     }
 }
 
-/// The past days' bytes kept in the app, so 最近 7 天 also stands while AppRoute is off. The core keeps the ledger
+/// The past days' bytes kept in the app, so 最近 7 天 also stands while Rabbo is off. The core keeps the ledger
 /// (rust-core/src/traffic.rs, 30 days); the app reads it once per core start and local day. Days and integers only.
 enum TrafficHistory {
     static let key = "TrafficDays"

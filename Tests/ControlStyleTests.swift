@@ -18,13 +18,13 @@ final class ControlStyleTests: XCTestCase {
         XCTAssertEqual(dark.alphaComponent, 0.22, accuracy: 0.001)
     }
 
-    func testTrackIsBlackAtSevenPercentInLightAndWhiteAtTenInDark() throws {
+    func testTrackIsTheIconsBlueAtALowOpacity() throws {
         let light = try resolved(NeutralSegmentColors.track, .aqua)
-        XCTAssertEqual(light.redComponent, 0, accuracy: 0.001)
-        XCTAssertEqual(light.alphaComponent, 0.07, accuracy: 0.001)
+        XCTAssertEqual(light.blueComponent, 220 / 255, accuracy: 0.001)
+        XCTAssertEqual(light.alphaComponent, 0.11, accuracy: 0.001)
         let dark = try resolved(NeutralSegmentColors.track, .darkAqua)
-        XCTAssertEqual(dark.redComponent, 1, accuracy: 0.001)
-        XCTAssertEqual(dark.alphaComponent, 0.10, accuracy: 0.001)
+        XCTAssertEqual(dark.redComponent, 158 / 255, accuracy: 0.001)
+        XCTAssertEqual(dark.alphaComponent, 0.13, accuracy: 0.001)
     }
 
     func testArrowKeysMoveOneSegmentAndStopAtTheEnds() {

@@ -1,7 +1,7 @@
 import AppKit
 
-/// Login-item launches start with the menu bar only (`LoginLaunch`); everything else about the app lifecycle stays with
-/// SwiftUI. The Dock icon and the window come back as soon as the owner opens a window.
+/// Login-item launches, and those by the command line, start with the menu bar only (`LoginLaunch`); everything else about the app
+/// lifecycle stays with SwiftUI. The Dock icon and the window come back as soon as the owner opens a window.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarOnly = false
@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// `approute://` links and the share-link schemes (LNK1) and `.approute` files (MIG1); the window shows a sheet for them,
+    /// `rabbo://` links and the share-link schemes (LNK1) and `.rabbo` files (MIG1); the window shows a sheet for them,
     /// nothing is saved here.
     func application(_ application: NSApplication, open urls: [URL]) {
         LinkInbox.shared.receive(urls)
@@ -42,8 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func decide() {
         guard !decided else { return }
         let propData = LoginLaunch.propData(of: NSAppleEventManager.shared().currentAppleEvent)
-        let simulated = ProcessInfo.processInfo.arguments.contains("--simulate-login-launch")
-        guard LoginLaunch.startsMenuBarOnly(propData: propData, simulated: simulated) else { return }
+        guard LoginLaunch.startsMenuBarOnly(propData: propData, arguments: ProcessInfo.processInfo.arguments) else { return }
         decided = true
         menuBarOnly = true
         NSApp.setActivationPolicy(.accessory)

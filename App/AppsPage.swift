@@ -144,6 +144,8 @@ struct AppsList: View {
     @State private var windowVisible = true
     @State private var visibility = WindowVisibilityFlag()
     @State private var showSystemProcesses = false
+    /// Entries whose app is gone, looked up when the page shows, its policies change or Rabbo comes to the front, never per row.
+    @State private var notInstalled: Set<String> = []
     let isActive: Bool
     let sections: AppList.Sections
 
@@ -202,6 +204,8 @@ struct AppsList: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .background(CalmTheme.canvas)
         .listSectionSeparator(.hidden)
         .headersScrollWithRows()
         .overlay {
@@ -233,6 +237,25 @@ struct AppsList: View {
             // Pin the initial object once; later traffic or sorting must never change the editing target.
             applyRequestedSelection()
         }
+        .onChange(of: InstalledKey(shown: isActive && windowVisible, apps: sections.configured.map(\.id)), initial: true) { findNotInstalled() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in findNotInstalled() }
+    }
+
+    private struct InstalledKey: Equatable {
+        var shown: Bool
+        var apps: [String]
+    }
+
+    private func findNotInstalled() {
+        guard isActive, windowVisible else { return }
+        let gone = sections.configured.filter { entry in
+            // A sample's apps are not this Mac's.
+            if LaunchOptions.isFixture { return SampleConfiguration.notInstalled.contains(entry.identity.bundleIdentifier ?? "") }
+            return entry.isNotInstalled(fileExists: FileManager.default.fileExists(atPath:),
+                                        locate: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path })
+        }
+        let ids = Set(gone.map(\.id))
+        if ids != notInstalled { notInstalled = ids }
     }
 
     private var pollGate: PollGate {
@@ -247,7 +270,7 @@ struct AppsList: View {
             Text(entry.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                // The name keeps its room: a badge takes the trailing side instead of squeezing the name to …
+                // The name and the word share the row: a badge or a short word is whole and the name is shortened, two long ones get half each.
                 .layoutPriority(1)
             if entry.isStrict {
                 Image(systemName: "lock.fill")
@@ -256,7 +279,11 @@ struct AppsList: View {
                     .accessibilityLabel("严格模式")
             }
             Spacer(minLength: 8)
-            if entry.targetMissing {
+            if notInstalled.contains(entry.id) {
+                StatusBadge(word: "未安装", help: AppEntry.notInstalledNote)
+                    .lineLimit(1)
+                    .fixedSize()
+            } else if entry.targetMissing {
                 StatusBadge(word: "目标已失效", help: entry.missingTargetNote ?? "", blocksTraffic: entry.missingTargetBlocks)
                     .lineLimit(1)
                     .fixedSize()
@@ -272,6 +299,7 @@ struct AppsList: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .layoutPriority(1)
             }
         }
         .padding(.vertical, 4)
@@ -324,7 +352,7 @@ struct AppsEmptyState: View {
     var body: some View {
         Group {
             if controller.needsNodes {
-                // First use: the switch is disabled until there is a node, so say that instead of 打开 AppRoute.
+                // First use: the switch is disabled until there is a node, so say that instead of 打开 Rabbo.
                 NoNodesView()
             } else {
                 ContentUnavailableView("还没有联网的应用", systemImage: "square.grid.2x2")
@@ -347,7 +375,6 @@ struct AppDetailColumn: View {
     @EnvironmentObject private var controller: ProxyController
     @Environment(\.pageIsActive) private var pageIsActive
     @Environment(TargetState.self) private var targetState
-    @Environment(\.colorScheme) private var scheme
     /// Live chains for the latest connections, polled like 连接 does: only while this column is on screen and the proxy runs.
     @StateObject private var live = LiveConnectionsStore()
     @State private var windowVisible = true
@@ -466,7 +493,7 @@ struct AppDetailColumn: View {
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
             }
-            .background(CalmTheme.canvas(scheme))
+            .background(CalmTheme.canvas)
             .scrollBounceBehavior(.basedOnSize)
             .frame(minWidth: 320)
             .sheet(isPresented: Bindable(nav).editsPathEntry) {

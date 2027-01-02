@@ -233,7 +233,7 @@ final class IOSRuntimePolicyTests: XCTestCase {
     /// PL2-M1: the core keeps the choices; the App Group table only hands over the app's choices made while the tunnel
     /// was off (IUI2) and, once, every choice an older tunnel kept there. What the core took leaves the table.
     func testPendingChoicesAreHandedToTheCoreOnce() throws {
-        let suite = "AppRoute.selection-test." + UUID().uuidString
+        let suite = "Rabbo.selection-test." + UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { store.removePersistentDomain(forName: suite) }
         let app = IOSPendingSelections(store: store)
@@ -252,7 +252,7 @@ final class IOSRuntimePolicyTests: XCTestCase {
     }
 
     func testAChoiceTheCoreDidNotTakeStays() throws {
-        let suite = "AppRoute.selection-test." + UUID().uuidString
+        let suite = "Rabbo.selection-test." + UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { store.removePersistentDomain(forName: suite) }
         let table = IOSPendingSelections(store: store)

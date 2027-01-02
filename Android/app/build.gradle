@@ -4,17 +4,17 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 android {
-    namespace 'org.approute.android'
+    namespace 'top.recodex.rabbo'
     compileSdk 36
     buildToolsVersion '36.0.0'
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'org.approute.android'
+        applicationId 'top.recodex.rabbo'
         buildConfigField "boolean", "MODULE_DEVICE_TEST", project.hasProperty("moduleDeviceTest").toString()
         minSdk 29
         targetSdk 36
-        versionCode 19
-        versionName '0.3.9'
+        versionCode 20
+        versionName '0.4.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildFeatures {

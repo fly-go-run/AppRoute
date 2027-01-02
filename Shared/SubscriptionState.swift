@@ -1,6 +1,6 @@
 import Foundation
 
-/// One subscription as the core last reported it (`AppRouteCoreStatus`), reduced to what the app shows and caches. Holds no
+/// One subscription as the core last reported it (`RabboCoreStatus`), reduced to what the app shows and caches. Holds no
 /// URL, server, credential or core text: `error` is one of `SubscriptionFailure.kinds` and `reason` one of its canonical
 /// reasons (the extension drops anything else before the state leaves it).
 struct SubscriptionState: Codable, Equatable, Sendable, Identifiable {

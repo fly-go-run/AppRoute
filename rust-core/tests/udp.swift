@@ -81,7 +81,7 @@ struct NativeUDPTest {
         // Optional wall-clock regression in addition to the paused Tokio clock test.
         // The last upload is above. The same peer must remain usable beyond both
         // the old 90-second deadline and a full 300-second idle window.
-        if ProcessInfo.processInfo.environment["APPROUTE_UDP_SOAK"] == "1" {
+        if ProcessInfo.processInfo.environment["RABBO_UDP_SOAK"] == "1" {
             alarm(360)
             let start = ProcessInfo.processInfo.systemUptime
             for index in 1...11 {

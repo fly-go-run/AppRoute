@@ -1,4 +1,4 @@
-use approute_rust::Core;
+use rabbo_rust::Core;
 use std::{env, fs, process::ExitCode};
 
 fn run() -> Result<(), String> {
@@ -27,7 +27,7 @@ fn run() -> Result<(), String> {
     };
     let path = args
         .next()
-        .ok_or("usage: approute-rs [--check | --tun-fd FD] CONFIG")?;
+        .ok_or("usage: rabbo-rs [--check | --tun-fd FD] CONFIG")?;
     if args.next().is_some() {
         return Err("unexpected argument".into());
     }
@@ -40,9 +40,8 @@ fn run() -> Result<(), String> {
     let core = Core::start(&read()?)?;
     core.set_reload_path(std::path::PathBuf::from(&path))?;
     let mut management = false;
-    if let Ok(port) = env::var("APPROUTE_CONTROLLER_PORT") {
-        let key =
-            env::var("APPROUTE_CONTROLLER_SECRET").map_err(|_| "missing controller secret")?;
+    if let Ok(port) = env::var("RABBO_CONTROLLER_PORT") {
+        let key = env::var("RABBO_CONTROLLER_SECRET").map_err(|_| "missing controller secret")?;
         let bound = core
             .listen(port.parse().map_err(|_| "invalid controller port")?, &key)
             .map_err(|_| "controller unavailable")?;

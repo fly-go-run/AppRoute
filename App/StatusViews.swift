@@ -140,7 +140,7 @@ struct InspectorActionBar<Content: View, More: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
+            .background(CalmTheme.paneSolid)
             .overlay(alignment: .top) { Divider() }
     }
 }

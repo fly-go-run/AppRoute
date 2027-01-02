@@ -17,7 +17,7 @@ struct MenuBarLabel: View {
                                needsAttention: problems.problems.contains(where: \.needsAttention)
                                    || MenuBarIcon.coreNeedsAttention(phase: controller.runPhase, runtime: controller.runtimeStatus))
         Image(nsImage: MenuBarGlyph.image(active: icon.active, badge: icon.badge))
-            .accessibilityLabel(icon.badge ? "AppRoute，需要处理" : "AppRoute")
+            .accessibilityLabel(icon.badge ? "Rabbo，需要处理" : "Rabbo")
             // The one view that exists from launch: a notification's button opens the window through it.
             .task { problems.openMainWindow = { openWindow(id: MainWindow.id) } }
             .onReceive(controller.runChanges) { runTick &+= 1 }
@@ -115,7 +115,7 @@ struct MenuBarPanel: View {
 
     private var pollsControllerWhenVisible: Bool { controller.isRoutingOn && controller.isConnected }
 
-    /// The running core's groups once its controller answered; otherwise (AppRoute off, or still starting) the ones it listed last
+    /// The running core's groups once its controller answered; otherwise (Rabbo off, or still starting) the ones it listed last
     /// time, so a node can be chosen before switching on (UX10).
     private var groupSource: MenuBarGroupSource {
         .of(routingOn: controller.isRoutingOn, connected: controller.isCoreServing, hasLoaded: nodes.hasLoaded, loadFailed: nodes.loadError != nil)
@@ -164,7 +164,7 @@ struct MenuBarPanel: View {
 
     // MARK: Header
 
-    /// The status word beside the switch, only while AppRoute is not simply running (已停止, 正在启动…, 内核未运行…).
+    /// The status word beside the switch, only while Rabbo is not simply running (已停止, 正在启动…, 内核未运行…).
     private var statusWord: String? {
         guard controller.isExtensionReady, controller.statusLines.title != RoutingStatus.runningTitle else { return nil }
         return controller.statusLines.title
@@ -172,7 +172,7 @@ struct MenuBarPanel: View {
 
     @ViewBuilder private var header: some View {
         HStack(spacing: 8) {
-            Text("AppRoute").font(.headline)
+            Text("Rabbo").font(.headline)
                 .accessibilityHidden(controller.isExtensionReady)
             Spacer(minLength: 8)
             if let statusWord {
@@ -181,7 +181,7 @@ struct MenuBarPanel: View {
             }
             // The switch exists once the extension is usable; before that the problem row says what is needed.
             if controller.isExtensionReady {
-                Toggle("AppRoute", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
+                Toggle("Rabbo", isOn: Binding(get: { controller.isRoutingOn }, set: { controller.setSwitch($0) }))
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.regular)
@@ -319,7 +319,7 @@ struct MenuBarPanel: View {
         }
     }
 
-    /// Where traffic leaves now: the node 节点选择 uses, large, with its delay while AppRoute runs. Opens 节点选择's node page.
+    /// Where traffic leaves now: the node 节点选择 uses, large, with its delay while Rabbo runs. Opens 节点选择's node page.
     @ViewBuilder private func exitBlock(_ exit: MenuBarExit, opens group: String?) -> some View {
         let content = VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 3) {
@@ -425,7 +425,7 @@ struct MenuBarPanel: View {
 
     // MARK: Rate and today
 
-    /// Only while AppRoute runs and its core serves: the rate the panel samples while open, and today's proxied bytes when known.
+    /// Only while Rabbo runs and its core serves: the rate the panel samples while open, and today's proxied bytes when known.
     @ViewBuilder private var figures: some View {
         if controller.isRoutingOn, controller.isConnected, controller.isCoreServing {
             HStack(spacing: 6) {
@@ -454,10 +454,10 @@ struct MenuBarPanel: View {
     private var footer: some View {
         VStack(spacing: 0) {
             CardDivider(inset: 0).padding(.horizontal, 2)
-            MenuBarItem("打开 AppRoute") { showWindow(MainWindow.id) }
+            MenuBarItem("打开 Rabbo") { showWindow(MainWindow.id) }
                 .padding(.top, 5)
             MenuBarItem("设置…", shortcut: ",", action: showSettings)
-            MenuBarItem("退出 AppRoute", shortcut: "Q", action: quit)
+            MenuBarItem("退出 Rabbo", shortcut: "Q", action: quit)
         }
         .padding(.top, 8)
     }
@@ -508,7 +508,7 @@ private struct CardDivider: View {
 
     var body: some View {
         Rectangle()
-            .fill(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.1))
+            .fill(CalmTheme.divider(scheme))
             .frame(height: 0.5)
             .padding(.horizontal, inset)
             .accessibilityHidden(true)
@@ -690,6 +690,7 @@ private struct PanelRowStyle: ButtonStyle {
     private struct Row: View {
         let configuration: ButtonStyleConfiguration
         let radius: CGFloat
+        @Environment(\.colorScheme) private var scheme
         @State private var hovering = false
 
         var body: some View {
@@ -698,7 +699,7 @@ private struct PanelRowStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(shape)
                 .contentShape(.focusEffect, shape)
-                .background(shape.fill(Color.primary.opacity(configuration.isPressed ? 0.1 : 0.065)).opacity(hovering || configuration.isPressed ? 1 : 0))
+                .background(shape.fill(configuration.isPressed ? CalmTheme.controlPress(scheme) : CalmTheme.controlHover(scheme)).opacity(hovering || configuration.isPressed ? 1 : 0))
                 .onHover { hovering = $0 }
         }
     }

@@ -48,20 +48,20 @@ pub(super) struct Dns {
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Entry {
-    cidr: String,
-    name: String,
-    policy: String,
-    strict: bool,
-    direct: bool,
+pub(super) struct Entry {
+    pub cidr: String,
+    pub name: String,
+    pub policy: String,
+    pub strict: bool,
+    pub direct: bool,
 }
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Strict {
-    target: String,
-    domains: Vec<String>,
-    cidrs: Vec<String>,
+pub(super) struct Strict {
+    pub target: String,
+    pub domains: Vec<String>,
+    pub cidrs: Vec<String>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -99,13 +99,21 @@ pub(super) struct Config {
     #[serde(skip)]
     pub sources: Option<Arc<crate::sources::Manager>>,
 
+    /// The owner's rules the policy in effect was compiled from, whatever
+    /// the files say by now.
+    #[serde(skip)]
+    pub(super) custom: Vec<String>,
+    /// The rule sets of the policy in effect: `profile_file` may have changed on disk since.
+    #[serde(skip)]
+    pub(super) set_names: Vec<String>,
+
     snapshot_dir: PathBuf,
     pub log_level: String,
     pub dhcp_leases: PathBuf,
     profile_file: PathBuf,
     rules_file: PathBuf,
-    devices: Vec<Entry>,
-    strict_destinations: Strict,
+    pub(super) devices: Vec<Entry>,
+    pub(super) strict_destinations: Strict,
     nodes: Option<Vec<String>>,
     pub(super) subscriptions: Option<Vec<Subscription>>,
     groups: Option<Vec<Value>>,
@@ -175,9 +183,9 @@ impl Config {
     pub fn home(&self) -> PathBuf {
         self.home_dir.join("rust")
     }
-    fn normalize(&mut self) -> Result<(), String> {
+    pub(super) fn normalize(&mut self) -> Result<(), String> {
         if self.home_dir.as_os_str().is_empty() {
-            self.home_dir = "/var/lib/approuted".into();
+            self.home_dir = "/var/lib/rabbod".into();
         }
         if self.dhcp_leases.as_os_str().is_empty() {
             self.dhcp_leases = "/tmp/dhcp.leases".into()
@@ -306,6 +314,22 @@ impl Config {
         Ok(profile)
     }
 
+    /// `rules`, then the lines of `rules_file`.
+    fn custom_rules(&self) -> Result<Vec<String>, String> {
+        let inline = self.rules.iter().flatten().map(|r| r.trim());
+        let mut lines: Vec<String> = inline.filter(|r| !r.is_empty()).map(String::from).collect();
+        if !self.rules_file.as_os_str().is_empty() {
+            let raw = fs::read_to_string(&self.rules_file).map_err(|_| "cannot read rules_file")?;
+            lines.extend(
+                raw.lines()
+                    .map(str::trim)
+                    .filter(|r| !r.is_empty() && !r.starts_with('#'))
+                    .map(String::from),
+            );
+        }
+        Ok(lines)
+    }
+
     fn rules(&self, mode: &str) -> Result<(Table, String), String> {
         let mut table = Table::default();
         let mut lines = Vec::new();
@@ -350,21 +374,7 @@ impl Config {
             "global" => lines.push(crate::defaults::MATCH_GLOBAL.into()),
             "direct" => lines.push(crate::defaults::MATCH_DIRECT.into()),
             _ => {
-                for r in self.rules.iter().flatten() {
-                    if !r.trim().is_empty() {
-                        lines.push(r.trim().into())
-                    }
-                }
-                if !self.rules_file.as_os_str().is_empty() {
-                    let raw = fs::read_to_string(&self.rules_file)
-                        .map_err(|_| "cannot read rules_file")?;
-                    lines.extend(
-                        raw.lines()
-                            .map(str::trim)
-                            .filter(|r| !r.is_empty() && !r.starts_with('#'))
-                            .map(String::from),
-                    );
-                }
+                lines.extend(self.custom_rules()?);
                 if self.use_default_rules.unwrap_or(true) {
                     lines.push(crate::defaults::GATEWAY.rules.into())
                 }
@@ -470,7 +480,17 @@ impl Config {
         let mut cfg = self;
         cfg.mode = mode.to_owned();
         let (mut table, rules) = cfg.rules(mode)?;
+        // Outside 规则 mode the file is not part of the policy: a file that
+        // cannot be read must not stop a start that does without it.
+        cfg.custom = match cfg.custom_rules() {
+            Err(e) if mode == "rule" => return Err(e),
+            lines => lines.unwrap_or_default(),
+        };
         let mut profile = cfg.profile()?;
+        let sets = profile["ruleSets"].as_array().into_iter().flatten();
+        cfg.set_names = sets
+            .filter_map(|d| d["name"].as_str().map(str::to_owned))
+            .collect();
         // Go inserts the intranet block after rendering the host's rule text.
         // Keep the YAML comparison fixture separate from the effective rules.
         let mut intranet = crate::defaults::INTRANET.to_vec();

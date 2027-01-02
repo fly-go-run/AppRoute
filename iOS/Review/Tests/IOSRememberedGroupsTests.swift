@@ -14,7 +14,7 @@ final class IOSRememberedGroupsTests: XCTestCase {
     }
 
     private var store: RememberedGroupsStore {
-        RememberedGroupsStore(fileURL: directory.appendingPathComponent("AppRoute").appendingPathComponent("groups.json"))
+        RememberedGroupsStore(fileURL: directory.appendingPathComponent("Rabbo").appendingPathComponent("groups.json"))
     }
 
     private let profile: RoutingProfile = {
@@ -73,7 +73,7 @@ final class IOSRememberedGroupsTests: XCTestCase {
     func testAChoiceThatCannotBeWrittenChangesNothing() throws {
         // A file where the directory should be: the write fails.
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Data().write(to: directory.appendingPathComponent("AppRoute"))
+        try Data().write(to: directory.appendingPathComponent("Rabbo"))
         var handed = false
         let kept = IOSRememberedGroups(store: store, seed: RememberedGroups(live: live())) { _, _ in handed = true }
         XCTAssertThrowsError(try kept.choose("美国 01 · sub-a", in: "节点选择"))

@@ -56,7 +56,7 @@ struct TailscaleSettings: View {
                 .disabled(isSwitching || !controller.canEditPolicies)
                 .help(TailscaleText.limits)
             if controller.tailscaleEnabled {
-                Toggle("关闭 AppRoute 时保持在线", isOn: Binding(get: { controller.tailscaleKeepWhenOff }, set: { setKeep($0) }))
+                Toggle("关闭 Rabbo 时保持在线", isOn: Binding(get: { controller.tailscaleKeepWhenOff }, set: { setKeep($0) }))
                     .disabled(isSwitching || !controller.canEditPolicies)
                     .help(TailscaleText.keepHelp)
                 // The actions sit on the state row, after the state text. LabeledContent would merge them into one accessibility
@@ -66,7 +66,7 @@ struct TailscaleSettings: View {
                     Spacer(minLength: 8)
                     Text(TailscaleText.stateLine(status, coreRunning: controller.isTailscaleServing))
                         .foregroundStyle(.secondary)
-                        .help(controller.isTailscaleServing ? "" : "开启 AppRoute，或打开「关闭 AppRoute 时保持在线」后运行")
+                        .help(controller.isTailscaleServing ? "" : "开启 Rabbo，或打开「关闭 Rabbo 时保持在线」后运行")
                     if controller.isTailscaleServing && (isWorking || status != nil) { actions }
                 }
                 .accessibilityElement(children: .contain)
@@ -89,7 +89,7 @@ struct TailscaleSettings: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(TailscaleText.help)
-                if !controller.isTailscaleServing { Text("需要 AppRoute 内核运行") }
+                if !controller.isTailscaleServing { Text("需要 Rabbo 内核运行") }
             }
         }
     }

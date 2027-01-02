@@ -484,7 +484,7 @@ impl Inner {
 fn system_or_fallback(system: Option<Zone>, warned: &mut bool) -> Zone {
     system.unwrap_or_else(|| {
         if !std::mem::replace(warned, true) {
-            eprintln!("approute: system time zone unreadable, counting days in UTC+8");
+            eprintln!("rabbo: system time zone unreadable, counting days in UTC+8");
         }
         Zone::FALLBACK
     })

@@ -1,4 +1,4 @@
-// Aho-Corasick returns matches by position. AppRoute needs the first *rule*,
+// Aho-Corasick returns matches by position. Rabbo needs the first *rule*,
 // including duplicates and overlapping patterns, possibly resuming midway.
 use aho_corasick::AhoCorasick;
 

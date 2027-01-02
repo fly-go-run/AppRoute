@@ -271,7 +271,7 @@ struct GroupSnapshot: Identifiable, Equatable, Sendable {
     var currentDelayOutdatedAt: Date? = nil
     var rows: [NodeRow]
     var availability: Availability = .available
-    /// An automatic group listed from memory while AppRoute is off: which member it uses is not known until it runs, so the list
+    /// An automatic group listed from memory while Rabbo is off: which member it uses is not known until it runs, so the list
     /// row and the member table show none.
     var currentIsUnknown = false
 

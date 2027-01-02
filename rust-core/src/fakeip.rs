@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn desktop_restart_keeps_rotated_cursor_and_recovers_torn_tail() {
-        let path = std::env::temp_dir().join(format!("approute-mac-{}.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!("rabbo-mac-{}.bin", std::process::id()));
         let pool = Pool::new("198.18.0.1/29").unwrap();
         let mut journal = pool.header();
         journal.extend(assignment(0xc6120004, "a.test"));
@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn unrecognized_headers_use_distinct_journals_and_keep_the_original() {
-        let root = std::env::temp_dir().join(format!("approute-sidecar-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rabbo-sidecar-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("fakeip.v2");
         for (reason, header) in [

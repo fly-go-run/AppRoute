@@ -25,7 +25,7 @@ struct DNSProxyController {
                 let proto = NEDNSProxyProviderProtocol()
                 proto.providerBundleIdentifier = SharedPaths.extensionBundleIdentifier
                 manager.providerProtocol = proto
-                manager.localizedDescription = "AppRoute DNS"
+                manager.localizedDescription = "Rabbo DNS"
                 manager.isEnabled = true
                 try await manager.saveToPreferences()
                 try await manager.loadFromPreferences()

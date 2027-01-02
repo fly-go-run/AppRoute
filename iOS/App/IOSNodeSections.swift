@@ -41,7 +41,7 @@ enum IOSNodeSections {
 
     /// Sections in a fixed order: 手动添加, subscriptions as stored, then local sources. A subscription or local source keeps its
     /// section while it has no nodes (its header carries 更新 and 删除); 手动添加 appears only when it has members or
-    /// `keepManual` (saved share links the core has not reported, e.g. while AppRoute is off).
+    /// `keepManual` (saved share links the core has not reported, e.g. while Rabbo is off).
     static func make(members: [String], subscriptions: [Source], localSources: [Source], keepManual: Bool = false) -> [Section] {
         let known = Set(subscriptions.map(\.id) + localSources.map(\.id))
         var bySource: [String: [String]] = [:]

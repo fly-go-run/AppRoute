@@ -76,7 +76,7 @@ struct IOSModulesView: View {
         } message: { item in
             Text((item.parsed.http?.summary ?? "") + "\n\n仅用于有权调试的服务。源码变更后需重新确认。")
         }
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         .task {
             guard let show = IOSDemoLaunch.show, editor == nil else { return }
             if show == "module-editor" { editor = items.first }

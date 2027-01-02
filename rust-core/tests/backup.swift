@@ -14,7 +14,7 @@ struct BackupSmoke {
         let rounds = envelope["rounds"] as! Int
         let salt = Data(base64Encoded: envelope["salt"] as! String)!
         let bytes = Data(base64Encoded: envelope["sealed"] as! String)!
-        let aad = Data("approute-configuration-encrypted|1|pbkdf2-sha256|\(rounds)|".utf8) + salt
+        let aad = Data("rabbo-configuration-encrypted|1|pbkdf2-sha256|\(rounds)|".utf8) + salt
         var derived = [UInt8](repeating: 0, count: 32)
         let status = password.withCString { secret in
             salt.withUnsafeBytes { input in

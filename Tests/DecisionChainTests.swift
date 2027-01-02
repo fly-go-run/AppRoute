@@ -412,7 +412,7 @@ final class DecisionChainTests: XCTestCase {
     func testStrictBlocksAreRedAndComeOnlyFromTheRecordedReason() {
         let paused = chain(record(handling: .rejected, reason: FlowReason.strict), ended: true)
         XCTAssertEqual(lines(paused), ["Cursor", "已拦截|严格模式"])
-        XCTAssertEqual(paused.steps.last?.help, "AppRoute 已暂停")
+        XCTAssertEqual(paused.steps.last?.help, "Rabbo 已暂停")
         XCTAssertEqual(paused.steps.last?.tone, .error)
 
         let down = chain(record(handling: .failed, reason: FlowReason.strict), ended: true)
@@ -665,7 +665,7 @@ final class DecisionChainTests: XCTestCase {
         XCTAssertEqual(timeout.phase, "建立连接")
         XCTAssertEqual(timeout.reason, "对方无响应")
         XCTAssertEqual(timeout.elapsedMs, 5000)
-        XCTAssertNil(timeout.guidance, "no boilerplate: a step is named only when AppRoute has one to take")
+        XCTAssertNil(timeout.guidance, "no boilerplate: a step is named only when Rabbo has one to take")
         let dns = try XCTUnwrap(diagnosis(flow, info: FlowCoreInfo(closedAt: Date(), failure: FlowFailure.dns)))
         XCTAssertEqual(dns.phase, "名称解析")
         let auth = try XCTUnwrap(diagnosis(flow, info: FlowCoreInfo(closedAt: Date(), failure: FlowFailure.auth)))

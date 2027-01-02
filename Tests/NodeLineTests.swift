@@ -97,7 +97,7 @@ final class NodeLineTests: XCTestCase {
     func testATileShowsTheLineOnlyForANodeWhileTheCoreServes() {
         let index = NodeProtocolIndex(manual: NodeList(text: ""), subscriptions: [])
         XCTAssertEqual(NodeTile.make(row("a", line: "163"), groups: [], protocols: index, showsDelay: true).line, "163")
-        XCTAssertNil(NodeTile.make(row("a", line: "163"), groups: [], protocols: index, showsDelay: false).line, "AppRoute off: no line")
+        XCTAssertNil(NodeTile.make(row("a", line: "163"), groups: [], protocols: index, showsDelay: false).line, "Rabbo off: no line")
         XCTAssertNil(NodeTile.make(row("a", line: nil), groups: [], protocols: index, showsDelay: true).line)
         let group = NodeRow(name: "自动选择", type: "自动选择", delay: .unknown, isCurrent: false, isTestable: false, isGroup: true, line: "163")
         XCTAssertNil(NodeTile.make(group, groups: [], protocols: index, showsDelay: true).line)

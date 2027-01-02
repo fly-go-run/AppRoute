@@ -28,9 +28,9 @@ enum LinkImport: Equatable, CustomStringConvertible, CustomDebugStringConvertibl
         }
     }
 
-    static let scheme = "approute"
+    static let scheme = "rabbo"
 
-    /// nil for a URL AppRoute does not handle (another scheme, an unknown `approute://` action).
+    /// nil for a URL Rabbo does not handle (another scheme, an unknown `rabbo://` action).
     static func parse(_ url: URL) -> LinkImport? {
         guard let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == Self.scheme { return parseAction(url) }

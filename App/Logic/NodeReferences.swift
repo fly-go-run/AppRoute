@@ -239,7 +239,7 @@ enum NodeEdit {
 
     /// The configuration without the nodes `names`, or `keepOneNode` when none would be left. Policies, rules and chains that
     /// named them are left as they are; the nodes that stay keep their names.
-    /// `allowsNoNode` lets the last node go (the iPhone while AppRoute is off, or in 仅 Tailscale: no core takes the configuration).
+    /// `allowsNoNode` lets the last node go (the iPhone while Rabbo is off, or in 仅 Tailscale: no core takes the configuration).
     static func deleting<D: NodeDocument>(_ names: Set<String>, from configuration: D, allowsNoNode: Bool = false) -> Result<D, DeleteRefusal> {
         let list = configuration.nodeList
         // A subscription is a node source of its own: the share links may all go while one exists.

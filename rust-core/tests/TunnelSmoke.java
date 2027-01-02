@@ -20,7 +20,7 @@ public final class TunnelSmoke {
         if (!ok) throw new AssertionError();
     }
     public static void main(String[] args) throws Exception {
-        tunnel = Class.forName("org.approute.android.RustTunnel").getField("INSTANCE").get(null);
+        tunnel = Class.forName("top.recodex.rabbo.RustTunnel").getField("INSTANCE").get(null);
         byte[] inspect = "inspect".getBytes(StandardCharsets.UTF_8);
         byte[] node = "trojan://test@127.0.0.1:443#test".getBytes(StandardCharsets.UTF_8);
         byte[] parsed = (byte[]) call("documentCall", inspect, null, node, null, null, null);

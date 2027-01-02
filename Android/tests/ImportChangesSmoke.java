@@ -1,7 +1,7 @@
 import java.util.Map;
-import org.approute.android.ImportChanges;
-import org.approute.android.Mode;
-import org.approute.android.Policy;
+import top.recodex.rabbo.ImportChanges;
+import top.recodex.rabbo.Mode;
+import top.recodex.rabbo.Policy;
 
 public final class ImportChangesSmoke {
     private static void check(boolean value) {

@@ -74,7 +74,7 @@ final class ProxyController: NSObject, ObservableObject {
     /// A count, not a flag: overlapping imports must not clear each other's longer wait.
     @Published var importsInProgress = 0
     var isImporting: Bool { importsInProgress > 0 }
-    /// AppRoute was off when the import began and the import turned it on (`stopIfStartedForImport`); any switch the owner
+    /// Rabbo was off when the import began and the import turned it on (`stopIfStartedForImport`); any switch the owner
     /// touches meanwhile takes it away.
     var importStart = ImportStartClaim()
 
@@ -112,14 +112,14 @@ final class ProxyController: NSObject, ObservableObject {
     /// Today's bytes through the core, from the status the app already polls; nil while unknown (core down or starting, an extension
     /// that predates the counter, a status from yesterday). The 今日 card reads this; nothing else observes it.
     var todayTraffic: TrafficToday? { run.traffic?.valid() }
-    /// What the 今日 card shows: the core's value, else the last one seen today (kept in the defaults), so a stopped AppRoute still
+    /// What the 今日 card shows: the core's value, else the last one seen today (kept in the defaults), so a stopped Rabbo still
     /// says how much went through it.
     var todayTrafficShown: TrafficToday? {
         let now = sessionEvents.now
         return TodayMemory.shown(live: run.traffic?.valid(on: now), remembered: rememberedToday, on: now)
     }
     private var rememberedToday: TrafficToday? = LaunchOptions.isFixture ? nil : TodayMemory.load()
-    /// 最近 7 天 on the overview, also while AppRoute is off; nil while no day before today is known to have carried traffic.
+    /// 最近 7 天 on the overview, also while Rabbo is off; nil while no day before today is known to have carried traffic.
     var trafficWeek: TrafficWeek? {
         // The last value seen of an earlier day stands until the core's own row for it is read.
         let held = rememberedToday.map { TrafficHistory.merging(trafficDays, into: [$0]) } ?? trafficDays
@@ -209,7 +209,7 @@ final class ProxyController: NSObject, ObservableObject {
     private static let statusPollInterval: Duration = .seconds(15)
     /// With no window or panel open the status is still read, so the menu bar mark and notifications stay current.
     private static let backgroundStatusPollInterval: Duration = .seconds(60)
-    /// On-demand is on while AppRoute is on, so the system restarts a crashed extension; the switch turning off clears it.
+    /// On-demand is on while Rabbo is on, so the system restarts a crashed extension; the switch turning off clears it.
     /// Every save writes this value, so a policy edit after a stop cannot switch it back on.
     private(set) var onDemandWanted: Bool {
         get { run.onDemandWanted }
@@ -325,10 +325,10 @@ final class ProxyController: NSObject, ObservableObject {
     /// The tunnel is up (or coming up), whatever it runs for.
     var isTunnelUp: Bool { [.connected, .connecting, .reasserting].contains(proxyStatus) }
 
-    /// AppRoute runs: the tunnel is up and it is not the 仅 Tailscale mode (TS5), in which AppRoute is off for everything but the tailnet.
+    /// Rabbo runs: the tunnel is up and it is not the 仅 Tailscale mode (TS5), in which Rabbo is off for everything but the tailnet.
     var isRunning: Bool { isTunnelUp && !isTailscaleOnlyStored }
 
-    /// 仅 Tailscale, as stored: the profile says the node is on and AppRoute is off. The stored profile is the truth the app
+    /// 仅 Tailscale, as stored: the profile says the node is on and Rabbo is off. The stored profile is the truth the app
     /// acts on: a change is committed only after the core accepted it (`save`), so it and the extension agree.
     var isTailscaleOnlyStored: Bool {
         guard let section = configuration.profile?.tailscale else { return false }
@@ -336,7 +336,7 @@ final class ProxyController: NSObject, ObservableObject {
     }
 
     /// The node and its forwards can be asked: the tunnel is connected and the core runs (also in 仅 Tailscale, when `isCoreServing`
-    /// is false because AppRoute itself is off).
+    /// is false because Rabbo itself is off).
     var isTailscaleServing: Bool {
         proxyStatus == .connected && runtimeStatus?.coreRunning != false && runtimeStatus?.coreStarting != true
     }
@@ -528,7 +528,7 @@ final class ProxyController: NSObject, ObservableObject {
 
     /// Hands a candidate to the serving core as one `applyConfiguration` built from the candidate itself (the extension applies from
     /// the message, never from the stored copy, which is written only after the core accepted). Only a serving core is asked;
-    /// while AppRoute is off, starting, or when the extension does not answer, the result is `.notApplied`. A refusal is the core's
+    /// while Rabbo is off, starting, or when the extension does not answer, the result is `.notApplied`. A refusal is the core's
     /// own, with the rule line or the failed source; the core keeps what it had.
     private func applyToCore(_ source: ProxyConfiguration) async -> ConfigurationCommit.CoreVerdict {
         let candidate = source.runtimeCopy
@@ -709,7 +709,7 @@ final class ProxyController: NSObject, ObservableObject {
     /// The outbound mode as stored (规则 until the owner picks another).
     var outboundMode: OutboundMode { configuration.outboundMode }
 
-    /// Saves the outbound mode and, while AppRoute runs, applies it to the core for new connections (existing ones keep their
+    /// Saves the outbound mode and, while Rabbo runs, applies it to the core for new connections (existing ones keep their
     /// route); while it is off the choice is only saved and used at the next start. When the extension does not apply it, the
     /// previous mode is put back (stored and shown) and the reason is returned, so the mode on screen is always the one in
     /// force. nil: done, or nothing to change.
@@ -740,7 +740,7 @@ final class ProxyController: NSObject, ObservableObject {
         }
     }
 
-    // MARK: Choices made while AppRoute is off (UX10)
+    // MARK: Choices made while Rabbo is off (UX10)
 
     /// A member picked in a select group of 节点与策略组 while the core is not serving: kept in the stored configuration, which the
     /// next start hands to the core, so the group already points at it for the first flow. Nothing is applied now and no reload is
@@ -825,7 +825,7 @@ final class ProxyController: NSObject, ObservableObject {
         }
     }
 
-    /// The 开关 was tapped. It moves at once both ways, without asking (owner, 2026-10-08: off means AppRoute is off, like
+    /// The 开关 was tapped. It moves at once both ways, without asking (owner, 2026-10-08: off means Rabbo is off, like
     /// Shadowrocket). A worker then applies the latest request step by step (last tap wins), so a tap during a start or stop
     /// is applied when that step ends.
     func setSwitch(_ on: Bool) {
@@ -1225,7 +1225,7 @@ final class ProxyController: NSObject, ObservableObject {
 
     // MARK: 仅 Tailscale (TS5, docs/specs/TS5-tailscale-only.md)
 
-    /// Turning AppRoute off keeps the tailnet node online: the owner's setting, only with the node on.
+    /// Turning Rabbo off keeps the tailnet node online: the owner's setting, only with the node on.
     var keepsTailscaleWhenOff: Bool {
         guard let section = configuration.profile?.tailscale else { return false }
         return section.enabled && section.keepWhenOff
@@ -1241,7 +1241,7 @@ final class ProxyController: NSObject, ObservableObject {
         return true
     }
 
-    /// AppRoute off, node kept: the tunnel stays up and the profile says so. A running core takes the reduced profile in place
+    /// Rabbo off, node kept: the tunnel stays up and the profile says so. A running core takes the reduced profile in place
     /// (`save` applies it before storing, so the node and its connections stay); a stopped tunnel is started in the mode.
     /// On-demand stays on, so the system brings the extension back after a restart or a crash. Returns false when it could not be done.
     private func enterTailscaleOnly() async -> Bool {
@@ -1271,12 +1271,12 @@ final class ProxyController: NSObject, ObservableObject {
             lastError = "无法保持 Tailscale 在线：\(error.localizedDescription)"
             return false
         }
-        // No fake IPs without AppRoute; the node's own traffic never used them.
+        // No fake IPs without Rabbo; the node's own traffic never used them.
         await syncDNSProxy(forceOff: true)
         return true
     }
 
-    /// AppRoute on again from 仅 Tailscale: the profile leaves the mode and the core takes the nodes and rules in place.
+    /// Rabbo on again from 仅 Tailscale: the profile leaves the mode and the core takes the nodes and rules in place.
     private func leaveTailscaleOnly() async -> Bool {
         await policySync.waitUntilIdle()
         guard var profile = configuration.profile, var section = profile.tailscale else { return false }
@@ -1364,7 +1364,7 @@ final class ProxyController: NSObject, ObservableObject {
 
     // MARK: Transparent proxy
 
-    /// The owner turns AppRoute on: a stored pause (older builds) is cleared.
+    /// The owner turns Rabbo on: a stored pause (older builds) is cleared.
     @discardableResult
     func start() async -> Bool {
         importStart.userTouched()
@@ -1384,7 +1384,7 @@ final class ProxyController: NSObject, ObservableObject {
     private func performStartTunnel(resumeRouting: Bool) async -> Bool {
         clearLastError()
         await loadTask?.value
-        // 仅 Tailscale (TS5): AppRoute is switched on while the tunnel already runs for the tailnet node, so nothing starts; the
+        // 仅 Tailscale (TS5): Rabbo is switched on while the tunnel already runs for the tailnet node, so nothing starts; the
         // profile leaves the mode and the core takes the nodes and rules in place.
         if resumeRouting, isTailscaleOnlyStored {
             if proxyStatus == .connected { return await leaveTailscaleOnly() }
@@ -1424,13 +1424,13 @@ final class ProxyController: NSObject, ObservableObject {
     /// nothing is saved, so no DNS proxy configuration is ever created.
     private func syncDNSProxy(forceOff: Bool = false) async {
         guard !isFixture else { return }
-        // Never in 仅 Tailscale: no fake IP may be issued while AppRoute is off for everything but the tailnet.
+        // Never in 仅 Tailscale: no fake IP may be issued while Rabbo is off for everything but the tailnet.
         let status = await DNSProxyController().sync(switchOn: EnhancedModeSwitch.isOn() && !forceOff && !isTailscaleOnlyStored)
         if dnsProxyStatus != status { dnsProxyStatus = status }
     }
 
     /// The 增强模式 switch in Settings: stores it, then applies it the way the hidden switch's instructions said, stop and
-    /// start while AppRoute runs (the extension reads the setting when it starts), and brings the DNS proxy in line.
+    /// start while Rabbo runs (the extension reads the setting when it starts), and brings the DNS proxy in line.
     /// A fixture run changes nothing, not even the owner's stored default.
     func setEnhancedMode(_ on: Bool) async {
         enhancedModeOn = on
@@ -1439,7 +1439,7 @@ final class ProxyController: NSObject, ObservableObject {
         await loadTask?.value
         switch EnhancedModeChange.after(isRunning: isRunning) {
         case .restart: await restart()
-        // AppRoute is off: off means off, so switching the mode on must not enable the system's DNS proxy before a start.
+        // Rabbo is off: off means off, so switching the mode on must not enable the system's DNS proxy before a start.
         case .keepDNSProxyOff: await syncDNSProxy(forceOff: true)
         }
     }
@@ -1453,7 +1453,7 @@ final class ProxyController: NSObject, ObservableObject {
     /// The running core's version for Settings → 高级; nil while it is not running or does not answer.
     func coreVersion() async -> String? {
         guard isCoreRunning else { return nil }
-        if isFixture { return "AppRoute core 2" }
+        if isFixture { return "Rabbo core 2" }
         return try? await realController.version()
     }
 
@@ -1489,7 +1489,7 @@ final class ProxyController: NSObject, ObservableObject {
             } catch {
                 // Locked Keychain or cancelled authorisation: not "no links". Neither restore nor overwrite the backup.
                 backupUnreadable = true
-                lastError = "无法读取配置备份：\(error.localizedDescription)。备份已暂停更新，解锁钥匙串后重新打开 AppRoute。"
+                lastError = "无法读取配置备份：\(error.localizedDescription)。备份已暂停更新，解锁钥匙串后重新打开 Rabbo。"
             }
         }
         if case let .restore(restoredBackup) = ConfigurationRestore.decision(stored: stored, backup: backupConfiguration) {
@@ -1611,7 +1611,7 @@ final class ProxyController: NSObject, ObservableObject {
         // V2-R1: the built-in rule sets move from the MetaCubeX `.mrs` files to our own `text` sets.
         if let moved = RuleDataMigration.migrate(configuration) {
             configuration = moved.configuration
-            logger.info("configuration: \(moved.moved, privacy: .public) built-in rule set(s) moved to the approute-rules data, \(moved.removed, privacy: .public) removed")
+            logger.info("configuration: \(moved.moved, privacy: .public) built-in rule set(s) moved to the rabbo-rules data, \(moved.removed, privacy: .public) removed")
         }
         guard let outcome = ProfileMigration.migrate(configuration) else { return configuration }
         if outcome.configuration.profile?.groups.contains(where: { $0.name == DefaultProfile.foreignAI }) == true {
@@ -1755,8 +1755,8 @@ final class ProxyController: NSObject, ObservableObject {
         }
     }
 
-    /// Has the extension read a Clash file (`AppRouteCoreAnalyzeClash`): pure, no download, no running core needed. The reply holds
-    /// the file's secrets and goes straight to `ClashImport`; nothing here keeps or logs it. When AppRoute is off, importing
+    /// Has the extension read a Clash file (`RabboCoreAnalyzeClash`): pure, no download, no running core needed. The reply holds
+    /// the file's secrets and goes straight to `ClashImport`; nothing here keeps or logs it. When Rabbo is off, importing
     /// turns it on (the first import has no node to switch it on with: the extension then runs with the core down, non-strict
     /// apps go direct and strict and 拦截 apps stay closed, as in any core-down state); `cancelImport` and a failed read turn
     /// it off again.
@@ -1772,7 +1772,7 @@ final class ProxyController: NSObject, ObservableObject {
         }
     }
 
-    /// Has the extension download a rule set by address and read it (`AppRouteCoreProbeRuleSet`, RS1). Needs the serving core: the
+    /// Has the extension download a rule set by address and read it (`RabboCoreProbeRuleSet`, RS1). Needs the serving core: the
     /// download goes through its update path. The address may carry a token: only the message carries it.
     func askExtensionToRead(ruleSet address: String, behavior: RoutingProfile.RuleSet.Behavior?,
                             format: RoutingProfile.RuleSet.Format?) async -> Result<RuleSetProbe, RuleSetProbeError> {
@@ -1786,9 +1786,9 @@ final class ProxyController: NSObject, ObservableObject {
         }
     }
 
-    /// Makes sure the extension runs before an import reads or applies anything, starting it when AppRoute is off (and claiming the
+    /// Makes sure the extension runs before an import reads or applies anything, starting it when Rabbo is off (and claiming the
     /// stop for the import, unless the owner touches a switch meanwhile). Runs again before every apply, so a retry after a failed
-    /// import that stopped AppRoute again works. Returns the failure text, or nil.
+    /// import that stopped Rabbo again works. Returns the failure text, or nil.
     func ensureRunningForImport() async -> String? {
         guard !isRunning else { return nil }
         guard isExtensionReady else { return "系统扩展还没有启用" }
@@ -1797,7 +1797,7 @@ final class ProxyController: NSObject, ObservableObject {
         for _ in 0..<60 where proxyStatus != .connected { try? await Task.sleep(for: .milliseconds(500)) }
         guard proxyStatus == .connected else {
             await stopIfStartedForImport()
-            return "AppRoute 没有打开，无法导入"
+            return "Rabbo 没有打开，无法导入"
         }
         await refreshStatus()
         return nil
@@ -1814,7 +1814,7 @@ final class ProxyController: NSObject, ObservableObject {
         return "内核没有启动"
     }
 
-    /// AppRoute was off and the import turned it on: turn it off again unless the import went through.
+    /// Rabbo was off and the import turned it on: turn it off again unless the import went through.
     func stopIfStartedForImport() async {
         guard importStart.release() else { return }
         await stop()
@@ -1861,7 +1861,7 @@ final class ProxyController: NSObject, ObservableObject {
         let manager = managers.first ?? NETransparentProxyManager()
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = SharedPaths.extensionBundleIdentifier
-        proto.serverAddress = "AppRoute"
+        proto.serverAddress = "Rabbo"
         let saved = SwitchSignpost.measure("build configuration") {
             // The hidden enhanced-mode switch rides on every save (the extension reads it when it starts).
             let enhanced = EnhancedModeSwitch.isOn()
@@ -1870,7 +1870,7 @@ final class ProxyController: NSObject, ObservableObject {
             saved.enhancedMode = enhanced
             proto.providerConfiguration = saved.providerConfiguration
             manager.protocolConfiguration = proto
-            manager.localizedDescription = "AppRoute"
+            manager.localizedDescription = "Rabbo"
             manager.isEnabled = true
             manager.onDemandRules = onDemandWanted ? [NEOnDemandRuleConnect()] : []
             manager.isOnDemandEnabled = onDemandWanted

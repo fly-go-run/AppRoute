@@ -31,7 +31,7 @@ pub(super) fn start(core: &Core, listener: std::net::TcpListener, socks: bool) -
                         });
                     }
                     Err(err) => {
-                        eprintln!("approuted: redirect accept: {err}");
+                        eprintln!("rabbod: redirect accept: {err}");
                         tokio::time::sleep(Duration::from_millis(250)).await;
                     }
                 }

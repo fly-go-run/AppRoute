@@ -118,7 +118,7 @@ private struct GeneralSettings: View {
 
     private func chooseImport() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.approuteConfiguration, .json]
+        panel.allowedContentTypes = [.rabboConfiguration, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard let window = NSApp.keyWindow else {
@@ -133,7 +133,7 @@ private struct GeneralSettings: View {
 
     private var loginSection: some View {
         Section {
-            Toggle("登录时打开 AppRoute", isOn: Binding(get: { loginItem.presentation.isOn }, set: { loginItem.set($0) }))
+            Toggle("登录时打开 Rabbo", isOn: Binding(get: { loginItem.presentation.isOn }, set: { loginItem.set($0) }))
         } footer: {
             if loginItem.presentation.needsApproval {
                 HStack {
@@ -163,7 +163,7 @@ private struct GeneralSettings: View {
     }
 
     private var menuBarSection: some View {
-        // Names come from the stored profile, so the choice can be made while AppRoute is off.
+        // Names come from the stored profile, so the choice can be made while Rabbo is off.
         let candidates = menuBar.candidates(profile: controller.configuration.profile)
         return Section {
             ForEach(candidates, id: \.name) { candidate in
@@ -183,7 +183,7 @@ private struct GeneralSettings: View {
         Section {
             Toggle("增强模式", isOn: Binding(get: { controller.enhancedModeOn }, set: { setEnhanced($0) }))
                 .disabled(isApplyingEnhanced)
-                // Only a running AppRoute reconnects when this is switched.
+                // Only a running Rabbo reconnects when this is switched.
                 .help(controller.isRunning ? "按域名分流更准确\n切换时会重新连接" : "按域名分流更准确")
             if controller.canEditPolicies {
                 Toggle("本地代理端口", isOn: Binding(get: { controller.mixedPort != nil }, set: { setMixedProxyEnabled($0) }))
@@ -285,6 +285,7 @@ private struct AdvancedSettings: View {
     @State private var coreVersion: String?
     @State private var exportError: String?
     @State private var confirmDeactivate = false
+    @StateObject private var agents = AgentSetup()
 
     private var coreRunning: Bool { controller.isCoreRunning }
 
@@ -314,6 +315,7 @@ private struct AdvancedSettings: View {
                 }
                 .help(SettingsText.kernelVersion(coreVersion, running: coreRunning) ?? "")
             }
+            agentSection
             Section {
                 LabeledContent("日志文件夹") {
                     Button("在访达中显示") { NSWorkspace.shared.open(SharedPaths.logDirectory) }
@@ -323,19 +325,40 @@ private struct AdvancedSettings: View {
                 }
             }
         }
+        .onAppear { agents.refresh() }
         .task(id: coreRunning) { coreVersion = coreRunning ? await controller.coreVersion() : nil }
         .alert("移除系统扩展？", isPresented: $confirmDeactivate) {
             Button("移除", role: .destructive) {
+                AgentSetup.removeLinks()
+                agents.refresh()
                 Task { await controller.deactivateExtension() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会停止代理并从系统移除 AppRoute 的网络扩展。之后需要重新激活才能使用。")
+            Text("会停止代理并从系统移除 Rabbo 的网络扩展\(agents.hasOwnLinks ? "，同时删除终端命令和全局 skill 的链接" : "")。之后需要重新激活才能使用。")
         }
         .alert("无法导出诊断信息", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("好") {}
         } message: {
             Text(exportError ?? "")
+        }
+    }
+
+    private var agentSection: some View {
+        Section {
+            if agents.isCommandFromHomebrew {
+                LabeledContent("终端命令 rabbo") { Text("由 Homebrew 安装").foregroundStyle(.secondary) }
+            } else {
+                Toggle("终端命令 rabbo", isOn: Binding(get: { agents.isCommandOn }, set: { agents.setCommand($0) }))
+                    .disabled(agents.isWorking)
+            }
+            Toggle("全局 skill", isOn: Binding(get: { agents.isSkillOn }, set: { agents.setSkill($0) }))
+                .disabled(agents.isWorking || (!agents.hasAgents && !agents.isSkillOn))
+                .help(agents.hasAgents ? "Codex、Claude 和 Antigravity 在任何对话里都能想到 Rabbo" : "没有找到 Codex、Claude 或 Antigravity")
+        } header: {
+            Text("命令行与 Agent")
+        } footer: {
+            if let error = agents.error { Text(error) }
         }
     }
 

@@ -1,7 +1,7 @@
 import AppKit
 import ServiceManagement
 
-/// 登录时打开 AppRoute: `SMAppService.mainApp`. The system owns the state (the owner can also switch it in System
+/// 登录时打开 Rabbo: `SMAppService.mainApp`. The system owns the state (the owner can also switch it in System
 /// Settings), so it is read again whenever Settings appears or the app becomes active.
 @MainActor
 final class LoginItem: ObservableObject {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A segmented control drawn as the mockup (`docs/design/mockup/v2.html` `.seg`, `.seg.full`): a grey rounded track, a white pill
+/// A segmented control drawn as the mockup (`docs/design/mockup/v2.html` `.seg`, `.seg.full`): a pale blue rounded track, a white pill
 /// under the selected segment that slides to the next, no separators. By default it takes the width it is given with equal
 /// segments, 26 pt high (`fillsWidth` false: its own width, for a trailing control in a form row). The system's segmented
 /// control cannot be drawn this way (separators, its own selected look), and SwiftUI's `Picker` always fills with the accent.

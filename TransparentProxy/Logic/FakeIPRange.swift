@@ -64,7 +64,7 @@ struct FakeIPRange: Equatable, Sendable {
     }
 }
 
-/// A bit per candidate /16. AppRoute's transparent proxy creates no
+/// A bit per candidate /16. Rabbo's transparent proxy creates no
 /// interface or IP route of its own. A generic default route or an idle
 /// utun alone says nothing about the use of these two address ranges.
 struct FakeIPOccupancy: OptionSet, Sendable {

@@ -2,7 +2,7 @@
 """Writes the About panel's credits (HTML) from THIRD_PARTY.md: one entry per `##` or `###` heading of the form
 `<project> — <licence>`, with the project address from its `- Project:` line and, for a group of dependencies, the
 members from its `- Includes:` line. A heading without ` — <licence>` (our own code, a build-time tool, a parent
-heading) is not an entry. Run by the AppRoute target's build (project.yml); usage:
+heading) is not an entry. Run by the Rabbo target's build (project.yml); usage:
 gen-credits.py THIRD_PARTY.md Credits.html"""
 import html
 import re

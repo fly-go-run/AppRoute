@@ -1,4 +1,4 @@
-#if APPROUTE_REVIEW_DEMO
+#if RABBO_REVIEW_DEMO
 import Foundation
 
 /// Launch arguments of the design-review demo. Only the review target (`iOS/Review/project.yml`, `scripts/review-ios.sh`)
@@ -85,7 +85,7 @@ enum IOSDemo {
         state.secretURLs = ["sub-a1": "https://sub.example.com/api/v1/client?token=demo", "sub-b2": "https://xinghe.example.net/s?token=demo"]
         if IOSDemoLaunch.show?.hasPrefix("module") == true { state.modules = RouteModule.samples }
         if IOSDemoLaunch.show?.hasPrefix("tailscale") == true {
-            state.profile?.tailscale = RoutingProfile.Tailscale(enabled: true, hostname: "approute-iphone")
+            state.profile?.tailscale = RoutingProfile.Tailscale(enabled: true, hostname: "rabbo-iphone")
         }
         manager.state = state
         SubscriptionNodeNames.register(subscriptions, localSources: localSources)
@@ -114,7 +114,7 @@ enum IOSDemo {
     private static var tailscale: TailscaleStatus? {
         switch IOSDemoLaunch.show {
         case "tailscale":
-            return TailscaleStatus(state: .running, tailnet: "example.ts.net", suffix: "tail1234.ts.net", hostname: "approute-iphone",
+            return TailscaleStatus(state: .running, tailnet: "example.ts.net", suffix: "tail1234.ts.net", hostname: "rabbo-iphone",
                                    ips: ["100.64.0.7", "fd7a:115c:a1e0::7"], peers: [
                                     .init(name: "macbook-pro", ips: ["100.64.0.2", "fd7a:115c:a1e0::2"], online: true),
                                     .init(name: "nas", ips: ["100.64.0.5"], online: true),

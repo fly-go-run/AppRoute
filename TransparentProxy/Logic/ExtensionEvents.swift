@@ -3,7 +3,7 @@ import Foundation
 /// Turns what the extension already knows into `EventRecord`s (EV1). Pure: the provider hands the results to its event file.
 /// Metadata only; nothing here sees a hostname, a rule, a node or an address.
 
-/// The core's connection counts out of the summary line `AppRouteCoreNetworkEvent` returns ("kept 12 connections, closed 3, ...").
+/// The core's connection counts out of the summary line `RabboCoreNetworkEvent` returns ("kept 12 connections, closed 3, ...").
 struct ConnectionCounts: Equatable, Sendable {
     var kept: Int
     var closed: Int
@@ -104,7 +104,7 @@ struct NetworkEventRecorder: Sendable {
 /// Start, stop, core failure and recovery, and a configuration the core refused.
 enum ExtensionEvents {
     static func started(at: Date) -> EventRecord {
-        EventRecord(at: at, kind: .started, text: "AppRoute 已启动", key: "run")
+        EventRecord(at: at, kind: .started, text: "Rabbo 已启动", key: "run")
     }
 
     /// - Parameter reason: `NEProviderStopReason.rawValue`; kept as a number so this file does not need NetworkExtension.
@@ -116,7 +116,7 @@ enum ExtensionEvents {
         case 2, 7, 14, 17: (cause, byUser) = ("出错", false)
         default: (cause, byUser) = ("系统", false)
         }
-        return EventRecord(at: at, kind: .stopped, text: "AppRoute 已停止", detail: cause, notable: !byUser, key: "run")
+        return EventRecord(at: at, kind: .stopped, text: "Rabbo 已停止", detail: cause, notable: !byUser, key: "run")
     }
 
     /// - Parameter detail: the redacted text the app shows for the failure (`CoreStartSequence.message`, a rule line number).

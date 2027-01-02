@@ -29,12 +29,18 @@ struct LiveConnectionEntry: Decodable, Equatable, Sendable {
         var destinationIP: String = ""
         var destinationPort: String = ""
         var host: String = ""
+        /// `tcp` or `udp`, and the name of the process; empty from a core that does not send them.
+        var network: String = ""
+        var process: String = ""
 
-        init(sourcePort: String = "", destinationIP: String = "", destinationPort: String = "", host: String = "") {
+        init(sourcePort: String = "", destinationIP: String = "", destinationPort: String = "", host: String = "",
+             network: String = "", process: String = "") {
             self.sourcePort = sourcePort
             self.destinationIP = destinationIP
             self.destinationPort = destinationPort
             self.host = host
+            self.network = network
+            self.process = process
         }
 
         init(from decoder: Decoder) throws {
@@ -49,9 +55,11 @@ struct LiveConnectionEntry: Decodable, Equatable, Sendable {
             destinationIP = text(.destinationIP)
             destinationPort = text(.destinationPort)
             host = text(.host)
+            network = text(.network)
+            process = text(.process)
         }
 
-        private enum CodingKeys: String, CodingKey { case sourcePort, destinationIP, destinationPort, host }
+        private enum CodingKeys: String, CodingKey { case sourcePort, destinationIP, destinationPort, host, network, process }
     }
 
     var id: String

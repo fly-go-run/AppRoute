@@ -142,7 +142,7 @@ enum SampleFlows {
                  failure: FlowFailure.strictDirect),
         // IN1: an office name goes DIRECT by the built-in rule (non-strict apps only), to the address the system resolved.
         Scenario(age: 13, source: curl, host: "wiki.corp.example.com", endpoint: "10.20.30.41:443", handling: .core,
-                 route: Route(rule: "AND", payload: "((DomainSuffix,corp.example.com) && (InName,approute))", chain: ["DIRECT"]),
+                 route: Route(rule: "AND", payload: "((DomainSuffix,corp.example.com) && (InName,rabbo))", chain: ["DIRECT"]),
                  lasted: 3),
         // UDP (U1): QUIC to a destination whose policy is a proxy is closed so the browser falls back to TCP; a call's media
         // goes through the node the rules pick; DNS the app sends itself goes where the rules say.

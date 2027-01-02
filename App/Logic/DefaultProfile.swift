@@ -2,7 +2,7 @@ import Foundation
 
 /// The built-in configuration, the main path: the shape of the owner's lazy_group (service groups, rule sets, CN direct,
 /// final proxy) on mihomo `text` rule sets that we compile ourselves from v2fly, APNIC and the official Telegram / Google lists
-/// (github.com/fly-go-run/approute-rules, V2-R1), so the core needs neither geosite.dat nor a GeoIP database at start and no
+/// (github.com/fly-go-run/rabbo-rules, V2-R1), so the core needs neither geosite.dat nor a GeoIP database at start and no
 /// `GEOSITE` / `GEOIP` rule lines. Until V2-R1 the sets were MetaCubeX `.mrs` files (`legacyBase`, `RuleDataMigration`). Since NF1 there are no region url-test groups: regions on the
 /// 节点 page come from node names (`NodeFlag.region(of:)`), and a service group holds every node itself.
 extension CoreDefaults {
@@ -11,7 +11,7 @@ extension CoreDefaults {
 }
 
 enum DefaultProfile {
-    /// Where our compiled rule sets are published (the `release` branch of approute-rules): `<base>/<geosite|geoip>/<source>.txt`.
+    /// Where our compiled rule sets are published (the `release` branch of rabbo-rules): `<base>/<geosite|geoip>/<source>.txt`.
     static let base = ProxyDefaults.base
     /// The address the built-in sets had until V2-R1 (MetaCubeX meta-rules-dat, `.mrs`); a saved profile still holding one of these
     /// is moved over by `RuleDataMigration`.
@@ -83,7 +83,7 @@ enum DefaultProfile {
 
         let routes = entries.filter { included($0.target) }
         let ruleSets = routes.map { $0.set }
-        var rules = ["# AppRoute 内置默认规则"]
+        var rules = ["# Rabbo 内置默认规则"]
         rules += routes.map {
             "RULE-SET,\($0.set.name),\(target($0.target))" + ($0.noResolve ? ",no-resolve" : "")
         }

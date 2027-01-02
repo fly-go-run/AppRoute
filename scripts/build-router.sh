@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cross-compile approuted as static Linux binaries (amd64 and/or arm64) for generic
+# Cross-compile rabbod as static Linux binaries (amd64 and/or arm64) for generic
 # Linux routers, side-routers, and OpenWrt / iStoreOS devices.
 #
 # Usage:

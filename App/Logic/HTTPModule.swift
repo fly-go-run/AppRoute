@@ -66,7 +66,7 @@ struct HTTPModule: Codable, Equatable, Sendable {
     }
 
     struct Parser {
-        static let sections: Set<String> = ["[approute]", "[mitm]", "[url rewrite]", "[header rewrite]",
+        static let sections: Set<String> = ["[rabbo]", "[mitm]", "[url rewrite]", "[header rewrite]",
                                             "[body rewrite]", "[map local]", "[script]", "[script source]", "[panel]"]
         private var panels: [(String, [String:String])] = []
         private var current: String?
@@ -90,7 +90,7 @@ struct HTTPModule: Codable, Equatable, Sendable {
                 return
             }
             switch section {
-            case "[approute]", "[mitm]":
+            case "[rabbo]", "[mitm]":
                 let tls = section == "[mitm]"
                 if !tls, let (key, value) = Self.pair(line), key.lowercased() == "network-hosts" {
                     let hosts = value.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -206,7 +206,7 @@ struct HTTPModule: Codable, Equatable, Sendable {
                 result.problems.append("指定主机后需要至少一条 HTTP 操作")
             }
             if !module.rules.isEmpty && !(1...32).contains(module.http.count + module.https.count) {
-                result.problems.append("在 [AppRoute] 添加 http-hosts，或在 [MITM] 添加 hostname，最多 32 个主机")
+                result.problems.append("在 [Rabbo] 添加 http-hosts，或在 [MITM] 添加 hostname，最多 32 个主机")
             }
             var used = Set<String>(), size = 0
             func resolve(_ path: String) -> String {
@@ -311,7 +311,7 @@ struct HTTPModule: Codable, Equatable, Sendable {
                   words[2].range(of: #"^[a-zA-Z0-9_-]+$"#, options: .regularExpression) != nil,
                   !["host","content-length","transfer-encoding","connection","upgrade","proxy-authorization","proxy-authenticate",
                     "proxy-connection","keep-alive","te","trailer","authorization","cookie","set-cookie","content-encoding",
-                    "x-approute-debug","expect"].contains(words[2].lowercased()) else { return nil }
+                    "x-rabbo-debug","expect"].contains(words[2].lowercased()) else { return nil }
             return Action(pattern: words[0], action: words[1], response: response, argument: words[2], value: words.count == 4 ? words[3] : "")
         }
     }

@@ -9,7 +9,7 @@ from pathlib import Path
 def check(app):
     extensions = list((app / "Contents/Library/SystemExtensions").glob("*.systemextension"))
     if len(extensions) != 1:
-        raise ValueError("expected exactly one AppRoute system extension")
+        raise ValueError("expected exactly one Rabbo system extension")
     ext = extensions[0]
     info = plistlib.loads((ext / "Contents/Info.plist").read_bytes())
     entitlements = plistlib.loads(subprocess.check_output(

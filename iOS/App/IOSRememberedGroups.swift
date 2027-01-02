@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// IUI2: the policy groups the core last listed, kept by the app (`RememberedGroups`, as on the Mac) so 概览 and 节点 can show
-/// them, and take a choice in a select group, while AppRoute is off. Pure apart from the file it is given, so the review build's
+/// them, and take a choice in a select group, while Rabbo is off. Pure apart from the file it is given, so the review build's
 /// tests drive it without the app.
 @MainActor
 @Observable
@@ -14,7 +14,7 @@ final class IOSRememberedGroups {
     @ObservationIgnored private let handOff: ((_ group: String, _ member: String) -> Void)?
     /// Whether a choice can be made while off at all.
     @ObservationIgnored let canChoose: Bool
-    @ObservationIgnored private let queue = DispatchQueue(label: "AppRoute.RememberedGroups", qos: .utility)
+    @ObservationIgnored private let queue = DispatchQueue(label: "Rabbo.RememberedGroups", qos: .utility)
     @ObservationIgnored private var cache: (key: CacheKey, groups: [GroupSnapshot])?
 
     private struct CacheKey: Equatable {

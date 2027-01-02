@@ -19,7 +19,7 @@ impl ShadowDir {
         ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
             .map_err(|_| "cannot allocate shadow nonce")?;
         let dir = PathBuf::from(format!(
-            "/tmp/approuted-shadow-{:032x}",
+            "/tmp/rabbod-shadow-{:032x}",
             u128::from_ne_bytes(nonce)
         ));
         fs::DirBuilder::new()
@@ -33,7 +33,7 @@ impl Drop for ShadowDir {
     fn drop(&mut self) {
         if fs::remove_dir_all(&self.0).is_err() {
             eprintln!(
-                "approuted: remove private shadow state at {}",
+                "rabbod: remove private shadow state at {}",
                 self.0.display()
             )
         }
@@ -90,15 +90,11 @@ impl Config {
             return Err("controller must accept IPv4 loopback probes".into());
         }
         for (key, default, value) in [
-            ("APPROUTED_REDIR_PORT", 7894, self.inbound.redir_port as u32),
-            (
-                "APPROUTED_TPROXY_PORT",
-                7893,
-                self.inbound.tproxy_port as u32,
-            ),
-            ("APPROUTED_DNS_PORT", 1053, dns.port() as u32),
-            ("APPROUTED_CTRL_PORT", 9091, ctrl.port() as u32),
-            ("APPROUTED_FWMARK", 0x50005733, self.inbound.fwmark),
+            ("RABBOD_REDIR_PORT", 7894, self.inbound.redir_port as u32),
+            ("RABBOD_TPROXY_PORT", 7893, self.inbound.tproxy_port as u32),
+            ("RABBOD_DNS_PORT", 1053, dns.port() as u32),
+            ("RABBOD_CTRL_PORT", 9091, ctrl.port() as u32),
+            ("RABBOD_FWMARK", 0x50005733, self.inbound.fwmark),
         ] {
             if value == 0 || value != number(key, default)? {
                 return Err(format!(
@@ -106,7 +102,7 @@ impl Config {
                 ));
             }
         }
-        let mark = number("APPROUTED_TPROXY_MARK", 0x50005734)?;
+        let mark = number("RABBOD_TPROXY_MARK", 0x50005734)?;
         if mark == 0 || mark == self.inbound.fwmark || mark & 0x00ff0000 != 0 {
             return Err("invalid OpenWrt TPROXY mark".into());
         }

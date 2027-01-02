@@ -46,7 +46,7 @@
 //! - Class B tuning: `budget_under_every_profile` checks every column of
 //!   conformance/budget.json against `Platform::for_target`; src/ unit
 //!   tests check the code reads the instance's `Budget`.
-use approute_rust::{
+use rabbo_rust::{
     platform::{Platform, Target},
     Core,
 };
@@ -68,16 +68,16 @@ const APP_POLICY_SWIFT: &str = include_str!("../../Shared/AppPolicy.swift");
 const APPLE_RULES: &str = include_str!("fixtures/default_rules.txt");
 const APPLE_PROFILE: &str = include_str!("fixtures/default_profile.json");
 const RUST_TUNNEL_KT: &str =
-    include_str!("../../Android/app/src/main/java/org/approute/android/RustTunnel.kt");
+    include_str!("../../Android/app/src/main/java/top/recodex/rabbo/RustTunnel.kt");
 const MODULE_CONFIG_KT: &str =
-    include_str!("../../Android/app/src/main/java/org/approute/android/ModuleConfig.kt");
+    include_str!("../../Android/app/src/main/java/top/recodex/rabbo/ModuleConfig.kt");
 const ROUTER_CONFIG: &str = include_str!("../src/router/config.rs");
 const MAC_NETWORK_SWIFT: &str = include_str!("../../TransparentProxy/Logic/NetworkChange.swift");
 const IOS_TUNNEL_SWIFT: &str =
     include_str!("../../iOS/PacketTunnel/RustPacketTunnelProvider.swift");
 const IOS_POLICY_SWIFT: &str = include_str!("../../iOS/Shared/IOSRuntimePolicy.swift");
 const TUNNEL_NETWORK_KT: &str =
-    include_str!("../../Android/app/src/main/java/org/approute/android/TunnelNetwork.kt");
+    include_str!("../../Android/app/src/main/java/top/recodex/rabbo/TunnelNetwork.kt");
 const ROUTER_MONITOR: &str = include_str!("../src/router/monitor.rs");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -107,7 +107,7 @@ impl Profile {
 
     /// Apple hosts register a tsnet dialer (`ArCoreOptions.tailnet_dial` of
     /// `ar_core_start`). Android has none; R66S runs tailscaled
-    /// outside approuted.
+    /// outside rabbod.
     fn tailnet(self) -> bool {
         matches!(self, Self::Macos | Self::Ios)
     }
@@ -179,7 +179,7 @@ impl Profile {
 
     /// Whether the host sends the flow direct before the core sees it:
     /// the macOS extension's LAN1 hand-off, the R66S firewall's bypass sets
-    /// (a SOCKS client of approuted is not behind them).
+    /// (a SOCKS client of rabbod is not behind them).
     fn host_direct(self, flow: &FlowSpec) -> bool {
         let table = match self {
             Self::Macos => include_str!("conformance/macos-host-direct.txt"),
@@ -243,7 +243,7 @@ fn requires(src: &str, snippets: &[&str]) {
 }
 
 fn intranet_rule(suffix: &str) -> String {
-    format!("AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,approute)),DIRECT")
+    format!("AND,((DOMAIN-SUFFIX,{suffix}),(IN-NAME,rabbo)),DIRECT")
 }
 
 fn apple_mode_markers() -> (String, String) {
@@ -329,7 +329,7 @@ fn router_source() -> &'static RouterSource {
                 "crate::builtin::intranet_rule(suffix)",
             ],
         );
-        let preset = approute_rust::platform::gateway_preset();
+        let preset = rabbo_rust::platform::gateway_preset();
         RouterSource {
             default_rules: preset.rules.to_owned(),
             rule_sets: preset.sets,
@@ -629,7 +629,7 @@ fn config(profile: Profile, rules: &str) -> String {
 
 type Dial = extern "C" fn(u64, *const c_char, u16, i32) -> i32;
 type Dns = extern "C" fn(u64, *const u8, i32, *mut u8, i32) -> i32;
-/// `ArCoreOptions` of include/approute_rust.h.
+/// `ArCoreOptions` of include/rabbo_rust.h.
 #[repr(C)]
 struct ArCoreOptions {
     struct_size: u32,
@@ -875,7 +875,7 @@ fn budget_under_every_profile() {
 fn memory_source_under_every_profile() {
     for profile in Profile::ALL {
         let sampled = Platform::for_target(profile.target()).memory()
-            == approute_rust::platform::MemorySource::Sampled;
+            == rabbo_rust::platform::MemorySource::Sampled;
         assert_eq!(sampled, resilience(profile).memory_sampling, "{profile}");
     }
 }

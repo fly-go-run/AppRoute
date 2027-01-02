@@ -209,7 +209,7 @@ final class NF1ServiceRowsTests: XCTestCase {
         oldProfile.ruleSets.removeAll { ["geosite-anthropic", "geosite-openai", "geosite-gemini"].contains($0.name) }
         var config = ProxyConfiguration(providerConfiguration: nil)
         config.profile = oldProfile
-        config.rules = "# AppRoute 内置默认规则\nRULE-SET,geosite-ai-cn,国内 AI\nRULE-SET,geosite-ai,国外 AI\nMATCH,节点选择\n"
+        config.rules = "# Rabbo 内置默认规则\nRULE-SET,geosite-ai-cn,国内 AI\nRULE-SET,geosite-ai,国外 AI\nMATCH,节点选择\n"
         config.policies = [
             AppPolicy(match: .bundle(identifier: "com.example.a", path: "/A.app"), displayName: "A", action: .proxy(target: "国外 AI")),
             AppPolicy(match: .bundle(identifier: "com.example.b", path: "/B.app"), displayName: "B", action: .proxy(target: "国外 AI · 可回退")),
@@ -238,7 +238,7 @@ final class NF1ServiceRowsTests: XCTestCase {
 
         // Customised geosite-ai target (e.g. REJECT) is preserved on the newly inserted AI rule lines so blocking is never bypassed.
         var blocked = fromLive
-        blocked.rules = "# AppRoute 内置默认规则\nRULE-SET,geosite-ai-cn,国内 AI\nRULE-SET,geosite-ai,REJECT\nMATCH,节点选择\n"
+        blocked.rules = "# Rabbo 内置默认规则\nRULE-SET,geosite-ai-cn,国内 AI\nRULE-SET,geosite-ai,REJECT\nMATCH,节点选择\n"
         let migratedBlocked = try XCTUnwrap(ServiceRouting.migrateForeignAISplit(blocked))
         XCTAssertTrue(migratedBlocked.rules.contains("RULE-SET,geosite-anthropic,REJECT\nRULE-SET,geosite-openai,REJECT\nRULE-SET,geosite-gemini,REJECT\nRULE-SET,geosite-ai,REJECT"))
 

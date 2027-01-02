@@ -2,24 +2,24 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>AppRouteSyncKeyGroup</key>
-	<string>$(AppIdentifierPrefix)$(APPROUTE_APP_BUNDLE_ID).sync</string>
+	<key>RabboSyncKeyGroup</key>
+	<string>$(AppIdentifierPrefix)$(RABBO_APP_BUNDLE_ID).sync</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>
-	<string>AppRoute</string>
+	<string>Rabbo</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>AppRoute 配置</string>
+			<string>Rabbo 配置</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>$(APPROUTE_APP_BUNDLE_ID).configuration</string>
+				<string>$(RABBO_APP_BUNDLE_ID).configuration</string>
 			</array>
 		</dict>
 	</array>
@@ -46,17 +46,17 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>$(APPROUTE_APP_BUNDLE_ID).link</string>
+			<string>$(RABBO_APP_BUNDLE_ID).link</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>approute</string>
+				<string>rabbo</string>
 			</array>
 		</dict>
 		<dict>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>$(APPROUTE_APP_BUNDLE_ID).share-link</string>
+			<string>$(RABBO_APP_BUNDLE_ID).share-link</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>vless</string>
@@ -84,18 +84,18 @@
 				<string>public.json</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>AppRoute 配置</string>
+			<string>Rabbo 配置</string>
 			<key>UTTypeIdentifier</key>
-			<string>$(APPROUTE_APP_BUNDLE_ID).configuration</string>
+			<string>$(RABBO_APP_BUNDLE_ID).configuration</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
-					<string>approute</string>
+					<string>rabbo</string>
 				</array>
 				<key>public.mime-type</key>
 				<array>
-					<string>application/x-approute-configuration</string>
+					<string>application/x-rabbo-configuration</string>
 				</array>
 			</dict>
 		</dict>

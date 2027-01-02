@@ -70,7 +70,7 @@ fn successors<'a>(
 
 impl Sources {
     /// The node names the configuration's own groups and chains point at,
-    /// as written: those of `root` and of its AppRoute profile, not the
+    /// as written: those of `root` and of its Rabbo profile, not the
     /// groups the core adds (自动选择, 节点选择).
     pub fn references(root: &Map<String, Value>) -> BTreeSet<String> {
         let parsed;

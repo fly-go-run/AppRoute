@@ -36,10 +36,10 @@ struct SourcePortAllocator: Sendable {
     }
 }
 
-/// One event from the core (`AppRouteCoreSetEventHandler`): the rule match of a core connection and, when it ends,
+/// One event from the core (`RabboCoreSetEventHandler`): the rule match of a core connection and, when it ends,
 /// its traffic. Decoded from the core's JSON; fields the contract does not name are ignored.
 struct CoreEvent: Decodable, Equatable, Sendable {
-    /// The flow token given to `AppRouteCoreOpenTCPFrom`; events are joined to flows by it.
+    /// The flow token given to `RabboCoreOpenTCPFrom`; events are joined to flows by it.
     var token: UInt64
     var port: UInt16
     /// Unix milliseconds.

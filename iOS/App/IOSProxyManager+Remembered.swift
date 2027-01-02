@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// IUI2: 概览 and 节点 while AppRoute is off show the groups the core listed last time, and a tile in a select group takes the
+/// IUI2: 概览 and 节点 while Rabbo is off show the groups the core listed last time, and a tile in a select group takes the
 /// choice for the next start.
 extension IOSProxyManager {
     /// The groups the pages show: the core's once it has listed them, else the remembered ones (also while connecting, so the
@@ -52,14 +52,14 @@ extension IOSProxyManager {
 }
 
 extension IOSRememberedGroups {
-    /// The app's copy: `Application Support/AppRoute/groups.json` in the app's own container (the review demo keeps it in
+    /// The app's copy: `Application Support/Rabbo/groups.json` in the app's own container (the review demo keeps it in
     /// memory). A choice is handed to the Rust extension through its selection table.
     static func forApp() -> IOSRememberedGroups {
-        #if APPROUTE_REVIEW_DEMO
+        #if RABBO_REVIEW_DEMO
         if IOSDemoLaunch.isActive { return IOSRememberedGroups(store: nil) }
         #endif
         let store = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
-            RememberedGroupsStore(fileURL: $0.appendingPathComponent("AppRoute", isDirectory: true).appendingPathComponent("groups.json"))
+            RememberedGroupsStore(fileURL: $0.appendingPathComponent("Rabbo", isDirectory: true).appendingPathComponent("groups.json"))
         }
         let groups = IOSRememberedGroups(store: store) { group, member in
             IOSPendingSelections(store: IOSAppGroup.defaults).record(group: group, member: member)

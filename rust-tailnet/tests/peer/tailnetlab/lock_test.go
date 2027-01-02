@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"approute.test/peer/lab"
+	"rabbo.test/peer/lab"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tka"
 )
@@ -31,7 +31,7 @@ func TestTailnetLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary)
-	cmd.Env = []string{"HOME=" + t.TempDir(), "APPROUTE_LAB_HOME=" + t.TempDir(), "APPROUTE_LAB_LOCK=1", "APPROUTE_LAB_IP=" + peer.IP.String(), "APPROUTE_LAB_CONTROL=" + c.URL, "APPROUTE_LAB_KEY=" + key}
+	cmd.Env = []string{"HOME=" + t.TempDir(), "RABBO_LAB_HOME=" + t.TempDir(), "RABBO_LAB_LOCK=1", "RABBO_LAB_IP=" + peer.IP.String(), "RABBO_LAB_CONTROL=" + c.URL, "RABBO_LAB_KEY=" + key}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

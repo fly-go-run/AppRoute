@@ -71,7 +71,7 @@ enum IOSNodeEdits {
     }
 
     /// 删除…: the node's line gone. The last node may go only when no running core has to take the result (`allowsNoNode`:
-    /// AppRoute off, or 仅 Tailscale).
+    /// Rabbo off, or 仅 Tailscale).
     static func deleting(_ name: String, from document: IOSNodeDocument, allowsNoNode: Bool) -> Result<IOSNodeDocument, NodeEdit.DeleteRefusal> {
         guard ownsNode(name, in: document) else { return .failure(NodeEdit.DeleteRefusal(text: "只能删除手动添加的节点")) }
         return NodeEdit.deleting([name], from: document, allowsNoNode: allowsNoNode)

@@ -11,11 +11,11 @@ enum EnhancedModeSwitch {
 }
 
 /// What the Settings switch does once the preference is stored (`ProxyController.setEnhancedMode`), as a pure function of
-/// whether AppRoute runs so that "off means off" can be tested.
+/// whether Rabbo runs so that "off means off" can be tested.
 enum EnhancedModeChange: Equatable {
-    /// AppRoute runs: stop and start so the extension reads the setting; the start puts the DNS proxy in line.
+    /// Rabbo runs: stop and start so the extension reads the setting; the start puts the DNS proxy in line.
     case restart
-    /// AppRoute is off: only the preference is stored. The DNS proxy is made sure to be off, never enabled; the next start
+    /// Rabbo is off: only the preference is stored. The DNS proxy is made sure to be off, never enabled; the next start
     /// enables it when the switch is on.
     case keepDNSProxyOff
 
@@ -37,7 +37,7 @@ enum DNSProxyPlan {
     /// - Parameters:
     ///   - isEnabled: a DNS proxy configuration is enabled right now.
     ///   - isOurs: the stored configuration names this app's extension as the provider. Another product's DNS proxy is
-    ///     never switched off by AppRoute.
+    ///     never switched off by Rabbo.
     static func step(switchOn: Bool, isEnabled: Bool, isOurs: Bool) -> Step {
         if switchOn { return isEnabled && isOurs ? .none : .enable }
         return isEnabled && isOurs ? .disable : .none
