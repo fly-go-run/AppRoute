@@ -4,7 +4,7 @@
 
 ## 安装正式版
 
-[下载 Android 0.4.0（ARM64）](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/Rabbo-Android-0.4.0-arm64.apk.sha256)
+[下载 Android 0.4.0（ARM64）](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk.sha256)
 
 已安装调试版或其他签名的自编译版时，请先从右上角选择「导出配置…」，包含节点和订阅并设置密码。确认文件保存在应用外且记得密码后，卸载旧包，再安装正式版并导入。卸载会清除应用数据，Tailscale 需要重新登录。
 

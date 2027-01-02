@@ -14,8 +14,8 @@ settings:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     ENABLE_HARDENED_RUNTIME: YES
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "202701021500"
+    MARKETING_VERSION: "0.2.1"
+    CURRENT_PROJECT_VERSION: "202701021632"
     # The embedded core is a darwin/arm64 c-archive only (scripts/build-core.sh); Release would otherwise also build x86_64 and fail to link.
     ARCHS: arm64
 targets:
@@ -308,8 +308,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(RABBO_IOS_BUNDLE_ID)"
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "18"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "19"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) RABBO_DOCUMENT_ABI"
         SWIFT_OBJC_BRIDGING_HEADER: rust-core/include/rabbo_rust.h
         LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/.build/core-ios"]
@@ -355,8 +355,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(RABBO_IOS_TUNNEL_BUNDLE_ID)"
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "18"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "19"
         RABBO_CORE_OUTPUT: "$(SRCROOT)/.build/core-ios"
         PRODUCT_NAME: PacketTunneliOS
         PRODUCT_MODULE_NAME: PacketTunneliOS

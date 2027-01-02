@@ -1,6 +1,6 @@
 cask "rabbo" do
-  version "0.2.0"
-  sha256 "af9d23c818b2bb94411a3985e9c08241dc23aad5529468eff2dd8b700e237065"
+  version "0.2.1"
+  sha256 "89fb05ac5b2201596933509f7ea6b7473ecdfb4c235a8580ef92010e1f93a020"
 
   url "https://github.com/fly-go-run/Rabbo/releases/download/v#{version}/Rabbo-#{version}-arm64.dmg"
   name "Rabbo"

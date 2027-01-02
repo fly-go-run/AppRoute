@@ -14,9 +14,9 @@
 
 | 版本 | ARM64（R66S、树莓派等） | AMD64（x86_64） |
 | --- | --- | --- |
-| Rust | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/rabbod-rs-linux-arm64) | [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.0/rabbod-rs-linux-amd64) |
+| Rust | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-arm64) | [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-amd64) |
 
-从 [v0.2.0 发布页](https://github.com/fly-go-run/Rabbo/releases/tag/v0.2.0) 下载同名 `.sha256` 文件，在下载目录执行 `sha256sum -c 文件名.sha256`。Rust 文件名含 `-rs-`。安装前请准备节点和控制器密钥，按第 5 节验证配置。下文的服务文件以 `rabbod` 为程序名。
+从 [v0.2.1 发布页](https://github.com/fly-go-run/Rabbo/releases/tag/v0.2.1) 下载同名 `.sha256` 文件，在下载目录执行 `sha256sum -c 文件名.sha256`。Rust 文件名含 `-rs-`。安装前请准备节点和控制器密钥，按第 5 节验证配置。下文的服务文件以 `rabbod` 为程序名。
 
 如需从源码自行交叉编译，请先安装第 5 节列出的工具和对应的 Rust target，然后在仓库根目录执行以下命令。
 

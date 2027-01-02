@@ -66,6 +66,20 @@ struct FlowRecovery {
         precondition(signal.wait(timeout: .now() + 6) == .success)
     }
 
+    /// Descriptors of a finished flow close a little later on other queues.
+    /// Wait until the count holds still, so none closes during a check.
+    static func settledDescriptors() -> Int {
+        var count = FlowDescriptors.count()!, still = 0
+        for _ in 0..<500 where still < 20 {
+            usleep(10_000)
+            let now = FlowDescriptors.count()!
+            still = now == count ? still + 1 : 0
+            count = now
+        }
+        precondition(still == 20)
+        return count
+    }
+
     static func halfClose() {
         var pair = [Int32](repeating: 0, count: 2)
         precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
@@ -188,6 +202,7 @@ struct FlowRecovery {
         log.start()
         monitor.record(.startup)
         log.flush()
+        _ = settledDescriptors()
         var spare: [Int32] = []
         while true {
             let fd = open("/dev/null", O_RDONLY)
@@ -211,13 +226,7 @@ struct FlowRecovery {
         precondition(detail.contains(#""soft":256"#) && detail.contains(#""transport":"udp""#))
         print("PASS TCP and UDP report EMFILE with 256 descriptors")
 
-        // Async teardown from warm-up can overlap the first sample.
-        // Use the lowest observed count to avoid budgeting a transient fd.
-        var baseline = FlowDescriptors.count()!
-        for _ in 0..<20 {
-            usleep(10_000)
-            baseline = min(baseline, FlowDescriptors.count()!)
-        }
+        let baseline = settledDescriptors()
         func checkReleased() {
             // The source cancellation handler may run just after onFinish.
             for _ in 0..<100 {
