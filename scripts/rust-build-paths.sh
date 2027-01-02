@@ -21,12 +21,16 @@ hide_build_paths() {
 }
 
 # Inspect the files that ship: one path below the home folder fails the build.
+# Rust's macOS standard library was itself built below /Users/runner, which is
+# also the home folder on GitHub's Mac runners; its paths are not this machine's.
 check_build_paths() {
-  local file
+  local file found
   for file in "$@"; do
-    if LC_ALL=C grep -aqF -- "$HOME/" "$file"; then
+    found="$(LC_ALL=C grep -aoE -- "$HOME/[A-Za-z0-9_./@+-]*" "$file" \
+      | LC_ALL=C grep -vF -- "/Users/runner/work/rust/rust/" | sort -u | head -5)" || true
+    if [[ -n "$found" ]]; then
       echo "$file holds paths of this machine, for example:" >&2
-      LC_ALL=C grep -aoE -- "$HOME/[A-Za-z0-9_./@+-]+" "$file" | sort -u | head -5 >&2 || true
+      printf '%s\n' "$found" >&2
       return 1
     fi
   done
