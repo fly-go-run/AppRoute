@@ -32,10 +32,14 @@ final class AgentCommandLineTests: XCTestCase {
 
     func testWrongUsageIsRefusedBeforeTheAppIsAsked() {
         XCTAssertEqual(failure("bogus"), .unknownCommand)
-        XCTAssertEqual(failure("use", "节点选择", "香港"), .unknownCommand, "write commands do not exist yet")
+        XCTAssertEqual(failure("rule"), .unknownCommand)
+        XCTAssertEqual(failure("rule", "drop"), .unknownCommand)
         for arguments in [["why"], ["test"], ["test", " "], ["test", "a", "b"], ["status", "x"], ["status", "--udp"], ["why", "a.com", "--limit", "3"],
                           ["log", "--limit"], ["log", "--limit", "0"], ["log", "--limit", "1001"], ["log", "--limit", "many"],
-                          ["log", "--limit", "1", "--limit", "2"], ["why", "a.com", "--udp=yes"], ["status", "-x"], ["status", "--nope"], ["--limit", "3"]] {
+                          ["log", "--limit", "1", "--limit", "2"], ["why", "a.com", "--udp=yes"], ["status", "-x"], ["status", "--nope"], ["--limit", "3"],
+                          ["mode", "off"], ["use", "节点选择"], ["rule", "move", "DOMAIN,a.com,DIRECT"], ["rule", "move", "DOMAIN,a.com,DIRECT", "0"],
+                          ["rule", "add", "DOMAIN,a.com,DIRECT", "--window", "29"], ["rule", "add", "DOMAIN,a.com,DIRECT", "--window", "601"],
+                          ["app", "set", "Safari", "off"], ["app", "set", "Safari", "proxy", "--strict"], ["keep"], ["keep", "c1", "--yes"]] {
             XCTAssertThrowsError(try AgentCommandLine(arguments), "\(arguments)") { XCTAssertEqual(($0 as? AgentFailure)?.code, .badRequest, "\(arguments)") }
         }
     }
@@ -47,6 +51,37 @@ final class AgentCommandLineTests: XCTestCase {
                 XCTAssertFalse(AgentResponse.failure($0 as! AgentFailure).json.encoded.contains("secret"), "\(arguments)")
             }
         }
+    }
+
+    func testWriteCommands() throws {
+        XCTAssertEqual(try request("rule", "add", "DOMAIN-SUFFIX,a.com,AI", "--at", "2", "--dry-run", "--no-wait", "--window=60"),
+                       AgentRequest(command: "rule add", args: ["rule": "DOMAIN-SUFFIX,a.com,AI", "at": 2, "dry-run": true, "no-wait": true, "window": 60]))
+        XCTAssertEqual(try AgentQuery(request("rule", "move", "DOMAIN,a.com,AI", "3")), .write(.moveRule("DOMAIN,a.com,AI", to: 3), .init()))
+        XCTAssertEqual(try AgentQuery(request("keep", "c1", "--verify", "a.com", "--verify", "b.com:8443")), .keep("c1", verify: ["a.com", "b.com:8443"]))
+        XCTAssertEqual(try AgentQuery(request("app", "set", "Safari", "proxy", "--target", "AI", "--strict", "on")),
+                       .write(.setApp("Safari", policy: "proxy", target: "AI", strict: true), .init()))
+        // Nothing skips the owner's yes, whatever it is called.
+        for command in AgentCommand.all {
+            for word in ["yes", "force", "confirm", "allow", "no-confirm", "no-window"] { XCTAssertFalse(command.known.contains(word), command.name) }
+        }
+        // Each one that changes something can be tried first.
+        for command in AgentCommand.all where command.changesSomething { XCTAssertTrue(command.known.isSuperset(of: ["dry-run", "window", "no-wait"]), command.name) }
+        XCTAssertEqual(Set(AgentCommand.all.filter { !$0.changesSomething && !$0.isLocal }.map(\.name)),
+                       ["status", "nodes", "groups", "rules", "subs", "apps", "connections", "log", "test", "why", "sub refresh", "ruleset refresh", "keep", "revert"])
+    }
+
+    func testAddressesComeFromStandardInputOnly() throws {
+        func line(_ arguments: [String], input: String) throws -> AgentCommandLine.Action { try AgentCommandLine(arguments, input: { () throws(AgentFailure) in input }).action }
+        guard case let .ask(request) = try line(["sub", "add", "--name", "A"], input: "https://a.example/secret") else { return XCTFail("no request") }
+        let query = try AgentQuery(request)
+        XCTAssertEqual(query, .write(.addSubscription(.init(value: "https://a.example/secret"), name: "A", interval: nil), .init()))
+        XCTAssertFalse("\(query)".contains("secret"))
+        XCTAssertFalse(String(reflecting: query).contains("secret"))
+        XCTAssertEqual(failure("sub", "add"), .badRequest, "nothing was piped in")
+        XCTAssertEqual(failure("sub", "add", "https://a.example/secret"), .badRequest)
+        XCTAssertEqual(failure("sub", "edit", "A", "--url=https://a.example/secret"), .badRequest)
+        // Without --url standard input is left alone.
+        XCTAssertEqual(try line(["sub", "edit", "A", "--name", "B"], input: "ignored"), .ask(AgentRequest(command: "sub edit", args: ["sub": "A", "name": "B"])))
     }
 
     // MARK: The line on the socket
@@ -88,6 +123,8 @@ final class AgentCommandLineTests: XCTestCase {
         func status(_ code: AgentFailure.Code) -> Int32 { AgentExit.status(for: AgentResponse.failure(.init(code: code, message: "", hint: nil)).json) }
         XCTAssertEqual(AgentExit.status(for: AgentResponse.success([:]).json), 0)
         XCTAssertEqual([.notFound, .ambiguous, .busy, .versionMismatch].map(status), [1, 1, 1, 1])
+        XCTAssertEqual([.invalidRule, .conflict, .declined, .verifyFailed].map(status), [1, 1, 1, 1])
+        XCTAssertEqual(status(.needsConfirmation), 4)
         XCTAssertEqual([.badRequest, .unknownCommand].map(status), [2, 2])
         XCTAssertEqual([.notRunning, .sandboxBlocked, .noResponse].map(status), [3, 3, 3])
         XCTAssertEqual(AgentExit.status(for: AgentJSON(parsing: Data(#"{"ok":false,"error":{"code":"from_the_future"}}"#.utf8))!), 1)

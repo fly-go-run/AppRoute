@@ -84,7 +84,7 @@ struct TailscaleSettings: View {
                 }
             }
             if let failure {
-                Text(failure).foregroundStyle(.secondary)
+                Text(failure.inAppLanguage).foregroundStyle(.secondary)
             }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {

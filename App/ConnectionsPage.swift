@@ -340,11 +340,11 @@ private struct ConnectionsList: View {
                 }
                 Spacer(minLength: 8)
                 if let query = previewQuery {
-                    Button { startPreview(query, nil, .tcp, previewApps) } label: { Text("试算 " + query.host).lineLimit(1).truncationMode(.middle) }
+                    Button { startPreview(query, nil, .tcp, previewApps) } label: { Text("试算 \(query.host)").lineLimit(1).truncationMode(.middle) }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
-                        .accessibilityLabel("试算 " + query.host)
+                        .accessibilityLabel("试算 \(query.host)")
                 }
             }
             .font(.system(size: 12))

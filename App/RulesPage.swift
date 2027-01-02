@@ -98,7 +98,7 @@ struct RulesPage: View {
     var body: some View {
         Group {
             if let error = controller.configurationLoadError {
-                ContentUnavailableView("无法读取配置", systemImage: "doc.text", description: Text(error))
+                ContentUnavailableView("无法读取配置", systemImage: "doc.text", description: Text(error.inAppLanguage))
             } else if !controller.isConfigurationLoaded {
                 ProgressView().controlSize(.small)
             } else {
@@ -174,11 +174,11 @@ struct RulesPage: View {
                               showsExternalForReview: LaunchOptions.isFixture && LaunchOptions.show == "rule-text-external",
                               apply: applyRuleText)
             case .systemDirect:
-                BuiltinDirectSheet(title: "登录页检测与系统服务", lines: BuiltinDirect.captiveHosts + BuiltinDirect.systemRules.map(Self.systemRuleText))
+                BuiltinDirectSheet(title: String(localized: "登录页检测与系统服务"), lines: BuiltinDirect.captiveHosts + BuiltinDirect.systemRules.map(Self.systemRuleText))
             case .localNetwork:
-                BuiltinDirectSheet(title: "本地网络", lines: BuiltinDirect.localNetworkRanges.map { range in
-                    range == "fc00::/7" ? "\(range)，不含 \(BuiltinDirect.localNetworkExcluded)" : range
-                }, note: "端口 53 除外")
+                BuiltinDirectSheet(title: String(localized: "本地网络"), lines: BuiltinDirect.localNetworkRanges.map { range in
+                    range == "fc00::/7" ? String(localized: "\(range)，不含 \(BuiltinDirect.localNetworkExcluded)") : range
+                }, note: String(localized: "端口 53 除外"))
             case .intranet:
                 IntranetDomainsSheet { list in
                     await controller.saveRules(controller.configuration.rules,
@@ -198,12 +198,12 @@ struct RulesPage: View {
         .alert("无法保存", isPresented: Binding(get: { isActive && pageProblem != nil }, set: { if !$0 && isActive { problem = nil } })) {
             Button("好") {}
         } message: {
-            Text(pageProblem ?? "")
+            Text(pageProblem?.inAppLanguage ?? "")
         }
         .alert("无法导入", isPresented: Binding(get: { isActive && importProblem != nil }, set: { if !$0 && isActive { importProblem = nil } })) {
             Button("好") {}
         } message: {
-            Text(importProblem ?? "")
+            Text(importProblem?.inAppLanguage ?? "")
         }
         .confirmationDialog("删除规则集「\(deletingSet ?? "")」？", isPresented: Binding(get: { deletingSet != nil }, set: { if !$0 { deletingSet = nil } })) {
             Button("删除", role: .destructive) {
@@ -288,7 +288,7 @@ struct RulesPage: View {
         let matchTarget = document.importedRules == nil ? document.matchTarget : nil
         let matchLabel = matchTarget.map { targetState.targets(visible: pageIsActive).closedLabel(for: $0) }
         let matchMenuContent: AnyView? = matchTarget.map { match in
-            AnyView(targetPickerMenuItems(match, label: "其他流量的目标") { target in commit { $0.setMatchTarget(target) } })
+            AnyView(targetPickerMenuItems(match, label: String(localized: "其他流量的目标")) { target in commit { $0.setMatchTarget(target) } })
         }
 
         return ScrollViewReader { proxy in
@@ -399,10 +399,10 @@ struct RulesPage: View {
         return HStack(spacing: 12) {
             CalmSegmentedPill(
                 items: [
-                    .init(value: NavigationModel.RulesTab.services, label: "分流策略"),
-                    .init(value: NavigationModel.RulesTab.custom, label: "自定义规则", count: customCount),
-                    .init(value: NavigationModel.RulesTab.sets, label: "规则集与内置", count: setsCount),
-                    .init(value: NavigationModel.RulesTab.modules, label: "模块", count: controller.configuration.modules.count),
+                    .init(value: NavigationModel.RulesTab.services, label: String(localized: "分流策略")),
+                    .init(value: NavigationModel.RulesTab.custom, label: String(localized: "自定义规则"), count: customCount),
+                    .init(value: NavigationModel.RulesTab.sets, label: String(localized: "规则集与内置"), count: setsCount),
+                    .init(value: NavigationModel.RulesTab.modules, label: String(localized: "模块"), count: controller.configuration.modules.count),
                 ],
                 selection: $nav.rulesTab
             )
@@ -579,29 +579,29 @@ struct RulesPage: View {
     /// The matched rule and the exit, in the text colours: only delay is coloured (MW1).
     private static func formatPreviewSummary(_ result: RoutePreviewResult) -> (rule: String, exit: String) {
         if result.handling == .direct {
-            let reason = result.reason == FlowReason.localNetwork ? "内置本地网络直连" : "系统直连"
-            return (reason, "直连")
+            let reason = result.reason == FlowReason.localNetwork ? String(localized: "内置本地网络直连") : String(localized: "系统直连")
+            return (reason, String(localized: "直连"))
         }
         let ruleText: String = {
             let kind = result.rule ?? ""
             let payload = result.rulePayload ?? ""
             if kind == "RuleSet", !payload.isEmpty {
-                return "规则集 · \(DefaultProfile.ruleSetTitles[payload] ?? payload)"
+                return String(localized: "规则集 · \(DefaultProfile.ruleSetTitles[payload] ?? payload)")
             }
-            if kind == "Match" { return "兜底规则" }
+            if kind == "Match" { return String(localized: "兜底规则") }
             if !kind.isEmpty && !payload.isEmpty { return "\(kind) · \(payload)" }
             if !kind.isEmpty { return kind }
-            return "规则匹配"
+            return String(localized: "规则匹配")
         }()
         let lastHop = result.chain?.last ?? ""
         let exitText: String = {
             switch lastHop {
             case RoutingRules.direct, "":
-                return result.outcome == "reject" ? "拦截" : (result.outcome == "direct" ? "直连" : "默认出口")
+                return result.outcome == "reject" ? String(localized: "拦截") : (result.outcome == "direct" ? String(localized: "直连") : String(localized: "默认出口"))
             case RoutingRules.reject:
-                return "拦截"
+                return String(localized: "拦截")
             default:
-                return NodeFlag.prefixed(SubscriptionNodeNames.displayName(lastHop))
+                return NodeFlag.prefixed(ProxyTypeLabel.displayName(lastHop))
             }
         }()
         return (ruleText, exitText)
@@ -622,8 +622,8 @@ struct RulesPage: View {
                     ForEach(Array(groups.enumerated()), id: \.element) { index, name in
                         if index > 0 { CalmDivider(inset: 12) }
                         ChevronRow(inset: 12, minHeight: 42, action: { nav.showGroup(name) }, trailing: {
-                            StatusBadge(word: "没有节点", help: "「\(name)」没有节点，流量会被拦截", blocksTraffic: true)
-                        }, label: { Text(name).font(.system(size: 13)) })
+                            StatusBadge(word: String(localized: "没有节点"), help: String(localized: "「\(ProxyTypeLabel.displayName(name))」没有节点，流量会被拦截"), blocksTraffic: true)
+                        }, label: { Text(ProxyTypeLabel.displayName(name)).font(.system(size: 13)) })
                     }
                 }
                 .surface()
@@ -633,7 +633,7 @@ struct RulesPage: View {
 
     private func importedSection(_ document: RulesDocument, count: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            modeHeader("导入的规则").padding(.horizontal, 4)
+            modeHeader(String(localized: "导入的规则")).padding(.horizontal, 4)
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     RuleRowIcon(systemName: "doc.plaintext")
@@ -670,8 +670,8 @@ struct RulesPage: View {
             HStack(spacing: 8) {
                 CalmSegmentedPill(
                     items: [
-                        .init(value: CustomEditorMode.list, label: "列表"),
-                        .init(value: CustomEditorMode.raw, label: "纯文本"),
+                        .init(value: CustomEditorMode.list, label: String(localized: "列表")),
+                        .init(value: CustomEditorMode.raw, label: String(localized: "纯文本")),
                     ],
                     selection: $customMode
                 )
@@ -686,7 +686,7 @@ struct RulesPage: View {
                         .controlSize(.small)
                     }
                     // The system's prominent button: no drawn shape with a radius of its own (MW1).
-                    Button(inlineRawSaving ? "应用中…" : "应用") {
+                    Button(inlineRawSaving ? "应用中…" : String(localized: "应用|apply", defaultValue: "应用")) {
                         saveInlineRawText()
                     }
                     .buttonStyle(.borderedProminent)
@@ -756,7 +756,7 @@ struct RulesPage: View {
 
                     HStack {
                         if let inlineRawError {
-                            Text(inlineRawError)
+                            Text(inlineRawError.inAppLanguage)
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         } else {
@@ -806,7 +806,7 @@ struct RulesPage: View {
             if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if showHeader {
-                        modeHeader("自定义规则").padding(.horizontal, 4)
+                        modeHeader(String(localized: "自定义规则")).padding(.horizontal, 4)
                     }
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -830,20 +830,20 @@ struct RulesPage: View {
                 .padding(.horizontal, 4)
             VStack(spacing: 0) {
                 if !policies.isEmpty {
-                    RuleActionRow(title: "应用策略", subtitle: "按应用单独指定的联网方式优先级最高", icon: "app.badge", value: "\(policies.count) 个应用") {
+                    RuleActionRow(title: String(localized: "应用策略"), subtitle: String(localized: "按应用单独指定的联网方式优先级最高"), icon: "app.badge", value: String(localized: "\(policies.count) 个应用")) {
                         nav.page = .apps
                     }
                     CalmDivider(inset: 44)
                 }
-                RuleActionRow(title: "登录页检测与系统服务", subtitle: "Wi-Fi 认证页与 macOS 必要系统服务", icon: "wifi", value: "\(BuiltinDirect.count) 条") {
+                RuleActionRow(title: String(localized: "登录页检测与系统服务"), subtitle: String(localized: "Wi-Fi 认证页与 macOS 必要系统服务"), icon: "wifi", value: String(localized: "\(BuiltinDirect.count) 条")) {
                     sheet = .systemDirect
                 }
                 CalmDivider(inset: 44)
-                RuleActionRow(title: "本地网络", subtitle: "局域网与保留网段直接连通", icon: "network", value: "\(BuiltinDirect.localNetworkRanges.count) 条") {
+                RuleActionRow(title: String(localized: "本地网络"), subtitle: String(localized: "局域网与保留网段直接连通"), icon: "network", value: String(localized: "\(BuiltinDirect.localNetworkRanges.count) 条")) {
                     sheet = .localNetwork
                 }
                 CalmDivider(inset: 44)
-                RuleActionRow(title: "内网域名", subtitle: "公司或私有域名后缀直连", icon: "building.2", value: IntranetDomainList.countText(user: intranetDomains)) {
+                RuleActionRow(title: String(localized: "内网域名"), subtitle: String(localized: "公司或私有域名后缀直连"), icon: "building.2", value: IntranetDomainList.countText(user: intranetDomains)) {
                     sheet = .intranet
                 }
             }
@@ -852,12 +852,12 @@ struct RulesPage: View {
     }
 
     private func ownRuleSetsSection(_ own: [RuleSetRow]) -> some View {
-        let filtered = own.filter { matchesQuery($0.title, $0.name, $0.target, $0.help) }
+        let filtered = own.filter { matchesQuery($0.title, $0.name, $0.target, Self.targetText($0.target), $0.help) }
         return Group {
             if !isSearching || !filtered.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        modeHeader("我的规则集").id("rule-sets")
+                        modeHeader(String(localized: "我的规则集")).id("rule-sets")
                         if !own.isEmpty {
                             Text("\(filtered.count) 个")
                                 .font(.system(size: 11))
@@ -868,7 +868,7 @@ struct RulesPage: View {
                     .padding(.horizontal, 4)
 
                     if filtered.isEmpty {
-                        RuleActionRow(title: "添加远程规则集…", subtitle: "支持 mihomo / Surge / Clash 规则集 URL", icon: "tray.and.arrow.down") {
+                        RuleActionRow(title: String(localized: "添加远程规则集…"), subtitle: String(localized: "支持 mihomo / Surge / Clash 规则集 URL"), icon: "tray.and.arrow.down") {
                             sheet = .addRuleSet
                         }
                         .surface()
@@ -933,7 +933,7 @@ struct RulesPage: View {
 
     private var missingDefaultSetsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            modeHeader("规则集").padding(.horizontal, 4)
+            modeHeader(String(localized: "规则集")).padding(.horizontal, 4)
             HStack(spacing: 12) {
                 RuleRowIcon(systemName: "arrow.uturn.backward.circle")
                 Text("没有找到默认规则集").font(.system(size: 13)).foregroundStyle(.secondary)
@@ -950,7 +950,7 @@ struct RulesPage: View {
 
     /// Search-mode subset of built-in rules.
     @ViewBuilder private func builtinRulesSection(_ document: RulesDocument, policies: [AppPolicy], builtin: [RuleSetRow]) -> some View {
-        let filtered = builtin.filter { matchesQuery($0.title, $0.name, $0.target, $0.help) }
+        let filtered = builtin.filter { matchesQuery($0.title, $0.name, $0.target, Self.targetText($0.target), $0.help) }
         if !filtered.isEmpty {
             builtinRuleSetsCard(filtered, failed: [])
         }
@@ -962,7 +962,7 @@ struct RulesPage: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             if let help = controller.outboundMode.rulesBadgeHelp {
-                StatusBadge(word: "不生效", help: help).font(.subheadline).fontWeight(.regular)
+                StatusBadge(word: String(localized: "不生效"), help: help).font(.subheadline).fontWeight(.regular)
             }
         }
     }
@@ -971,9 +971,9 @@ struct RulesPage: View {
 
     private static func targetText(_ target: String) -> String {
         switch target {
-        case RoutingRules.direct: return "直连"
-        case RoutingRules.reject: return "拦截"
-        default: return SubscriptionNodeNames.displayName(target)
+        case RoutingRules.direct: return String(localized: "直连")
+        case RoutingRules.reject: return String(localized: "拦截")
+        default: return ProxyTypeLabel.displayName(target)
         }
     }
 
@@ -1046,11 +1046,11 @@ struct RulesPage: View {
                     StatusBadge(word: issue.word, help: targetState.targets(visible: pageIsActive).targetNote(for: rule.target, emptyGroups: Set(controller.groupIssues)) ?? issue.word,
                                 blocksTraffic: true)
                 } else if BuiltinDirect.isShadowedByLocalNetwork(rule) {
-                    StatusBadge(word: "被内置规则接管", help: "本地网络的流量由内置规则直连，这条规则不会生效")
+                    StatusBadge(word: String(localized: "被内置规则接管"), help: String(localized: "本地网络的流量由内置规则直连，这条规则不会生效"))
                 } else if BuiltinDirect.isShadowedByIntranet(rule, user: intranetDomains) {
-                    StatusBadge(word: "被内置规则接管", help: "内网域名由内置规则直连，这条规则只对严格模式的应用生效")
+                    StatusBadge(word: String(localized: "被内置规则接管"), help: String(localized: "内网域名由内置规则直连，这条规则只对严格模式的应用生效"))
                 }
-                targetPicker(rule.target, label: "\(rule.matchText) 的目标") { target in
+                targetPicker(rule.target, label: String(localized: "\(rule.matchText) 的目标")) { target in
                     if let changed = rule.with(target: target) { commit { $0.replaceCustom(at: row.id, with: changed) } }
                 }
             case let .raw(text):
@@ -1088,12 +1088,12 @@ struct RulesPage: View {
         var byTarget: [String: [RulesDocument.RuleSetLine]] = [:]
         for set in document.ruleSets { byTarget[set.target, default: []].append(set) }
         return byTarget.compactMapValues { lines in
-            guard let target = lines.first?.target else { return nil }
+            guard let target = (lines.first?.target).map(ProxyTypeLabel.displayName) else { return nil }
             let names = lines.compactMap { DefaultProfile.ruleSetTitles[$0.name] ?? $0.name }
                 .filter { !$0.contains("IP") && !$0.hasPrefix(target) && !target.hasPrefix($0) }
             if !names.isEmpty { return names.joined(separator: " · ") }
             let count = lines.compactMap { sets.providers[$0.name]?.ruleCount }.reduce(0, +)
-            return count > 0 ? "\(count) 条规则" : nil
+            return count > 0 ? String(localized: "\(count) 条规则", locale: AppLanguage.numbers) : nil
         }
     }
 
@@ -1112,7 +1112,7 @@ struct RulesPage: View {
             } else if let word = row.skippedWord, let note = row.skippedNote {
                 StatusBadge(word: word, help: note)
             }
-            targetPicker(row.target, label: "\(row.title) 的目标") { target in commit { $0.setRuleSetTarget(name: row.name, to: target) } }
+            targetPicker(row.target, label: String(localized: "\(row.title) 的目标")) { target in commit { $0.setRuleSetTarget(name: row.name, to: target) } }
         }
         // One grey fact under the title, the count; the set's own name and its age are the tooltip (MW1: no `·` or comma chains).
         let titleBlock = VStack(alignment: .leading, spacing: 4) {
@@ -1164,7 +1164,7 @@ struct RulesPage: View {
     }
 
     private func invalidBadge(_ message: String) -> some View {
-        StatusBadge(word: "无效", help: message)
+        StatusBadge(word: String(localized: "无效"), help: message)
     }
 
     private static func rawRuleType(_ line: String) -> String {
@@ -1402,7 +1402,7 @@ private struct RawRuleSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                TextField("规则", text: $text, axis: .vertical)
+                TextField(String(localized: "规则|one", defaultValue: "规则"), text: $text, axis: .vertical)
                     .font(.system(.body, design: .monospaced))
                     .autocorrectionDisabled()
                     .lineLimit(1...3)

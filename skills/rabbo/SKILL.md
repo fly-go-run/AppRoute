@@ -1,13 +1,13 @@
 ---
 name: rabbo
-description: 查看和诊断本机的代理工具 Rabbo：现在走哪个节点、延迟、策略组、规则、订阅、应用策略，以及某个网站或 App 为什么连不上、走了哪条规则。Inspect and diagnose Rabbo, the per-app proxy on this Mac. Use it for the current node, latency, groups, rules, subscriptions and app policies, or to find out why a host or an app cannot connect and which rule it matched.
+description: 查看、诊断和修改本机的代理工具 Rabbo：现在走哪个节点、延迟、策略组、规则、订阅、应用策略，某个网站或 App 为什么连不上，以及切换节点、加规则、加订阅。Inspect, diagnose and change Rabbo, the per-app proxy on this Mac. Use it for the current node, latency, groups, rules, subscriptions and app policies, to find out why a host or an app cannot connect, or to switch nodes, add rules, nodes and subscriptions.
 ---
 
 # rabbo
 
-Rabbo 是这台 Mac 上按应用分流的代理。`rabbo` 只查看和诊断，不改设置。要改节点、订阅、规则或应用策略，请用户在 Rabbo 里操作。
+Rabbo 是这台 Mac 上按应用分流的代理。用 `rabbo` 查看、诊断和修改它。
 
-不要读取或修改 `configuration.json`：它只是备份，改了不生效，里面还有密钥。
+不要读取或修改 `configuration.json`：它只是备份，改了不生效，里面还有密钥。没有命令的事，请用户在 Rabbo 里操作。
 
 `rabbo` 不一定在 `PATH` 里，完整路径是 `Rabbo.app/Contents/Helpers/rabbo`。Rabbo 没运行时，它会在后台启动 Rabbo，只出现在菜单栏。它不会打开代理开关。
 
@@ -35,6 +35,56 @@ Rabbo 是这台 Mac 上按应用分流的代理。`rabbo` 只查看和诊断，�
 - 以 `-` 开头的名称放在 `--` 后面：`rabbo test -- "-香港"`。
 - `--text` 输出给人看的文字。
 
+## 修改
+
+你的网络可能就经过 Rabbo，改错了会断。所以影响流量的改动先生效 180 秒，没有 `keep` 就自动撤回。
+
+1. 先加 `--dry-run`：编译这项改动，但不应用。看 `changes`、`needsConfirmation` 和 `preview`。
+2. 去掉 `--dry-run` 再运行。`state` 是 `pending` 时，记下 `change`（改动编号）和 `deadline`；是 `kept` 时已经生效，不用再做什么。
+3. 看到上一步的结果之后，**单独**运行 `rabbo keep c1a2b3 --verify api.example.com`。`--verify` 填你自己的 API 主机，可以写多个。
+
+`keep` 不能和修改写在同一条 shell 命令里（`&&`、`;`、脚本都不行），否则断网时也会执行，保护就没有了。它会新建连接检查；不通时返回 `verify_failed`，改动到期自动撤回。已有的连接保留原来的路由，它能用不说明新连接能用。
+
+| 命令 | 作用 |
+|---|---|
+| `rabbo use "节点选择" "香港 01"` | 在策略组里选一个成员 |
+| `rabbo mode rule` | 出站模式：`rule`、`global`、`direct` |
+| `rabbo rule add "DOMAIN-SUFFIX,example.com,节点选择" --at 1` | 加一条自定义规则，默认放在最前 |
+| `rabbo rule move "DOMAIN-SUFFIX,example.com,节点选择" 3` | 移到第 3 条 |
+| `rabbo rule remove "DOMAIN-SUFFIX,example.com,节点选择"` | 删除；照 `rabbo rules` 列出的写 |
+| `rabbo group add "工作" --type select --member "香港 01" --member "节点选择"` | 加策略组；类型另有 `url-test`、`fallback` |
+| `rabbo group edit "工作" --add "日本 01" --drop "香港 01"` | 增减成员，`--type` 改类型 |
+| `rabbo group remove "工作"` | 删除策略组；正被规则或应用使用时拒绝 |
+| `rabbo app set Safari proxy --target "工作" --strict on` | 应用策略：`follow`（跟随默认）、`direct`、`proxy`、`block` |
+| `rabbo node add < link.txt` | 从分享链接加节点 |
+| `rabbo node rename "香港 01" "香港"` | 重命名手动添加的节点 |
+| `rabbo node remove "香港"` | 删除手动添加的节点 |
+| `rabbo sub add --name "机场" --interval 86400 < url.txt` | 加订阅 |
+| `rabbo sub edit "机场" --name "备用" --url < url.txt` | 改订阅；要换地址才写 `--url` |
+| `rabbo sub refresh "机场"` | 更新订阅 |
+| `rabbo sub remove "机场"` | 删除订阅 |
+| `rabbo ruleset add "广告" --target REJECT < url.txt` | 加规则集；类型和格式自动识别，也可用 `--type`、`--format` |
+| `rabbo ruleset edit "广告" --target DIRECT` | 改规则集；要换地址才写 `--url` |
+| `rabbo ruleset refresh "广告"` | 更新规则集 |
+| `rabbo ruleset remove "广告"` | 删除自己加的规则集 |
+| `rabbo keep c1a2b3` | 检查通过后保留 |
+| `rabbo revert c1a2b3` | 立即撤回还没保留的改动 |
+| `rabbo undo c1a2b3` | 撤销已保留的改动，编号在 `rabbo log` 里；之后又改过就返回 `conflict` |
+
+- 地址和分享链接只从标准输入读，不要写在参数里，也不要用 `echo` 写进命令：shell 历史和进程列表会留下它。用文件，或请用户自己粘贴。
+- 修改命令都可以加 `--dry-run`、`--window 300`（30 到 600 秒）和 `--no-wait`。
+- 同一时间只能有一项改动等待保留，其他的返回 `busy`。
+- `preview` 只统计内核最近记得的连接，是样本：`sampled` 个主机里有 `moved` 个会换出口。`preview` 是 `null` 说明 Rabbo 关着，改动直接生效。
+- `conflicts` 列出没有撤回的项，因为用户后来又改过它们。
+
+### 需要用户确认
+
+这些操作要用户在 Rabbo 里点「允许」：新增或修改节点、订阅、规则集的地址；删除节点或订阅；切到直连；取消严格模式或拦截；让应用或策略组改走直连。
+
+命令最多等 120 秒。等待前先告诉用户去看 Rabbo。加 `--no-wait` 会立即返回 `needs_confirmation` 和改动编号，之后用 `rabbo status` 的 `change` 看进展；用户允许后同样要在期限内 `keep`。
+
+没有跳过确认的参数。用户拒绝或没有回应时返回 `declined`，不要重试，先问用户。
+
 ## 输出
 
 标准输出是一个 JSON 对象；只有 `guide` 直接输出这份说明。
@@ -43,6 +93,8 @@ Rabbo 是这台 Mac 上按应用分流的代理。`rabbo` 只查看和诊断，�
 - 失败：`{"ok":false,"error":{"code":"…","message":"…","hint":"…"}}`，`hint` 是下一步。
 - 列表是 `{"items":[…],"total":N}`。`items` 比 `total` 少，说明被 `--limit` 截断了。
 - `null` 表示不知道，不是 0，也不是没有。
+- `status` 的 `exit` 是没有命中其他规则的连接的出口。直接指向节点、`DIRECT` 或 `REJECT` 时，`group` 是 `null`，看 `node`。
+- `status` 的 `change` 是正在等待的改动：`id`、`command`、`state`、`deadline`；没有时是 `null`。
 - `nodes` 和 `groups` 带 `live`。它是 `false` 时内核没在运行，列出的是已保存的内容，没有延迟和当前选择。
 
 | 退出码 | 含义 |
@@ -51,6 +103,7 @@ Rabbo 是这台 Mac 上按应用分流的代理。`rabbo` 只查看和诊断，�
 | 1 | 被拒绝或失败 |
 | 2 | 用法错误 |
 | 3 | Rabbo 不可用 |
+| 4 | 等待用户确认 |
 
 | `code` | 含义和处理 |
 |---|---|
@@ -59,7 +112,12 @@ Rabbo 是这台 Mac 上按应用分流的代理。`rabbo` 只查看和诊断，�
 | `no_response` | Rabbo、内核或系统扩展没有回答 |
 | `not_found` | 没有这个节点、组或应用 |
 | `ambiguous` | 有重名。从 `candidates` 里选一个完整名称再试，不要猜 |
-| `busy` | 同时进行的请求太多，稍后再试 |
+| `busy` | 上一项改动还没结束，或同时进行的请求太多。看 `hint` |
+| `invalid_rule` | 这项改动不成立，或内核不接受。没有改动 |
+| `conflict` | 配置已经变了，或这项改动已经撤回 |
+| `needs_confirmation` | 等用户在 Rabbo 里确认，不算失败 |
+| `declined` | 用户没有同意。不要重试 |
+| `verify_failed` | 新连接不通，没有保留，到期会自动撤回 |
 | `bad_request` | 参数无效 |
 | `unknown_command` | 没有这个命令 |
 | `version_mismatch` | `rabbo` 和正在运行的 Rabbo 版本不同 |
@@ -94,7 +152,7 @@ ssh 路由器 "rabbod ctl guide"
 ssh 路由器 "rabbod ctl status"
 ```
 
-不知道登录名时问用户，不要扫描网络。命令和输出与 `rabbo` 大致相同，按设备而不是按应用查看；用之前先读它的 `guide`。
+不知道登录名时问用户，不要扫描网络。命令和输出与 `rabbo` 大致相同，按设备而不是按应用查看和设置策略；用之前先读它的 `guide`。节点、订阅和规则集地址要用户自己改 `config.yaml`。
 
 ## 注意
 

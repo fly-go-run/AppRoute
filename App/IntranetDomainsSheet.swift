@@ -104,7 +104,7 @@ struct IntranetDomainsSheet: View {
         .alert("无法保存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("好") {}
         } message: {
-            Text(failure ?? "")
+            Text(failure?.inAppLanguage ?? "")
         }
     }
 
@@ -124,7 +124,7 @@ struct IntranetDomainsSheet: View {
                     .disabled(!canAdd)
             }
             if let fieldProblem {
-                Text(fieldProblem.message).font(.callout).foregroundStyle(.red)
+                Text(fieldProblem.message.inAppLanguage).font(.callout).foregroundStyle(.red)
             }
         }
     }

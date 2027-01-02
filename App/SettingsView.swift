@@ -91,7 +91,7 @@ private struct GeneralSettings: View {
         .alert("无法导出配置", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("好") {}
         } message: {
-            Text(exportError ?? "")
+            Text(exportError?.inAppLanguage ?? "")
         }
     }
 
@@ -142,7 +142,7 @@ private struct GeneralSettings: View {
                         .controlSize(.small)
                 }
             } else if let error = loginItem.error {
-                Text(error)
+                Text(error.inAppLanguage)
             }
         }
     }
@@ -168,7 +168,7 @@ private struct GeneralSettings: View {
         return Section {
             ForEach(candidates, id: \.name) { candidate in
                 let shown = menuBar.isShown(candidate.name, among: candidates)
-                Toggle(candidate.name, isOn: Binding(get: { shown }, set: { _ in menuBar.toggle(candidate.name, among: candidates) }))
+                Toggle(ProxyTypeLabel.displayName(candidate.name), isOn: Binding(get: { shown }, set: { _ in menuBar.toggle(candidate.name, among: candidates) }))
                     .toggleStyle(.checkbox)
                     .disabled(!shown && !menuBar.canShowMore(among: candidates))
             }
@@ -193,7 +193,7 @@ private struct GeneralSettings: View {
                     LabeledContent("端口") {
                         HStack(spacing: 8) {
                             if let mixedPortError {
-                                Text(mixedPortError)
+                                Text(mixedPortError.inAppLanguage)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -205,7 +205,7 @@ private struct GeneralSettings: View {
                                 .disabled(isApplyingMixedPort)
                                 .onSubmit { applyMixedPortInput() }
                             if mixedPortText.trimmingCharacters(in: .whitespacesAndNewlines) != "\(activePort)" {
-                                Button("应用") { applyMixedPortInput() }
+                                Button(String(localized: "应用|apply", defaultValue: "应用")) { applyMixedPortInput() }
                                     .disabled(isApplyingMixedPort)
                             }
                         }
@@ -301,7 +301,7 @@ private struct AdvancedSettings: View {
                 LabeledContent("系统扩展") {
                     HStack {
                         Text(controller.extensionState.settingsLine).foregroundStyle(.secondary)
-                            .help(extensionFailure ?? "")
+                            .help(extensionFailure?.inAppLanguage ?? "")
                         ExtensionActivationActions()
                         if controller.extensionState.canDeactivate {
                             Button("移除…") { confirmDeactivate = true }
@@ -335,12 +335,12 @@ private struct AdvancedSettings: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会停止代理并从系统移除 Rabbo 的网络扩展\(agents.hasOwnLinks ? "，同时删除终端命令和全局 skill 的链接" : "")。之后需要重新激活才能使用。")
+            Text("会停止代理并从系统移除 Rabbo 的网络扩展\(agents.hasOwnLinks ? String(localized: "，同时删除终端命令和全局 skill 的链接") : "")。之后需要重新激活才能使用。")
         }
         .alert("无法导出诊断信息", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("好") {}
         } message: {
-            Text(exportError ?? "")
+            Text(exportError?.inAppLanguage ?? "")
         }
     }
 
@@ -358,7 +358,7 @@ private struct AdvancedSettings: View {
         } header: {
             Text("命令行与 Agent")
         } footer: {
-            if let error = agents.error { Text(error) }
+            if let error = agents.error { Text(error.inAppLanguage) }
         }
     }
 
@@ -368,7 +368,7 @@ private struct AdvancedSettings: View {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.zip]
             panel.nameFieldStringValue = DiagnosticsBundle.fileName(date: input.date)
-            panel.message = "包含节点名称和规则，不含密钥和订阅地址。"
+            panel.message = String(localized: "包含节点名称和规则，不含密钥和订阅地址。")
             panel.canCreateDirectories = true
             // A sheet on the Settings window, so it stays with the window the owner clicked in.
             let url: URL? = await withCheckedContinuation { continuation in

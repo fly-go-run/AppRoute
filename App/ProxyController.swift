@@ -1681,6 +1681,15 @@ final class ProxyController: NSObject, ObservableObject {
         return ProviderExchange.interpretPreview(reply)
     }
 
+    /// What `candidate` would do to the recent connections (AG1, 预演), and why the core refuses it if it does; nil without an answer.
+    /// Nothing is applied, saved or downloaded. Long: the core may look up every host of its history.
+    func previewCandidate(_ candidate: ProxyConfiguration, choosing: [String: String]) async -> Result<CandidatePreview, CandidateRefusal>? {
+        if isFixture { return usesSampleData ? .success(SamplePreview.candidate) : nil }
+        guard let manager, proxyStatus == .connected, let data = try? ProviderExchange.candidateRequest(candidate, selections: choosing),
+              let reply = try? await Self.send(data, over: manager, timeout: .seconds(20)) else { return nil }
+        return ProviderExchange.interpretCandidate(reply)
+    }
+
     /// Goes to a TCP destination along the route the extension decides for that app and says which step failed (DG1); nil when the
     /// extension did not answer or cannot diagnose (an older one). A real network action through the app's own exit: it waits as
     /// long as the extension's own budget (15 s) plus the exchange. The request (it holds the host) is not logged.

@@ -22,7 +22,7 @@ enum NodeTestState: Equatable, Sendable {
     var help: String? {
         switch self {
         case .testing, .delay: return nil
-        case .timeout: return "5 秒内没有响应"
+        case .timeout: return String(localized: "5 秒内没有响应")
         case .failed(let reason): return reason
         }
     }
@@ -35,21 +35,21 @@ enum NodeTestState: Equatable, Sendable {
         }
         switch result.failure {
         case "timeout"?: self = .timeout
-        case "refused"?: self = .failed("无法连接服务器")
+        case "refused"?: self = .failed(String(localized: "无法连接服务器"))
         case "offline"?: self = .offline
-        case "dns"?: self = .failed("无法解析服务器地址")
-        case "auth"?: self = .failed("认证失败")
-        case "handshake"?: self = .failed("握手失败")
-        case "invalid"?: self = .failed("链接无法用于测试")
+        case "dns"?: self = .failed(String(localized: "无法解析服务器地址"))
+        case "auth"?: self = .failed(String(localized: "认证失败"))
+        case "handshake"?: self = .failed(String(localized: "握手失败"))
+        case "invalid"?: self = .failed(String(localized: "链接无法用于测试"))
         default: self = .unknown
         }
     }
 
-    static let offline = NodeTestState.failed("网络不可用")
-    static let unknown = NodeTestState.failed("无法完成测试")
+    static let offline = NodeTestState.failed(String(localized: "网络不可用"))
+    static let unknown = NodeTestState.failed(String(localized: "无法完成测试"))
 
     /// The extension did not answer, or is an older one that does not know the message.
-    static let unavailable = NodeTestState.failed("无法测试")
+    static let unavailable = NodeTestState.failed(String(localized: "无法测试"))
 
     /// A failure the node itself is to blame for: the add sheet unchecks such rows after a run. A timeout is not one (a slow
     /// network is not a dead node), nor is a test that could not run or a network that was down.
@@ -61,8 +61,8 @@ enum NodeTestState: Equatable, Sendable {
     /// What VoiceOver reads for the cell: a spinner has no text, and 失败 alone hides the reason that sits in the tooltip.
     var accessibilityLabel: String? {
         switch self {
-        case .testing: return "测试中"
-        case .failed(let reason): return "失败，\(reason)"
+        case .testing: return String(localized: "测试中")
+        case .failed(let reason): return String(localized: "失败，\(reason)")
         case .delay, .timeout: return nil
         }
     }

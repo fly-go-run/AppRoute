@@ -96,7 +96,11 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                                                   claim: EmbeddedCore.fakeIPClaim,
                                                   core: { try EmbeddedCore.diagnose(host: $0, port: $1, identity: $2, flags: $3, timeoutMs: $4) })
             },
-            testNodes: { try EmbeddedCore.testNodes(links: $0) })
+            testNodes: { try EmbeddedCore.testNodes(links: $0) },
+            previewCandidate: { request, snapshot in
+                try CandidateReplay.run(request, current: snapshot.index, history: try EmbeddedCore.history(),
+                                        core: { try EmbeddedCore.previewCandidate(request, rules: $0, flows: $1) })
+            })
     }()
 
     /// The Rust core reports a public count of skipped nodes using the existing status field.

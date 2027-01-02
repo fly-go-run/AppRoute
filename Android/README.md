@@ -4,7 +4,7 @@
 
 ## 安装正式版
 
-[下载 Android 0.4.0（ARM64）](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk.sha256)
+[下载 Android 0.5.0（ARM64）](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-Android-0.5.0-arm64.apk) · [文件 SHA-256](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-Android-0.5.0-arm64.apk.sha256)
 
 已安装调试版或其他签名的自编译版时，请先从右上角选择「导出配置…」，包含节点和订阅并设置密码。确认文件保存在应用外且记得密码后，卸载旧包，再安装正式版并导入。卸载会清除应用数据，Tailscale 需要重新登录。
 
@@ -52,7 +52,7 @@ Rust 版本按实际网络的 DNS 列表选择上游，切网时清理旧解析�
 
 统计读取失败时保留上一次成功的通知，首次记录错误类别，重试间隔最多 30 秒。确认隧道工作任务已经结束时，服务报告断开。打开界面后，节点列表和订阅详情由界面按需获取。
 
-编译调试版 Kotlin 后，在仓库根目录运行 `bash Android/tests/run-host.sh`，检查配置导入、Tailscale 登录链接、DNS 策略和后台采样。运行 `scripts/test-rust-jni.sh` 可验证内核、通知数据和订阅缓存。
+编译调试版 Kotlin 后，在仓库根目录运行 `bash Android/tests/run-host.sh`，检查中英文文案是否一一对应、配置导入、Tailscale 登录链接、DNS 策略和后台采样。运行 `scripts/test-rust-jni.sh` 可验证内核、通知数据和订阅缓存。
 
 ## 构建
 

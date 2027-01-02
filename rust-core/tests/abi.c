@@ -29,6 +29,15 @@ _Static_assert(offsetof(ArFlowOptions, mode) == 4 && offsetof(ArFlowOptions, pro
 #define FLOW(m, u) (&(ArFlowOptions){.struct_size = sizeof(ArFlowOptions), .mode = (m), \
                                      .process = "", .path = "", .user = (u)})
 
+// A blocked flow is taken and closed. An error would read as "core unavailable".
+static void blocked(const ArCore *core, uint16_t port, const char *user) {
+    char ch;
+    int fd = ar_core_open_tcp(core, "127.0.0.1", port, FLOW(AR_FLOW_RULES, user));
+    assert(fd >= 0);
+    assert(read(fd, &ch, 1) == 0);
+    close(fd);
+}
+
 int main(void) {
     (void)sizeof((ArTailnetDial){ArTsDial});
     (void)sizeof((ArTailnetDns){ArTsDNS});
@@ -71,13 +80,13 @@ int main(void) {
     ar_tun_stop(tun);
     assert(ar_core_apply(core, "{}", NULL) == -1);
     assert(ar_core_open_tcp(core, "127.0.0.1", port, FLOW(AR_FLOW_STRICT, "com.test")) == -1);
-    assert(ar_core_open_tcp(core, "127.0.0.1", port, FLOW(AR_FLOW_RULES, "other")) == -1);
+    blocked(core, port, "other");
     int app = ar_core_open_tcp(core, "127.0.0.1", port, FLOW(AR_FLOW_RULES, "com.test"));
     assert(app >= 0);
     int peer = accept(server, NULL, NULL);
     assert(peer >= 0);
     assert(ar_core_apply(core, "{\"version\":1,\"rules\":\"MATCH,REJECT\"}", NULL) == 0);
-    assert(ar_core_open_tcp(core, "127.0.0.1", port, FLOW(AR_FLOW_RULES, "com.test")) == -1);
+    blocked(core, port, "com.test");
     char ch;
     assert(write(app, "a", 1) == 1 && read(peer, &ch, 1) == 1 && ch == 'a');
     assert(write(peer, "b", 1) == 1 && read(app, &ch, 1) == 1 && ch == 'b');

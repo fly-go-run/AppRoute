@@ -146,8 +146,14 @@ struct NodeEntry: Identifiable, Equatable, Sendable, CustomStringConvertible, Cu
     let security: String?
     let sni: String?
     let flow: String?
+    /// The link asks to skip the certificate check and names no pin: the core leaves the node out (rust-core/README.md). A link
+    /// carried over from before the iPhone's update is the one exception, so only the Mac shows this.
+    var skipsCertificateCheck = false
 
     var id: String { name }
+
+    /// What the core does not support about the node, as `DelayState.unsupported` carries it; nil for a node it runs.
+    var unsupported: DelayState? { skipsCertificateCheck ? .unsupported([String(localized: "跳过证书验证")]) : nil }
 
     /// The inspector's 协议: 安全 has Reality there, so the protocol is not repeated with it (the table keeps `VLESS Reality`).
     var inspectorProtocol: String {
@@ -268,7 +274,7 @@ struct NodeList: Equatable, Sendable {
     struct UnrecognisedLine: Identifiable, Equatable, Sendable {
         /// The line's position in the text.
         let id: Int
-        let label = "无法识别的一行"
+        let label = String(localized: "无法识别的一行")
         let scheme: String?
     }
 
@@ -313,6 +319,15 @@ struct NodeList: Equatable, Sendable {
 
     func entry(named name: String) -> NodeEntry? { nodes.first { $0.name == name } }
 
+    /// The stored nodes the core leaves out, as rows after a group's `members`: a node that vanished without a word is looked for.
+    func skippedRows(besides members: [NodeRow]) -> [NodeRow] {
+        let listed = Set(members.map(\.name))
+        return nodes.compactMap { node in
+            guard let unsupported = node.unsupported, !listed.contains(node.name) else { return nil }
+            return NodeRow(name: node.name, type: node.protocolLabel, delay: unsupported, isCurrent: false, isTestable: false)
+        }
+    }
+
     /// The raw link of a node, for 拷贝分享链接 (the owner's own action; the link is never shown or logged).
     func link(of name: String) -> String? {
         guard let index = index(of: name) else { return nil }
@@ -327,6 +342,10 @@ struct NodeList: Equatable, Sendable {
     /// The links of several nodes, one per line, in list order.
     func links(of names: Set<String>) -> String {
         nodes.filter { names.contains($0.name) }.compactMap { link(of: $0.name) }.joined(separator: "\n")
+    }
+
+    private func parsed(_ name: String) -> ParsedLink? {
+        index(of: name).flatMap { if case let .node(_, link) = slots[$0] { return link } else { return nil } }
     }
 
     private func index(of name: String) -> Int? {
@@ -408,7 +427,7 @@ struct NodeList: Equatable, Sendable {
             case duplicate
             /// A scheme the core does not import (`xyz://`).
             case unsupported(String)
-            /// A VLESS link the core refuses, with the core's reason (`旧版 XTLS 不支持`).
+            /// A link the core refuses, with the reason (`旧版 XTLS 不支持`).
             case rejected(String)
             /// A known scheme with a body that cannot be read, or no scheme at all.
             case unparsable
@@ -476,6 +495,11 @@ struct NodeList: Equatable, Sendable {
             }
             let name = Self.freshName(for: link, used: used)
             let entry = link.entry(named: name)
+            if entry.skipsCertificateCheck {
+                rows.append(AddRow(id: index, status: .rejected(VLESSRule.insecureCertCheck), name: name, protocolLabel: entry.protocolLabel,
+                                   hostPort: entry.hostPort, link: nil))
+                continue
+            }
             used.insert(name)
             identities[link.identity] = name
             rows.append(AddRow(id: index, status: .new, name: name, protocolLabel: entry.protocolLabel, hostPort: entry.hostPort,
@@ -541,8 +565,11 @@ struct NodeList: Equatable, Sendable {
         }
         let entry = link.entry(named: name)
         let duplicate = others.contains(link.identity)
-        return AddRow(id: 0, status: duplicate ? .duplicate : .new, name: name, protocolLabel: entry.protocolLabel,
-                      hostPort: entry.hostPort, link: duplicate ? nil : link.rewritten(line: line, name: name))
+        // The node's own link, unchanged, stays as it is stored.
+        let refused = entry.skipsCertificateCheck && link.identity != parsed(name)?.identity
+        let status: AddRow.Status = duplicate ? .duplicate : refused ? .rejected(VLESSRule.insecureCertCheck) : .new
+        return AddRow(id: 0, status: status, name: name, protocolLabel: entry.protocolLabel,
+                      hostPort: entry.hostPort, link: status == .new ? link.rewritten(line: line, name: name) : nil)
     }
 
     /// The text with the link of `name` replaced by the (addable) row's, keeping the name.
@@ -628,6 +655,8 @@ private struct ParsedLink: Equatable, Sendable {
     let identity: String
     /// A Shadowrocket-form VLESS link as the core reads it after normalising, for the node form (AN2); nil for every other link.
     var normalisedVLESS: NormalisedVLESS? = nil
+    /// See `NodeEntry.skipsCertificateCheck`.
+    var skipsCertificateCheck = false
 
     /// The `ProxyTypeLabel` type name.
     var proxyType: String {
@@ -637,7 +666,13 @@ private struct ParsedLink: Equatable, Sendable {
     func entry(named name: String) -> NodeEntry {
         let label = NodeConnectionFacts.protocolLabel(ProxyTypeLabel.text(for: proxyType), security: security)
         return NodeEntry(name: name, protocolLabel: label, server: server, port: port, transport: transport, security: security,
-                         sni: sni, flow: flow)
+                         sni: sni, flow: flow, skipsCertificateCheck: skipsCertificateCheck)
+    }
+
+    /// The spellings of "do not check the certificate" a link can carry.
+    private static func skipsCertificateCheck(_ value: (String) -> String) -> Bool {
+        ["insecure", "allowInsecure", "allow_insecure", "allow-insecure", "skip-cert-verify"]
+            .contains { ["1", "true"].contains(value($0).lowercased()) }
     }
 
     /// `line` with the name set to `name`: the fragment replaced, or the JSON's `ps`.
@@ -678,10 +713,22 @@ private struct ParsedLink: Equatable, Sendable {
         guard ShareLinks.knownSchemes.contains(scheme) else { return .unreadable }
         let body = String(line[separator.upperBound...])
         if scheme == "vmess" {
-            if let json = vmessJSON(body) { return .link(json) }
-            if let sr = shadowrocketVMess(body) { return sr }
+            if var json = vmessJSON(body) {
+                if case let .members(members) = vmessMembers(line) { json.skipsCertificateCheck = skipsCertificateCheck { members[$0] ?? "" } }
+                return .link(json)
+            }
+            if let sr = shadowrocketVMess(body) { return checked(sr, body: body) }
         }
-        return urlForm(scheme: scheme, body: body)
+        return checked(urlForm(scheme: scheme, body: body), body: body)
+    }
+
+    /// A Hysteria 2 pin stands in for the check, so the core takes `insecure` beside one.
+    private static func checked(_ reading: Reading, body: String) -> Reading {
+        guard case var .link(link) = reading else { return reading }
+        let query = Query(queryItems(splitOnce(splitOnce(body, at: "#").0, at: "?").1, strict: false) ?? [])
+        let pinned = link.scheme == "hysteria2" && ["pinSHA256", "hpkp"].contains { !query.get($0).isEmpty }
+        link.skipsCertificateCheck = !pinned && skipsCertificateCheck(query.get)
+        return .link(link)
     }
 
     private init(scheme: String, form: Form, name: String?, server: String, port: Int?, transport: String?, security: String?,

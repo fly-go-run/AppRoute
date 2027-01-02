@@ -39,7 +39,7 @@ final class LoginItem: ObservableObject {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            self.error = on ? "无法设为登录时打开：\(error.localizedDescription)" : "无法取消登录时打开：\(error.localizedDescription)"
+            self.error = on ? String(localized: "无法设为登录时打开：\(error.localizedDescription)") : String(localized: "无法取消登录时打开：\(error.localizedDescription)")
         }
         refresh()
     }

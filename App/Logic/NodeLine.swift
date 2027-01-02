@@ -21,13 +21,14 @@ struct NodeLine: Codable, Equatable, Sendable {
     /// Unix milliseconds of the measurement.
     var measuredAt: Int64
 
+    /// The core's words (`rust-tailnet/src/line.rs`), compared with what it reports; shown with `inAppLanguage`.
     static let unknown = "未识别"
     static let takeover = "网关接管"
 
     var measuredDate: Date { Date(timeIntervalSince1970: TimeInterval(measuredAt) / 1000) }
 
     /// The word on a tile (LR2): only `网关接管` (an actionable exception). Ordinary outbound lines stay in the inspector.
-    var tileWord: String? { line == Self.takeover ? line : nil }
+    var tileWord: String? { line == Self.takeover ? line.inAppLanguage : nil }
 
     /// The core's name for the stations on this network before the backbone.
     static let localStation = "本地网络"

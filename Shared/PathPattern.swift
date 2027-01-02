@@ -17,11 +17,11 @@ enum PathPattern {
 
         var message: String {
             switch self {
-            case .empty: return "输入路径"
-            case .notAbsolute: return "路径要以 / 开头"
-            case .wildcardInFirstFolder: return "第一级目录不能用通配符"
-            case .unsafeCharacter: return "路径里不能有逗号或换行"
-            case .duplicate: return "已有相同的路径"
+            case .empty: return String(localized: "输入路径")
+            case .notAbsolute: return String(localized: "路径要以 / 开头")
+            case .wildcardInFirstFolder: return String(localized: "第一级目录不能用通配符")
+            case .unsafeCharacter: return String(localized: "路径里不能有逗号或换行")
+            case .duplicate: return String(localized: "已有相同的路径")
             }
         }
     }

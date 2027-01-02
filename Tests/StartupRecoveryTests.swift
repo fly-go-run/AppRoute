@@ -160,6 +160,13 @@ final class PreparingStatusTests: XCTestCase {
         XCTAssertEqual(failed.note, "其他应用现在是直连")
         XCTAssertEqual(failed.help, "内核未能启动")
 
+        for reason in [ExtensionRuntimeStatus.noUsableNode, ExtensionRuntimeStatus.subscriptionUnavailable] {
+            let empty = lines(ExtensionRuntimeStatus(coreRunning: false, paused: false, coreError: reason, coreStarting: false))
+            XCTAssertEqual(empty.title, "没有可用的节点", "says what to fix")
+            XCTAssertEqual(empty.help, reason)
+            XCTAssertEqual(SidebarStatus.line(extensionLine: nil, routingTitle: empty.title), empty.title)
+        }
+
         XCTAssertEqual(lines(ExtensionRuntimeStatus(coreRunning: true, paused: false, coreStarting: false)).title, "运行中")
     }
 

@@ -45,7 +45,7 @@ enum ControllerError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         // One sentence for the user; the kind (and the status code) is for whoever reads the case in a log or a test.
-        case .unauthorized, .unexpectedStatus, .malformedResponse: return "内核没有响应"
+        case .unauthorized, .unexpectedStatus, .malformedResponse: return String(localized: "内核没有响应")
         }
     }
 }

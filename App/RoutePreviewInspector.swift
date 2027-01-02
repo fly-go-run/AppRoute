@@ -58,22 +58,22 @@ struct RoutePreviewInspector: View {
     /// A port committed by 诊断 reruns the preview, whose start clears a diagnosis; the one that committed it stays.
     @State private var keepsDiagnosisOnRerun = false
 
-    private static let limitsHelp = "按域名试算，解析到本地网络的实际连接会直连\n自动选择组显示当前的成员"
+    private static let limitsHelp = String(localized: "按域名试算，解析到本地网络的实际连接会直连\n自动选择组显示当前的成员")
 
     var body: some View {
         ScrollViewReader { scroller in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 title.padding(.bottom, 12)
-                InspectorField("应用") {
-                    Picker("应用", selection: $model.appID) {
+                InspectorField(String(localized: "应用|one", defaultValue: "应用")) {
+                    Picker(String(localized: "应用|one", defaultValue: "应用"), selection: $model.appID) {
                         ForEach(options) { Text($0.name).tag($0.id) }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .fixedSize()
                 }
-                InspectorField("端口") {
+                InspectorField(String(localized: "端口")) {
                     TextField("端口", text: $portText)
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
@@ -82,11 +82,11 @@ struct RoutePreviewInspector: View {
                         .focused($portFocused)
                         .onSubmit { commitPort() }
                 }
-                InspectorField("协议") {
+                InspectorField(String(localized: "协议")) {
                     NeutralSegmentedControl(segments: RoutePreviewNetwork.allCases.map { .init(value: $0, label: $0.label) },
-                                            selection: $model.network, accessibilityLabel: "协议", fillsWidth: false)
+                                            selection: $model.network, accessibilityLabel: String(localized: "协议"), fillsWidth: false)
                 }
-                InspectorBlock("路径") {
+                InspectorBlock(String(localized: "路径")) {
                     switch model.phase {
                     case .loading:
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)

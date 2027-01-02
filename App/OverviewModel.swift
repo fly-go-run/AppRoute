@@ -10,9 +10,9 @@ enum OverviewDNSStatus: Equatable, Sendable {
 
     var text: String {
         switch self {
-        case .resolved: "正常"
-        case .failed: "解析失败"
-        case .timedOut: "解析超时"
+        case .resolved: String(localized: "正常")
+        case .failed: String(localized: "解析失败")
+        case .timedOut: String(localized: "解析超时")
         }
     }
 
@@ -61,16 +61,16 @@ enum OverviewProbeExit: Equatable {
 
     /// The row's tooltip: which node the check measures.
     var nodeHelp: String {
-        if case let .node(name) = self { return "检查「节点选择」当前选中的节点：\(ProxyTypeLabel.displayName(name))" }
-        return "检查「节点选择」当前选中的节点"
+        if case let .node(name) = self { return String(localized: "检查「节点选择」当前选中的节点：\(ProxyTypeLabel.displayName(name))") }
+        return String(localized: "检查「节点选择」当前选中的节点")
     }
 
     var text: String {
         switch self {
-        case .stopped: "已停止"
-        case .preparing: "等待出口"
-        case .direct: "当前直连"
-        case .blocked: "当前拦截"
+        case .stopped: String(localized: "已停止")
+        case .preparing: String(localized: "等待出口")
+        case .direct: String(localized: "当前直连")
+        case .blocked: String(localized: "当前拦截")
         case .node(let name): ProxyTypeLabel.displayName(name)
         }
     }

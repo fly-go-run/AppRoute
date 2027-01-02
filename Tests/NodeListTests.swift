@@ -18,6 +18,31 @@ enum NodeFixtures {
 }
 
 final class NodeListTests: XCTestCase {
+    /// As `import::parse_link` reads them: no protocol takes a link that skips the certificate check, a pinned Hysteria 2 does.
+    func testLinkThatSkipsTheCertificateCheckIsShownAsUnsupported() throws {
+        let uuid = NodeFixtures.uuid
+        let json = Data(#"{"add":"h.example.com","port":"443","id":"\#(uuid)","tls":"tls","ps":"J","allowInsecure":true}"#.utf8).base64EncodedString()
+        let refused = ["anytls://pw@h.example.com:443?insecure=1#A", "hysteria2://pw@h.example.com:443?insecure=true#H",
+                       "trojan://pw@h.example.com:443?allowInsecure=1#T", "vless://\(uuid)@h.example.com:443?security=tls&allowInsecure=1#V",
+                       "tuic://\(uuid):pw@h.example.com:443?allow_insecure=1#U", "vmess://\(json)"]
+        let usable = ["anytls://pw@h.example.com:443?insecure=0#B", "anytls://pw@h.example.com:443#C",
+                      "hy2://pw@h.example.com:443?insecure=1&pinSHA256=\(String(repeating: "ab", count: 32))#P"]
+        let nodes = list(refused + usable)
+        XCTAssertEqual(nodes.nodes.filter { $0.unsupported == .unsupported(["跳过证书验证"]) }.map(\.name), ["A", "H", "T", "V", "U", "J"])
+        XCTAssertEqual(nodes.unrecognisedCount, 0, "named and editable, not a line nobody can read")
+
+        let member = NodeRow(name: "B", type: "AnyTLS", delay: .unknown, isCurrent: true, isTestable: true)
+        XCTAssertEqual(nodes.skippedRows(besides: [member]).map(\.name), ["A", "H", "T", "V", "U", "J"])
+        let tile = NodeTile.make(nodes.skippedRows(besides: [])[0], groups: [], protocols: NodeProtocolIndex(manual: nodes, subscriptions: []),
+                                 showsDelay: false)
+        XCTAssertEqual(tile.delay, .unsupported(["跳过证书验证"]), "also said while Rabbo is off")
+
+        XCTAssertEqual(list([]).previewAdding(refused[0]).map(\.status), [.rejected("跳过证书验证不支持")])
+        XCTAssertEqual(list([]).previewAdding(usable[2]).map(\.status), [.new])
+        XCTAssertEqual(nodes.previewReplacing("B", with: refused[2].replacingOccurrences(of: "h.ex", with: "i.ex"))?.isAddable, false)
+        XCTAssertEqual(nodes.previewReplacing("A", with: refused[0])?.status, .new, "its own link stays as it is")
+    }
+
     func testRemovingFailedPasteRowsPreservesTheOtherRowsAndSelections() {
         var draft = NodePasteDraft("bad link\n\(NodeFixtures.vless)\nhttps://example.com/sub?token=secret\n\(NodeFixtures.trojan)")
         draft.setChecked(false, at: 3)

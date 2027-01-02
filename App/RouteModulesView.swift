@@ -2,10 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RouteModulesView: View {
-    static let template = "#!name=我的模块\n\n[Rule]\nDOMAIN,ads.example.test,REJECT\nDOMAIN-SUFFIX,example.test,PROXY"
+    static let template = "#!name=\(String(localized: "我的模块"))\n\n[Rule]\nDOMAIN,ads.example.test,REJECT\nDOMAIN-SUFFIX,example.test,PROXY"
 
     static let webTemplate = #"""
-    #!name=本地 HTTP 调试
+    #!name=\#(String(localized: "本地 HTTP 调试"))
     [Rabbo]
     http-hosts = example.test
 
@@ -46,7 +46,7 @@ struct RouteModulesView: View {
                         .buttonStyle(.bordered).controlSize(.small)
                         .disabled(!controller.canEditPolicies)
                     if busy { ProgressView().controlSize(.small) }
-                    if let message { Text(message).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if let message { Text(message.inAppLanguage).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled) }
                 }
             }
             if controller.isCoreServing, !controller.isFixture, controller.outboundMode == .rule,
@@ -78,9 +78,9 @@ struct RouteModulesView: View {
             Button("允许并启用") { toggle(item, enabled: true) }
             Button("取消", role: .cancel) {}
         } message: { item in
-            Text((item.parsed.http?.summary ?? "") + "\n\n仅用于有权调试的服务。源码变更后需重新确认。")
+            Text([item.parsed.http?.summary, String(localized: "仅用于有权调试的服务。源码变更后需重新确认。")].compactMap { $0 }.joined(separator: "\n\n"))
         }
-        .confirmationDialog("删除 \(removal?.parsed.name ?? "模块")？", isPresented: Binding(
+        .confirmationDialog("删除 \(removal?.parsed.name ?? String(localized: "模块|one", defaultValue: "模块"))？", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }
         ), presenting: removal) { item in
             Button("删除", role: .destructive) { save(items.filter { $0.id != item.id }) }
@@ -130,7 +130,7 @@ struct RouteModulesView: View {
                 guard panel.runModal() == .OK, let url = panel.url else { return }
                 try pem.write(to: url, options: .atomic)
             } catch {
-                message = "无法导出证书"
+                message = String(localized: "无法导出证书")
             }
         }
     }
@@ -226,7 +226,7 @@ private struct RouteModuleEditor: View {
                         Button(address.isEmpty && draft.url != nil ? "检查更新" : "下载") { fetch() }
                             .disabled(address.isEmpty && draft.url == nil)
                     }
-                    if let error { Text(error).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if let error { Text(error.inAppLanguage).foregroundStyle(.secondary).textSelection(.enabled) }
                 } header: {
                     Text(editing ? "编辑模块" : "添加模块").font(.headline).foregroundStyle(.primary)
                 }
@@ -234,9 +234,9 @@ private struct RouteModuleEditor: View {
                     TextEditor(text: $draft.text).font(.system(size: 12, design: .monospaced))
                         .autocorrectionDisabled().scrollContentBackground(.hidden).frame(height: 180)
                         .accessibilityLabel("源码")
-                    if let status { Text(status).foregroundStyle(.secondary) }
+                    if let status { Text(status.inAppLanguage).foregroundStyle(.secondary) }
                     if !draft.text.isEmpty {
-                        ForEach(parsed.problems, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                        ForEach(parsed.problems, id: \.self) { Text($0.inAppLanguage).foregroundStyle(.secondary) }
                     }
                 } header: {
                     HStack {
@@ -245,7 +245,7 @@ private struct RouteModuleEditor: View {
                         Group {
                             Button("从文件导入…") { filePicker = true }
                             Button("粘贴") {
-                                guard let text = NSPasteboard.general.string(forType: .string) else { error = "剪贴板没有文本"; return }
+                                guard let text = NSPasteboard.general.string(forType: .string) else { error = String(localized: "剪贴板没有文本"); return }
                                 load(text, url: nil)
                             }
                             Menu("模板") {
@@ -298,8 +298,10 @@ private struct RouteModuleEditor: View {
             let after = RouteModule.parse(text)
             let oldLines = Set(draft.text.split(whereSeparator: \.isNewline))
             let newLines = Set(text.split(whereSeparator: \.isNewline))
-            let changes = "新增 \(newLines.subtracting(oldLines).count) 行，移除 \(oldLines.subtracting(newLines).count) 行"
-            status = draft.text == text ? "内容没有变化" : "规则 \(before.rules.count) → \(after.rules.count) 条，\(changes)"
+            status = draft.text == text ? String(localized: "内容没有变化") : String(localized: """
+                规则 \(before.rules.count) → \(after.rules.count) 条，新增 \(newLines.subtracting(oldLines).count) 行，\
+                移除 \(oldLines.subtracting(newLines).count) 行
+                """)
         }
         error = nil
         draft.url = url

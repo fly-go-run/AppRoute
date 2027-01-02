@@ -6,6 +6,8 @@ import Foundation
 /// command (`why`, `test`) would take the last places: `status` must always get through.
 final class AgentServer: @unchecked Sendable {
     typealias Handler = @Sendable (AgentQuery) async -> AgentResponse
+    /// The program behind the request being answered.
+    @TaskLocal static var caller: String?
 
     struct Limits: Sendable {
         var connections = 16
@@ -156,8 +158,9 @@ final class AgentServer: @unchecked Sendable {
             slow += 1
             return true
         }) else { return finish(fd, with: .failure(Self.busy)) }
+        let caller = query.isSlow ? AgentCaller.name(ofPeer: fd) : nil
         Task { [self] in
-            let response = await handler(query)
+            let response = await Self.$caller.withValue(caller) { await handler(query) }
             if isSlow { lock.withLock { slow -= 1 } }
             // Writing may wait for the peer: not on the cooperative pool.
             serving.async { [self] in finish(fd, with: response) }
@@ -175,7 +178,7 @@ extension AgentQuery {
     /// Waits for the network, so only a few run at a time.
     var isSlow: Bool {
         switch self {
-        case .why, .test: true
+        case .why, .test, .write, .refreshSubscription, .refreshRuleSet, .keep, .revert: true
         default: false
         }
     }

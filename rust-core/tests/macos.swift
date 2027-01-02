@@ -234,8 +234,13 @@ struct MacCoreSmoke {
                 sourcePort: 47001, token: 301, flags: flags, systemAddress: "127.0.0.1")
         }
         // A resolver zone alone must never override a reject rule.
-        do { _ = try dial(0); preconditionFailure("split zone bypassed REJECT") }
-        catch is EmbeddedCore.OpenFailure {}
+        // The core takes the flow and closes it: an error would read as "core unavailable" and let the app out directly.
+        let blocked = try dial(0)
+        var end: UInt8 = 0
+        precondition(read(blocked, &end, 1) == 0, "a blocked flow is closed without an answer")
+        close(blocked)
+        var early = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
+        precondition(poll(&early, 1, 200) == 0, "split zone bypassed REJECT")
         _ = try EmbeddedCore.reload(rules: "DOMAIN,a.test,DIRECT\nMATCH,REJECT")
         do { _ = try dial(1); preconditionFailure("strict direct") }
         catch is EmbeddedCore.OpenFailure {}

@@ -138,7 +138,8 @@ void ar_string_free(char *);
 // node]}, what deleting it breaks. A renamed node's
 // references in the profile and the rules move with it.
 char *ar_document(const char *op, const char *doc, const char *raw, const char *password, const char *extra, const char *version);
-// Offline policy check. Returns node count, or -1 for a rejected configuration.
+// Offline policy check. Returns node count, -1 for a rejected configuration,
+// or -2 when it has manual links and every one of them was skipped.
 // With "sourceUrls" (PL2-M3) it checks what stands without the sources'
 // bodies: those subscriptions left out, each external rule set from
 // "ruleSources" as one entry that matches nothing.
@@ -160,6 +161,15 @@ char *ar_subscription_node(const ArCore *core, const char *name);
 // only "timeZone" changes nothing else. Without one, the system's.
 // {"op":"network","interface":<index>,"keepalive":<seconds>} sets the
 // physical interface and TCP keepalive of that core's own sockets (PL1-P3).
+// AG1: {"op":"previewCandidate","config":<as ar_core_apply's>,"selections":
+// {group:member},"flows":[{"host","port","network","process","path","user",
+// "strict","after":{"user","strict"}}]} compiles the configuration beside
+// the one in effect and answers where each flow (at most 256) goes now and
+// would go: {"flows":[{"from","to"}],"groups":[{"group","from","to"}],
+// "missingTargets","missingSources"}, a route as ar_core_preview reports it
+// or null if unknown. "after" holds what the host's app policies change.
+// Publishes, saves, downloads and dials nothing. NULL for a configuration
+// an apply would refuse.
 char *ar_core_control(const ArCore *core, const char *request);
 // Authenticated loopback only. Returns actual bound port (0 means failure).
 uint16_t ar_core_listen(const ArCore *core, uint16_t port, const char *secret);
@@ -229,9 +239,11 @@ int ar_sources_clear(const char *dir);
 
 // ---- Flows ----
 
-// TCP: caller owns the returned blocking fd. -1 on invalid input or denied
-// route. Dial is async, a later failure closes the peer. No automatic
-// fallback. AR_FLOW_DNS_BY_QUERY only for port 53.
+// TCP: caller owns the returned blocking fd. -1 on invalid input, when the
+// core cannot take the flow, or for a strict flow that would go out directly.
+// A route that blocks is not an error: the peer closes. Dial is async, a later
+// failure closes the peer. No automatic fallback. AR_FLOW_DNS_BY_QUERY only
+// for port 53.
 int ar_core_open_tcp(const ArCore *, const char *host, uint16_t port, const ArFlowOptions *);
 // UDP: caller owns a blocking Unix SOCK_DGRAM fd. Each message uses Rabbo
 // UDPWire framing (SOCKS address + port + payload, without RSV or FRAG).

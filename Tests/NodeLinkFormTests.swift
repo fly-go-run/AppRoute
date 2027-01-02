@@ -165,7 +165,8 @@ final class NodeLinkFormTests: XCTestCase {
     func testEveryWrittenLinkIsAddableAndNothingElseGoesInTheQuery() throws {
         for (draft, link) in drafts {
             let row = try XCTUnwrap(NodeList(text: "").previewAdding(link).first, draft.name)
-            XCTAssertEqual(row.status, .new, draft.name)
+            // Written as the user set it, but no core takes a new link without the certificate check.
+            XCTAssertEqual(row.status, draft.skipsCertificateCheck ? .rejected("跳过证书验证不支持") : .new, draft.name)
             XCTAssertEqual(row.name, draft.name)
         }
     }

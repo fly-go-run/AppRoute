@@ -71,6 +71,8 @@ mod xudp;
 #[cfg(feature = "proxy")]
 mod builtin;
 #[cfg(feature = "proxy")]
+mod candidate;
+#[cfg(feature = "proxy")]
 mod defaults;
 // Public for tests/conformance.rs, which checks every target's defaults.
 #[cfg(feature = "proxy")]

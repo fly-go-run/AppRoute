@@ -14,9 +14,9 @@
 
 | 版本 | ARM64（R66S、树莓派等） | AMD64（x86_64） |
 | --- | --- | --- |
-| Rust | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-arm64) | [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-amd64) |
+| Rust | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/rabbod-rs-linux-arm64) | [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/rabbod-rs-linux-amd64) |
 
-从 [v0.2.1 发布页](https://github.com/fly-go-run/Rabbo/releases/tag/v0.2.1) 下载同名 `.sha256` 文件，在下载目录执行 `sha256sum -c 文件名.sha256`。Rust 文件名含 `-rs-`。安装前请准备节点和控制器密钥，按第 5 节验证配置。下文的服务文件以 `rabbod` 为程序名。
+从 [v0.3.0 发布页](https://github.com/fly-go-run/Rabbo/releases/tag/v0.3.0) 下载同名 `.sha256` 文件，在下载目录执行 `sha256sum -c 文件名.sha256`。Rust 文件名含 `-rs-`。安装前请准备节点和控制器密钥，按第 5 节验证配置。下文的服务文件以 `rabbod` 为程序名。
 
 如需从源码自行交叉编译，请先安装第 5 节列出的工具和对应的 Rust target，然后在仓库根目录执行以下命令。
 
@@ -75,7 +75,7 @@ install -m 644 deploy/linux/openwrt/AGENTS.md /etc/rabbod/AGENTS.md
 /etc/init.d/rabbod start
 ```
 
-`rabbod ctl status` 查看运行状态，`rabbod ctl why <域名>` 解释一个目标怎么走、哪一步失败。这组命令只读，输出 JSON，供 Agent 通过 SSH 使用；`rabbod ctl guide` 是完整说明。
+`rabbod ctl status` 查看运行状态，`rabbod ctl why <域名>` 解释一个目标怎么走、哪一步失败。这组命令也能修改设置，改动存在 `config.yaml` 旁的 `managed.json`，到期没有 `keep` 就自动撤回。输出 JSON，供 Agent 通过 SSH 使用；`rabbod ctl guide` 是完整说明。
 
 示例控制器默认监听回环地址。可通过本机端口转发或受保护的反向代理打开 Web UI。设置非空的 `controller.secret`。如需局域网直连，显式配置可从 LAN 和回环访问的控制器监听地址，并在防火墙限制访问来源。
 

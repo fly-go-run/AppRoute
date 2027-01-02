@@ -7,9 +7,9 @@
 <p align="center">按应用分流的开源代理客户端，支持 Mac、Android、iPhone 和 OpenWrt。</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-0.2.1-arm64.dmg"><b>下载 Mac 版</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-0.3.0-arm64.dmg"><b>下载 Mac 版</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk"><b>下载 Android 版</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-Android-0.5.0-arm64.apk"><b>下载 Android 版</b></a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://rabbo.recodex.top/">官网</a>
   &nbsp;&nbsp;&nbsp;
@@ -52,15 +52,16 @@
 - 导入 Clash 订阅和分享链接
 - 用加密的 `.rabbo` 文件在设备之间迁移节点和规则
 - 内置 [Tailscale](rust-tailnet/README.md)
+- 在 [Mac](https://rabbo.recodex.top/docs/mac/#s5) 和[路由器](https://rabbo.recodex.top/docs/router/#s5)上用命令查看和修改设置，也供 Agent 使用
 - [自定义模块](docs/route-modules.md)，支持分流规则、HTTP 改写、定时任务和面板
 
 ## 安装
 
 | 平台 | 要求 | 获取方式 |
 | --- | --- | --- |
-| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.2.1](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-0.2.1-arm64.dmg) |
-| Android | Android 10 或更高版本，ARM64 | [APK 0.4.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk)，[安装说明](Android/README.md) |
-| Linux、OpenWrt | ARM64 或 AMD64 | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-arm64)、[AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-amd64)，[部署指南](deploy/linux/README.md) |
+| Mac | macOS 15 或更高版本，Apple 芯片 | [DMG 0.3.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-0.3.0-arm64.dmg) |
+| Android | Android 10 或更高版本，ARM64 | [APK 0.5.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-Android-0.5.0-arm64.apk)，[安装说明](Android/README.md) |
+| Linux、OpenWrt | ARM64 或 AMD64 | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/rabbod-rs-linux-arm64)、[AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/rabbod-rs-linux-amd64)，[部署指南](deploy/linux/README.md) |
 | iPhone | iOS 18 或更高版本 | [自行构建和签名](docs/ios-sideload.md) |
 
 Mac 版也可以用 Homebrew 安装：

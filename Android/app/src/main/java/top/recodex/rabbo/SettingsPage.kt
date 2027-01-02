@@ -3,6 +3,7 @@ package top.recodex.rabbo
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,13 +18,13 @@ internal fun SettingsPage(vm: HomeViewModel, state: VpnState, bottom: Dp, open: 
     }
     val tailnet = remember(context) { Settings(context).tailnet }
     val ready = (state.phase == Phase.ON || state.phase == Phase.OFF) && !vm.busy && !vm.testing
-    Screen("设置", bottom, back = back) {
+    Screen(stringResource(R.string.settings), bottom, back = back) {
         item("tools") {
             Panel {
-                CardRow("自定义模块", modules?.items?.count { it.enabled }?.takeIf { it > 0 }?.toString()) {
+                CardRow(stringResource(R.string.custom_modules), modules?.items?.count { it.enabled }?.takeIf { it > 0 }?.toString()) {
                     if (ready) open(Detail.MODULES)
                 }
-                CardRow("Tailscale", if (tailnet) "开启" else "关闭") { open(Detail.TAILNET) }
+                CardRow("Tailscale", if (tailnet) stringResource(R.string.on) else stringResource(R.string.off)) { open(Detail.TAILNET) }
             }
         }
     }

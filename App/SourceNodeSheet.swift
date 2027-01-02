@@ -44,11 +44,11 @@ struct SourceNodeSheet<Document: ImportedSourceDocument>: View {
 
     private var title: String {
         switch request.action {
-        case .details: "节点详情"
-        case .edit: "编辑节点"
-        case .rename: "重命名"
-        case .copy: "复制为手动节点"
-        case .delete: "删除节点？"
+        case .details: String(localized: "节点详情")
+        case .edit: String(localized: "编辑节点")
+        case .rename: String(localized: "重命名")
+        case .copy: String(localized: "复制为手动节点")
+        case .delete: String(localized: "删除节点？")
         }
     }
 
@@ -77,7 +77,7 @@ struct SourceNodeSheet<Document: ImportedSourceDocument>: View {
                         }
                     }
                 } else if problem == nil { ProgressView() }
-                if let problem { Text(problem).foregroundStyle(.secondary).accessibilityLabel("操作未完成，" + problem) }
+                if let problem = problem?.inAppLanguage { Text(problem).foregroundStyle(.secondary).accessibilityLabel(String(localized: "操作未完成，\(problem)")) }
             }
             .formStyle(.grouped)
             .disabled(saving)
@@ -108,15 +108,15 @@ struct SourceNodeSheet<Document: ImportedSourceDocument>: View {
                 let cache = await cached()
                 let value = try request.read(document(), cached: cache)
                 fields = value.fields
-                if request.action == .copy { fields["name", default: ""] += " 副本" }
+                if request.action == .copy { fields["name", default: ""] += String(localized: " 副本") }
                 info = value
             } catch { problem = message(error) }
         }
     }
 
     @ViewBuilder private func field(_ key: String) -> some View {
-        let label = ["name":"名称","server":"服务器","port":"端口","username":"用户名","password":"密码",
-                     "uuid":"UUID","auth-str":"认证密钥","sni":"SNI","servername":"服务器名称"][key] ?? key
+        let label = ["name":String(localized: "名称"),"server":String(localized: "服务器"),"port":String(localized: "端口"),"username":String(localized: "用户名"),"password":String(localized: "密码"),
+                     "uuid":"UUID","auth-str":String(localized: "认证密钥"),"sni":"SNI","servername":String(localized: "服务器名称")][key] ?? key
         let secret = ["password","uuid","auth-str"].contains(key)
         let binding = Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0; problem = nil })
         if readOnly {
@@ -130,7 +130,7 @@ struct SourceNodeSheet<Document: ImportedSourceDocument>: View {
     }
 
     private func message(_ error: Error) -> String {
-        (error as? SourceNodeEdit.Problem)?.errorDescription ?? "无法处理节点，请检查配置"
+        (error as? SourceNodeEdit.Problem)?.errorDescription ?? String(localized: "无法处理节点，请检查配置")
     }
 
     private func cached() async -> String {

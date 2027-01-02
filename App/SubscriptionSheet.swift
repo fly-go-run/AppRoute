@@ -58,7 +58,7 @@ struct SubscriptionSheet: View {
             Form {
                 Section {
                     if let existing = editingSubscription {
-                        LabeledContent("来源", value: controller.subscriptionSourceHost(of: existing.id) ?? "不可用")
+                        LabeledContent("来源", value: controller.subscriptionSourceHost(of: existing.id) ?? String(localized: "不可用"))
                     } else if isEditing {
                         Text("找不到这个订阅").foregroundStyle(.secondary)
                     }
@@ -73,11 +73,11 @@ struct SubscriptionSheet: View {
                     Picker("更新间隔", selection: $interval) {
                         ForEach(SubscriptionEdit.intervals, id: \.seconds) { option in
                             if option.seconds == RoutingProfile.Subscription.manualInterval { Divider() }
-                            Text(option.label).tag(option.seconds)
+                            Text(option.label.inAppLanguage).tag(option.seconds)
                         }
                     }
                     if let failure {
-                        Text(failure).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(failure.inAppLanguage).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 } header: {
                     Text(isEditing ? "编辑订阅" : "添加订阅").font(.headline).foregroundStyle(.primary)
@@ -118,7 +118,7 @@ struct SubscriptionSheet: View {
 
     /// A field's validation message under it: the one red a sheet may have (UX4).
     private func fieldMessage(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.red)
+        Text(text.inAppLanguage).font(.callout).foregroundStyle(.red)
     }
 
     private func save() {

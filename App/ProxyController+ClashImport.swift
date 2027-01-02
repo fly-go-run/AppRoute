@@ -19,7 +19,7 @@ extension ProxyController {
             if let state = subscriptionStates[source.id], let error = state.error, error != "duplicate-name" {
                 failure = SubscriptionFailure.text(kind: error, reason: state.reason)
             }
-            return ImportedConfigRow(id: source.id, name: source.name, failure: failure)
+            return ImportedConfigRow(id: source.id, name: source.shownName, failure: failure)
         }
     }
 

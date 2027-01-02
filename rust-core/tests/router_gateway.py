@@ -305,6 +305,7 @@ def contract(client):
     paths = {
         "/version": "version",
         "/status": "traffic",
+        "/traffic/days": "today days",
         "/metrics": "uptimeSec memAlloc memSys activeConns uploadTotal downloadTotal dns tproxyUDP directUDPSockets bypassedNodeIPs",
         "/proxies": "proxies",
         "/connections": "connections uploadTotal downloadTotal",

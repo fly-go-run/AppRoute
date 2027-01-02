@@ -14,10 +14,10 @@ final class IOSOffNodesUITests: XCTestCase {
 
     func testChoosingWhileOffIsWhatTheNextStartUses() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "off", "-demoTab", "nodes"]
+        app.launchArguments = ["-demo", "off", "-demoTab", "nodes", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
 
-        let remembered = tile(app, "66cloud AnyTLS")
+        let remembered = tile(app, "自建 AnyTLS")
         let appeared = remembered.waitForExistence(timeout: 15)
         XCTAssertTrue(appeared)
         let rememberedIsSelected = remembered.isSelected
@@ -25,10 +25,10 @@ final class IOSOffNodesUITests: XCTestCase {
         let rememberedLabel = remembered.label
         let testShown = app.navigationBars.buttons["测速"].exists
         XCTAssertTrue(rememberedIsSelected)
-        XCTAssertEqual(rememberedLabel, "66cloud AnyTLS")
+        XCTAssertEqual(rememberedLabel, "自建 AnyTLS")
         XCTAssertFalse(testShown)
 
-        let chosen = tile(app, "66cloud VLESS Reality")
+        let chosen = tile(app, "自建 VLESS Reality")
         chosen.tap()
         let chosenIsSelected = chosen.isSelected
         let previousIsSelected = remembered.isSelected
@@ -40,7 +40,7 @@ final class IOSOffNodesUITests: XCTestCase {
         let exitAppeared = exit.waitForExistence(timeout: 10)
         XCTAssertTrue(exitAppeared)
         let exitLabel = exit.label
-        XCTAssertTrue(exitLabel.contains("66cloud VLESS Reality"), exitLabel)
+        XCTAssertTrue(exitLabel.contains("自建 VLESS Reality"), exitLabel)
 
         // Today's figure stays while off; the rate does not.
         let today = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "今日代理")).firstMatch
@@ -57,7 +57,7 @@ final class IOSOffNodesUITests: XCTestCase {
         XCTAssertTrue(connected)
 
         app.tabBars.buttons["节点"].tap()
-        let current = tile(app, "66cloud VLESS Reality")
+        let current = tile(app, "自建 VLESS Reality")
         let currentAppeared = current.waitForExistence(timeout: 10)
         XCTAssertTrue(currentAppeared)
         let currentIsSelected = current.isSelected

@@ -78,17 +78,17 @@ struct NodeFormSheet: View {
                     } else {
                         LabeledContent("类型", value: model.draft.kind.label)
                     }
-                    text("名称", .name, prompt: "必填", text: $model.draft.name)
+                    text(String(localized: "名称"), .name, prompt: String(localized: "必填"), text: $model.draft.name)
                 } header: {
                     Text(model.title).font(.headline).foregroundStyle(.primary)
                 }
                 Section {
-                    text("地址", .host, prompt: "域名或 IP", text: $model.draft.host)
+                    text(String(localized: "地址|host", defaultValue: "地址"), .host, prompt: String(localized: "域名或 IP"), text: $model.draft.host)
                     if model.draft.kind == .hysteria2 {
-                        text("端口", .port, prompt: "443 或 443,20000-30000", text: $model.draft.port)
+                        text(String(localized: "端口"), .port, prompt: String(localized: "443 或 443,20000-30000"), text: $model.draft.port)
                             .help("多个端口用逗号或连字符；第一个是节点端口")
                     } else {
-                        text("端口", .port, prompt: "443", text: $model.draft.port)
+                        text(String(localized: "端口"), .port, prompt: "443", text: $model.draft.port)
                     }
                     if model.draft.kind == .shadowsocks {
                         Picker("加密方式", selection: $model.draft.method) {
@@ -97,12 +97,12 @@ struct NodeFormSheet: View {
                     }
                     secretField(model.secretTitle, $model.draft.secret, field: .secret, reveals: $revealsSecret)
                     if model.draft.kind == .tuic {
-                        secretField("密码", $model.draft.password, field: .password, reveals: $revealsPassword,
+                        secretField(String(localized: "密码"), $model.draft.password, field: .password, reveals: $revealsPassword,
                                     prompt: model.passwordPrompt)
                     }
                     if model.draft.kind == .vmess {
                         Picker("加密方式", selection: $model.draft.cipher) {
-                            ForEach(NodeLinkForm.vmessCiphers, id: \.self) { Text($0 == "auto" ? "自动" : $0).tag($0) }
+                            ForEach(NodeLinkForm.vmessCiphers, id: \.self) { Text($0 == "auto" ? String(localized: "自动") : $0).tag($0) }
                         }
                     }
                 }
@@ -139,7 +139,7 @@ struct NodeFormSheet: View {
         .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("好") {}
         } message: {
-            Text(failure ?? "")
+            Text(failure?.inAppLanguage ?? "")
         }
     }
 
@@ -151,7 +151,7 @@ struct NodeFormSheet: View {
                 ForEach(model.transports, id: \.self) { Text($0.label).tag($0) }
             }
             if model.showsPathAndHost {
-                plain("路径", prompt: "/", text: $model.draft.path)
+                plain(String(localized: "路径"), prompt: "/", text: $model.draft.path)
                 plain("Host", prompt: model.sameAsHostPrompt, text: $model.draft.hostHeader)
             }
             if model.draft.transport == .xhttp {
@@ -174,8 +174,8 @@ struct NodeFormSheet: View {
                 plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni)
             }
             if model.draft.security == .reality {
-                text("公钥", .publicKey, prompt: "必填", text: $model.draft.publicKey)
-                text("Short ID", .shortID, prompt: "可选", text: $model.draft.shortID)
+                text(String(localized: "公钥"), .publicKey, prompt: String(localized: "必填"), text: $model.draft.publicKey)
+                text("Short ID", .shortID, prompt: String(localized: "可选"), text: $model.draft.shortID)
             }
             if model.draft.security != .none {
                 fingerprintPicker
@@ -194,14 +194,14 @@ struct NodeFormSheet: View {
                 Text("Salamander").tag(true)
             }
             if model.draft.usesObfs {
-                text("混淆密码", .obfsPassword, prompt: "必填", text: $model.draft.obfsPassword)
+                text(String(localized: "混淆密码"), .obfsPassword, prompt: String(localized: "必填"), text: $model.draft.obfsPassword)
             }
-            text("证书指纹", .certificatePin, prompt: "可选", text: $model.draft.certificatePin)
+            text(String(localized: "证书指纹"), .certificatePin, prompt: String(localized: "可选"), text: $model.draft.certificatePin)
             restoreCertificateCheck
         }
         Section {
-            text("上行", .up, prompt: "未设置", text: $model.draft.up, unit: "Mbps")
-            text("下行", .down, prompt: "未设置", text: $model.draft.down, unit: "Mbps")
+            text(String(localized: "上行"), .up, prompt: String(localized: "未设置"), text: $model.draft.up, unit: "Mbps")
+            text(String(localized: "下行"), .down, prompt: String(localized: "未设置"), text: $model.draft.down, unit: "Mbps")
         }
     }
 
@@ -250,7 +250,7 @@ struct NodeFormSheet: View {
                 ForEach(model.transports, id: \.self) { Text($0.label).tag($0) }
             }
             if model.showsPathAndHost {
-                plain("路径", prompt: "/", text: $model.draft.path)
+                plain(String(localized: "路径"), prompt: "/", text: $model.draft.path)
                 plain("Host", prompt: model.sameAsHostPrompt, text: $model.draft.hostHeader)
             }
         }
@@ -363,9 +363,9 @@ struct NodeFormSheet: View {
         } else if let state = tests.state(of: link) {
             switch state {
             case .failed(let reason):
-                Text(reason).foregroundStyle(.secondary).lineLimit(1)
+                Text(reason.inAppLanguage).foregroundStyle(.secondary).lineLimit(1)
             default:
-                DelayText(state: state.delayState).help(state.help ?? "")
+                DelayText(state: state.delayState).help(state.help?.inAppLanguage ?? "")
             }
         }
     }
@@ -391,7 +391,7 @@ struct NodeFormSheet: View {
                 let rows = controller.nodeList.previewAdding(link)
                 guard let row = rows.first, row.isAddable else {
                     isSaving = false
-                    failure = rows.first?.status.text ?? "无法解析"
+                    failure = rows.first?.status.text ?? String(localized: "无法解析")
                     return
                 }
                 message = await controller.addNodes(rows, chosen: [row.id])
@@ -410,6 +410,6 @@ private struct FieldMessage: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.caption).foregroundStyle(.red)
+        Text(text.inAppLanguage).font(.caption).foregroundStyle(.red)
     }
 }

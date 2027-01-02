@@ -56,9 +56,9 @@ enum ProfileGroupEdit {
         var found = NodeReferences.find([name], policies: configuration.policies, rulesText: configuration.rules, profile: configuration.profile)
         found.apps = []
         found.chains = []
-        var sentences = found.deletionSentences(multiple: false, noun: "策略组")
+        var sentences = found.messages(multiple: false, ofGroup: true)
         let holders = holders(of: name, in: configuration.profile)
-        if !holders.isEmpty { sentences.append("策略组 \(holders.joined(separator: "、")) 包含此策略组。") }
+        if !holders.isEmpty { sentences.append("策略组 \(holders.map(SubscriptionNodeNames.displayName).joined(separator: "、")) 包含此策略组。") }
         return sentences.isEmpty ? nil : sentences.joined(separator: "\n")
     }
 }

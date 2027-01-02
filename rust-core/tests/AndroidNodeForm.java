@@ -89,7 +89,7 @@ public final class AndroidNodeForm {
         // A new VLESS writes encryption=none; the core accepts it.
         NodeLinkForm.Draft vless = form.parse("vless://" + uuid + "@n.example:443?security=reality&pbk=" + pbk + "#%E6%96%B0");
         // Reality without SNI: the form says so, and the core would refuse it.
-        check("不能为空".equals(form.problems(vless).get(NodeLinkForm.FieldId.SNI)), "reality without sni");
+        check(form.problems(vless).get(NodeLinkForm.FieldId.SNI) == NodeLinkForm.Problem.EMPTY, "reality without sni");
         check(document("previewLinks", null, form.link(vless, null), null).getJSONArray("rows").getJSONObject(0)
             .getString("status").equals("unsupported"), "core took reality without sni");
         vless = form.parse("vless://" + uuid + "@n.example:443?security=reality&sni=www.apple.com&pbk=" + pbk + "#%E6%96%B0");
@@ -99,20 +99,20 @@ public final class AndroidNodeForm {
 
         // What the form says before the core is asked.
         check(form.parse("vless://not-a-uuid@:0?security=reality&pbk=short#x") == null, "a link without host is not a form");
-        Map<NodeLinkForm.FieldId, String> problems = form.problems(form.parse("vless://zz@a.example:443?security=reality&pbk=short#x"));
-        check("须为 UUID".equals(problems.get(NodeLinkForm.FieldId.SECRET)), problems.toString());
-        check("须为 32 字节 base64url".equals(problems.get(NodeLinkForm.FieldId.PUBLIC_KEY)), problems.toString());
+        Map<NodeLinkForm.FieldId, NodeLinkForm.Problem> problems = form.problems(form.parse("vless://zz@a.example:443?security=reality&pbk=short#x"));
+        check(problems.get(NodeLinkForm.FieldId.SECRET) == NodeLinkForm.Problem.UUID, problems.toString());
+        check(problems.get(NodeLinkForm.FieldId.PUBLIC_KEY) == NodeLinkForm.Problem.PUBLIC_KEY, problems.toString());
         check(form.parse("hysteria2://@[2001:db8::1]:443,9-1/?obfs=salamander&obfs-password=ab#h") == null,
             "a reversed hop range is no form");
         check(form.parse("hysteria2://@[2001:db8::1]:443/?obfs=salamander&obfs-password=ab#h") != null, "IPv6 host");
         problems = form.problems(form.parse("hysteria2://@[2001:db8::1]:443/?obfs=salamander&obfs-password=ab#h"));
-        check("至少 4 个字符".equals(problems.get(NodeLinkForm.FieldId.OBFS_PASSWORD)), problems.toString());
+        check(problems.get(NodeLinkForm.FieldId.OBFS_PASSWORD) == NodeLinkForm.Problem.SHORT_PASSWORD, problems.toString());
         check(!problems.containsKey(NodeLinkForm.FieldId.HOST), "IPv6 literal is a valid host");
-        check("不能为空".equals(form.nameProblem(" ", List.of(), List.of())), "empty name");
-        check("与策略组或内置目标重名".equals(form.nameProblem("direct", List.of(), List.of())), "built-in");
-        check("与策略组或内置目标重名".equals(form.nameProblem("节点选择", List.of("节点选择"), List.of())), "group");
-        check("已有同名节点".equals(form.nameProblem("香港", List.of(), List.of("香港"))), "taken");
-        check("名称含逗号，规则无法引用它".equals(form.nameProblem("a,b", List.of(), List.of())), "comma");
+        check(form.nameProblem(" ", List.of(), List.of()) == NodeLinkForm.Problem.EMPTY, "empty name");
+        check(form.nameProblem("direct", List.of(), List.of()) == NodeLinkForm.Problem.NAME_RESERVED, "built-in");
+        check(form.nameProblem("节点选择", List.of("节点选择"), List.of()) == NodeLinkForm.Problem.NAME_RESERVED, "group");
+        check(form.nameProblem("香港", List.of(), List.of("香港")) == NodeLinkForm.Problem.NAME_TAKEN, "taken");
+        check(form.nameProblem("a,b", List.of(), List.of()) == NodeLinkForm.Problem.NAME_COMMA, "comma");
         check(form.nameProblem("香港 02", List.of("节点选择"), List.of("香港")) == null, "free name");
         // The Rust core refuses a TLS exception, and the form never writes one; one carried from a link stays (and is refused).
         check(document("previewLinks", null, "trojan://pw@x.example:443?allowInsecure=1#x", null)
@@ -122,14 +122,14 @@ public final class AndroidNodeForm {
         check("ssr://YWJj".equals(preview.getRows().get(0).getLine()), "line of an unparsable row: " + preview.getRows());
         check(preview.getRows().get(1).getLine() == null && preview.getCount() == 1, "a node row carries no line");
 
-        // Deleting a node: what breaks, as the Mac and iPhone say it.
+        // Deleting a node: what breaks.
         JSONObject doc = document("addLinks", null, "trojan://pw@tr.example:443?type=tcp&sni=tr.example#T1", null).getJSONObject("document");
         doc.put("rules", "DOMAIN-SUFFIX,corp.example.com,T1\nDOMAIN,other.example,DIRECT\nMATCH,T1");
         doc.getJSONObject("profile").put("chains", new org.json.JSONArray().put(new JSONObject().put("node", "落地").put("via", "T1")));
-        List<String> sentences = NodeReferences.Companion.parse(document("nodeReferences", doc.toString(), "T1", null)).sentences();
-        check(sentences.equals(List.of("规则 *.corp.example.com、其他流量 指向此节点，删除后配置无法生效。",
-            "落地 以此节点为入口，删除后链式代理失效。")), sentences.toString());
-        check(NodeReferences.Companion.parse(document("nodeReferences", doc.toString(), "Other", null)).sentences().isEmpty(),
+        var references = NodeReferences.Companion.parse(document("nodeReferences", doc.toString(), "T1", null));
+        check(references.equals(new NodeReferences(List.of(new kotlin.Pair<>("DOMAIN-SUFFIX", "corp.example.com"), new kotlin.Pair<>("MATCH", "")),
+            List.of("落地"))), references.toString());
+        check(NodeReferences.Companion.parse(document("nodeReferences", doc.toString(), "Other", null)).equals(new NodeReferences(List.of(), List.of())),
             "an unreferenced node breaks nothing");
 
         // Subscriptions: the form and the core accept http and https alike (a LAN host without TLS is the user's choice).
@@ -144,12 +144,11 @@ public final class AndroidNodeForm {
             new JSONObject().put("url", "http://10.0.0.2/list").toString());
         check(!plainEdit.has("error"), "core refused an http edit: " + plainEdit.optString("error"));
         for (String bad : List.of("ftp://sub.example/list", "sub.example/list")) {
-            check("须以 http:// 或 https:// 开头".equals(NodeSourcesKt.subscriptionAddressProblem(bad)), "form accepted " + bad);
+            check("scheme".equals(NodeSourcesKt.subscriptionAddressProblem(bad)), "form accepted " + bad);
             check("url".equals(document("subscribe", null, bad, null).optString("error")), "core accepted " + bad);
         }
         check(NodeSourcesKt.subscriptionAddressProblem("  ") == null, "an empty address is not the scheme's fault");
         check("url".equals(document("subscribe", null, "http://user@nas.lan/sub", null).optString("error")), "userinfo accepted");
-        check("地址无效".equals(NodeSourcesKt.subscriptionText("url")), "url refusal text");
         System.out.println("PASS Android node form: 9 protocols round-trip through the core, edits carry, checks match, http and https subscriptions accepted");
     }
 }

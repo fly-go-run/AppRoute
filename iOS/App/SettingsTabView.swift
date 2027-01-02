@@ -5,8 +5,7 @@ struct SettingsTabView: View {
     @Bindable var manager: IOSProxyManager
 
     #if RABBO_REVIEW_DEMO
-    @State private var demoModules = IOSDemoLaunch.show?.hasPrefix("module") == true
-    @State private var demoTailscale = IOSDemoLaunch.show?.hasPrefix("tailscale") == true
+    @State private var demoPage = IOSDemoLaunch.show
     #endif
 
     private var tailscaleValue: String {
@@ -59,7 +58,7 @@ struct SettingsTabView: View {
                     NavigationLink {
                         CustomRulesEditorView(manager: manager)
                     } label: {
-                        Text("分流规则")
+                        Text(String(localized: "分流规则|page", defaultValue: "分流规则"))
                     }
 
                     NavigationLink {
@@ -73,7 +72,7 @@ struct SettingsTabView: View {
                     NavigationLink {
                         MobileTelemetryView(manager: manager)
                     } label: {
-                        LabeledContent("诊断") {
+                        LabeledContent(String(localized: "诊断|page", defaultValue: "诊断")) {
                             if manager.isRunning, let rt = manager.runtimeSnapshot {
                                 Text(IOSByteFormat.megabytes(rt.physFootprintBytes))
                                     .monospacedDigit()
@@ -85,8 +84,18 @@ struct SettingsTabView: View {
             .iosTabContentTop()
             .navigationTitle("设置")
             #if RABBO_REVIEW_DEMO
-            .navigationDestination(isPresented: $demoModules) { IOSModulesView(manager: manager) }
-            .navigationDestination(isPresented: $demoTailscale) { TailscaleSettingsView(manager: manager) }
+            .navigationDestination(item: $demoPage) { page in
+                switch page {
+                case "strict": StrictDestinationsView(manager: manager)
+                case "on-demand": AutomationSettingsView(manager: manager)
+                case "rule-sets": RuleSetsSettingsView(manager: manager)
+                case "rules": CustomRulesEditorView(manager: manager)
+                case "icloud": CloudSyncSettingsView(manager: manager)
+                case "diagnostics": MobileTelemetryView(manager: manager)
+                case _ where page.hasPrefix("tailscale"): TailscaleSettingsView(manager: manager)
+                default: IOSModulesView(manager: manager)
+                }
+            }
             #endif
         }
     }
@@ -171,7 +180,7 @@ struct TailscaleSettingsView: View {
 
     @ViewBuilder private func statusSections(_ status: TailscaleStatus?) -> some View {
         Section {
-            LabeledContent("状态", value: status?.line ?? "正在读取状态")
+            LabeledContent("状态", value: status?.line ?? String(localized: "正在读取状态"))
             if let tailnet = status?.tailnet, !tailnet.isEmpty {
                 LabeledContent("Tailnet", value: tailnet)
             }
@@ -185,7 +194,7 @@ struct TailscaleSettingsView: View {
                 LabeledContent("MagicDNS", value: suffix)
             }
         } footer: {
-            if let note = failure ?? (status?.problem == "tailnet-lock" ? "需要管理员确认设备签名" : nil) { Text(note) }
+            if let note = failure ?? (status?.problem == "tailnet-lock" ? String(localized: "需要管理员确认设备签名") : nil) { Text(note.inAppLanguage) }
         }
 
         if let status {
@@ -220,7 +229,7 @@ struct TailscaleSettingsView: View {
             if !status.peers.isEmpty {
                 Section("设备") {
                     ForEach(status.peers) { peer in
-                        LabeledContent(peer.name, value: peer.online ? "在线" : "离线")
+                        LabeledContent(peer.name, value: peer.online ? String(localized: "在线") : String(localized: "离线"))
                             .contextMenu {
                                 ForEach(peer.copyItems, id: \.title) { item in
                                     Button(item.title) { UIPasteboard.general.string = item.value }
@@ -509,7 +518,7 @@ private struct RuleSetsSettingsView: View {
                     }
                 } footer: {
                     if let errorText {
-                        Text(errorText)
+                        Text(errorText.inAppLanguage)
                     }
                 }
             } else if let configured = manager.state.profile?.ruleSets, !configured.isEmpty {
@@ -546,7 +555,7 @@ private struct CustomRulesEditorView: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .padding(.horizontal, 12)
-            .navigationTitle("分流规则")
+            .navigationTitle(String(localized: "分流规则|page", defaultValue: "分流规则"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -580,7 +589,7 @@ private struct CloudSyncSettingsView: View {
                         manager.scheduleCloudSync()
                     }
                 ))
-                LabeledContent("状态", value: manager.iCloudStatusText)
+                LabeledContent("状态", value: manager.iCloudStatusText.inAppLanguage)
             } footer: {
                 Text("首次同步请在来源设备上传，另一台设备下载。应用在前台时自动同步节点、订阅、规则和出站模式。严格目的地仅在 iPhone 生效。")
             }
@@ -606,7 +615,7 @@ private struct CloudSyncSettingsView: View {
             Button("立即上传", role: .destructive) { Task { await manager.syncCloud(.upload) } }
         }
         .confirmationDialog("从 iCloud 下载配置", isPresented: $confirmPull, titleVisibility: .visible) {
-            Button("覆盖本机配置", role: .destructive) {
+            Button(String(localized: "覆盖本机配置|device", defaultValue: "覆盖本机配置"), role: .destructive) {
                 Task { await manager.syncCloud(.download) }
             }
         } message: {
@@ -630,45 +639,45 @@ private struct MobileTelemetryView: View {
                     if let available = rt.capacityDrops?["availableBytes"] {
                         value("可用余量", IOSByteFormat.megabytes(available))
                         let level = rt.capacityDrops?["tunPressure"] ?? 0
-                        value("内存压力", level == 2 ? "高" : level == 1 ? "偏高" : "正常")
+                        value("内存压力", level == 2 ? String(localized: "高") : level == 1 ? String(localized: "偏高") : String(localized: "正常|level", defaultValue: "正常"))
                     }
                     Button("清理内核缓存") {
                         Task { await manager.triggerFreeOSMemory() }
                     }
                 }
 
-                Section("流量") {
-                    value("TCP 连接", "\(rt.activeTCP)")
-                    value("UDP 连接", "\(rt.activeUDP)")
-                    value("入站包", "\(rt.packetsIn)")
-                    value("出站包", "\(rt.packetsOut)")
-                    value("DNS 查询", "\(rt.dnsQueries)")
+                Section(String(localized: "流量|section", defaultValue: "流量")) {
+                    value("TCP 连接", count(rt.activeTCP))
+                    value("UDP 连接", count(rt.activeUDP))
+                    value("入站包", count(rt.packetsIn))
+                    value("出站包", count(rt.packetsOut))
+                    value("DNS 查询", count(rt.dnsQueries))
                 }
                 if let drops = rt.capacityDrops {
                     if drops["tunTcpCurrent"] != nil {
                         Section("隧道会话") {
-                            value("TCP 占用 / 峰值", "\(drops["tunTcpCurrent", default: 0]) / \(drops["tunTcpPeak", default: 0])")
-                            value("其中 TCP 握手中", String(drops["tunTcpHalfOpen", default: 0]))
-                            value("UDP 占用 / 峰值", "\(drops["tunUdpCurrent", default: 0]) / \(drops["tunUdpPeak", default: 0])")
-                            value("UDP 目标端口", String(drops["tunUdpPorts", default: 0]))
-                            value("DNS 处理中", String(drops["tunDnsCurrent", default: 0]))
-                            value("满载回收 TCP / UDP", "\(drops["tunTcpEvicted", default: 0]) / \(drops["tunUdpEvicted", default: 0])")
-                            value("入站 / 出站队列满", "\(drops["tunInputFull", default: 0]) / \(drops["tunOutputFull", default: 0])")
-                            value("UDP 拒绝或转发失败", String(drops["tunUdpFailed", default: 0]))
+                            value("TCP 占用 / 峰值", "\(count(drops["tunTcpCurrent", default: 0])) / \(count(drops["tunTcpPeak", default: 0]))")
+                            value("其中 TCP 握手中", count(drops["tunTcpHalfOpen", default: 0]))
+                            value("UDP 占用 / 峰值", "\(count(drops["tunUdpCurrent", default: 0])) / \(count(drops["tunUdpPeak", default: 0]))")
+                            value("UDP 目标端口", count(drops["tunUdpPorts", default: 0]))
+                            value("DNS 处理中", count(drops["tunDnsCurrent", default: 0]))
+                            value("满载回收 TCP / UDP", "\(count(drops["tunTcpEvicted", default: 0])) / \(count(drops["tunUdpEvicted", default: 0]))")
+                            value("入站 / 出站队列满", "\(count(drops["tunInputFull", default: 0])) / \(count(drops["tunOutputFull", default: 0]))")
+                            value("UDP 拒绝或转发失败", count(drops["tunUdpFailed", default: 0]))
                         }
                     }
                     Section {
-                        value("DNS 查询", String(drops["tunDnsBusy", default: 0]))
+                        value("DNS 查询", count(drops["tunDnsBusy", default: 0]))
                         if drops["tunUdpFlowFull"] != nil {
-                            value("UDP 端口 / 会话 / 上游", "\(drops["tunUdpPortFull", default: 0]) / \(drops["tunUdpFlowFull", default: 0]) / \(drops["tunUdpRouteFull", default: 0])")
-                            value("UDP 发送 / 回包队列", "\(drops["tunUdpSendFull", default: 0]) / \(drops["tunUdpReplyFull", default: 0])")
+                            value("UDP 端口 / 会话 / 上游", "\(count(drops["tunUdpPortFull", default: 0])) / \(count(drops["tunUdpFlowFull", default: 0])) / \(count(drops["tunUdpRouteFull", default: 0]))")
+                            value("UDP 发送 / 回包队列", "\(count(drops["tunUdpSendFull", default: 0])) / \(count(drops["tunUdpReplyFull", default: 0]))")
                             if let inputLost = drops["tunInputDropped"], let outputLost = drops["tunOutputDropped"] {
-                                value("隧道入站 / 出站丢包", "\(inputLost) / \(outputLost)")
+                                value("隧道入站 / 出站丢包", "\(count(inputLost)) / \(count(outputLost))")
                             }
                         } else {
-                            value("UDP 数据包", String(drops["tunUdpFull", default: 0]))
+                            value("UDP 数据包", count(drops["tunUdpFull", default: 0]))
                         }
-                        value("TCP 连接请求", String(drops["tunTcpFull", default: 0]))
+                        value("TCP 连接请求", count(drops["tunTcpFull", default: 0]))
                     } header: {
                         Text("隧道丢弃统计")
                     } footer: {
@@ -678,7 +687,7 @@ private struct MobileTelemetryView: View {
             }
 
             Section {
-                tuningStepper("TCP 保活", value: \.keepAliveIdleSec, range: IOSMobileTuningBounds.keepAliveRange, step: 60) { "\($0) 秒" }
+                tuningStepper("TCP 保活", value: \.keepAliveIdleSec, range: IOSMobileTuningBounds.keepAliveRange, step: 60) { String(localized: "\($0) 秒", locale: AppLanguage.numbers) }
                 Toggle("Fake-IP", isOn: tuningBinding(\.fakeIP))
                 Toggle("过滤 AAAA", isOn: tuningBinding(\.filterAAAA))
             } header: {
@@ -687,17 +696,21 @@ private struct MobileTelemetryView: View {
                 Text("重新连接后生效。")
             }
         }
-        .navigationTitle("诊断")
+        .navigationTitle(String(localized: "诊断|page", defaultValue: "诊断"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await manager.refreshRuntimeStats()
         }
     }
 
-    private func value(_ label: String, _ text: String) -> some View {
+    private func value(_ label: LocalizedStringKey, _ text: String) -> some View {
         LabeledContent(label) {
             Text(text).monospacedDigit()
         }
+    }
+
+    private func count(_ number: some BinaryInteger) -> String {
+        Int64(clamping: number).formatted(.number.locale(AppLanguage.numbers))
     }
 
     private func tuningBinding<T>(_ key: WritableKeyPath<IOSMobileTuning, T>) -> Binding<T> {
@@ -710,7 +723,7 @@ private struct MobileTelemetryView: View {
         )
     }
 
-    private func tuningStepper(_ label: String, value key: WritableKeyPath<IOSMobileTuning, Int>, range: ClosedRange<Int>,
+    private func tuningStepper(_ label: LocalizedStringKey, value key: WritableKeyPath<IOSMobileTuning, Int>, range: ClosedRange<Int>,
                                step: Int, format: @escaping (Int) -> String) -> some View {
         Stepper(value: tuningBinding(key), in: range, step: step) {
             LabeledContent(label) {

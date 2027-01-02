@@ -39,17 +39,17 @@ struct SourceNodeEdit: Identifiable, Sendable {
         let code: String
         var errorDescription: String? {
             switch code {
-            case "port": return "端口须为 1 到 65535"
-            case "server": return "请输入有效的服务器地址"
-            case "duplicate": return "已存在同名节点或策略组"
-            case "name": return "名称不能为空或包含逗号、换行"
-            case "referenced": return "应用、策略组、规则或链路正在使用此节点，请先移除引用"
-            case "lastSource": return "请保留至少一个节点，或在配置菜单中管理整个来源"
-            case "offline": return "订阅缓存不可用，请连接后更新订阅再试"
-            case "upstream": return "此节点依赖同一配置中的入口，无法单独复制"
-            case "missing", "stale": return "节点已变化，请重新打开"
-            case "unsupported": return "当前版本不支持编辑此节点"
-            default: return "无法处理此节点，请检查名称和连接参数"
+            case "port": return String(localized: "端口须为 1 到 65535")
+            case "server": return String(localized: "请输入有效的服务器地址")
+            case "duplicate": return String(localized: "已存在同名节点或策略组")
+            case "name": return String(localized: "名称不能为空或包含逗号、换行")
+            case "referenced": return String(localized: "应用、策略组、规则或链路正在使用此节点，请先移除引用")
+            case "lastSource": return String(localized: "请保留至少一个节点，或在配置菜单中管理整个来源")
+            case "offline": return String(localized: "订阅缓存不可用，请连接后更新订阅再试")
+            case "upstream": return String(localized: "此节点依赖同一配置中的入口，无法单独复制")
+            case "missing", "stale": return String(localized: "节点已变化，请重新打开")
+            case "unsupported": return String(localized: "当前版本不支持编辑此节点")
+            default: return String(localized: "无法处理此节点，请检查名称和连接参数")
             }
         }
     }

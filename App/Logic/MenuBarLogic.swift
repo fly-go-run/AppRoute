@@ -139,7 +139,7 @@ enum MenuBarExit: Equatable {
         if isOn, isLive, mode == .direct { return .direct }
         guard let group = selectGroup, group.availability == .available, !group.currentIsUnknown,
               let node = group.currentNode ?? group.current else { return nil }
-        return ProxyTypeLabel.builtinName(node) == "直连" ? .direct : .node(ProxyTypeLabel.displayName(node))
+        return node == RoutingRules.direct ? .direct : .node(ProxyTypeLabel.displayName(node))
     }
 }
 
@@ -172,7 +172,8 @@ enum MenuBarNodeList {
         return sections.compactMap { section in
             var result = section
             result.tiles = section.tiles.filter {
-                $0.title.localizedCaseInsensitiveContains(query) || $0.source?.localizedCaseInsensitiveContains(query) == true
+                $0.title.localizedCaseInsensitiveContains(query) || ($0.kind == .group && $0.id.localizedCaseInsensitiveContains(query))
+                    || $0.source?.localizedCaseInsensitiveContains(query) == true
             }
             return result.tiles.isEmpty ? nil : result
         }

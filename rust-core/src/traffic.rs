@@ -27,7 +27,9 @@
 //!   is counted or pruned meanwhile, and the bytes wait in the totals for
 //!   the first sample on a trusted clock (a long gap: the later day). A
 //!   clock still behind after the hour is taken as right; the days ahead
-//!   of it then go as a clock error.
+//!   of it then go as a clock error. The router has no clock battery:
+//!   there a clock before `ROUTER_SINCE` (1970, until NTP answers) is never
+//!   believed, however long it lasts and with no day kept yet either.
 //! - Migration: the Apple hosts' `traffic.json` beside it (the same days
 //!   in plain JSON, from before PL2-M2) is merged in, each column keeping
 //!   the larger value, and deleted once the merged days are written; a
@@ -64,6 +66,9 @@ const AHEAD_DAYS: i64 = 2;
 /// How long a clock behind the kept days waits for NTP before it is
 /// believed (ms).
 pub const DISTRUST_MS: u64 = 3_600_000;
+/// 2026-12-17, the day before the router first kept this ledger (days since
+/// 1970): none of its days can lie before it.
+pub const ROUTER_SINCE: i64 = 20_804;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Day {
@@ -111,6 +116,8 @@ struct Inner {
     warned: bool,
     /// By local day number (days since 1970-01-01).
     days: BTreeMap<i64, Day>,
+    /// No day before this one is ever counted (`counting_since`).
+    since: i64,
     /// The last sample: wall time (ms) and the core's direct and proxy totals.
     last: (u64, u64, u64),
     /// When the clock was first seen behind the kept days (its own ms).
@@ -168,6 +175,7 @@ impl Ledger {
             zone_read: None,
             warned: false,
             days,
+            since: i64::MIN,
             last: (now_ms, 0, 0),
             behind: None,
             written: None,
@@ -193,6 +201,12 @@ impl Ledger {
     /// Unforced writes at least `ms` apart instead of 30 s.
     pub fn writing_every(mut self, ms: u64) -> Self {
         self.every = ms;
+        self
+    }
+
+    /// A clock before `day` is wrong, however long it stays there.
+    pub fn counting_since(mut self, day: i64) -> Self {
+        self.inner.get_mut().unwrap().since = day;
         self
     }
 
@@ -423,10 +437,13 @@ impl Inner {
         self.changes += 1;
     }
 
-    /// Whether the clock may count `day`: not when it lies more than
-    /// AHEAD_DAYS behind the newest day kept, unless it has done so for
+    /// Whether the clock may count `day`: never before `since`, and not when
+    /// it lies more than AHEAD_DAYS behind the newest day kept, unless it has done so for
     /// DISTRUST_MS by its own reckoning.
     fn trusts(&mut self, day: i64, now_ms: u64) -> bool {
+        if day < self.since {
+            return false;
+        }
         let behind = self
             .days
             .last_key_value()
@@ -435,8 +452,8 @@ impl Inner {
             self.behind = None;
             return true;
         }
-        let since = *self.behind.get_or_insert(now_ms);
-        now_ms.saturating_sub(since) >= DISTRUST_MS
+        let first = *self.behind.get_or_insert(now_ms);
+        now_ms.saturating_sub(first) >= DISTRUST_MS
     }
 
     fn account(&mut self, now_ms: u64, direct: u64, proxy: u64) {
@@ -547,14 +564,14 @@ fn legacy(dir: &Path) -> Option<BTreeMap<i64, Day>> {
 /// Attaches the ledger to a running core: `dir` is the host's private
 /// directory (never from a profile or a request). The core's zone is the
 /// one its configuration gave, if any. Samples every 60 s on the core's
-/// runtime, writing on a blocking worker at most once per `every_ms`
-/// (`WRITE_INTERVAL_MS` on the hosts); a stop writes the rest and closes
+/// runtime, writing on a blocking worker at most once per 30 s, or as
+/// `setup` says (the router's spacing and first day); a stop writes the rest and closes
 /// the ledger (engine.rs). A second call keeps the first ledger.
 pub(crate) fn attach(
     state: &Arc<crate::engine::State>,
     rt: &tokio::runtime::Handle,
     dir: &Path,
-    every_ms: u64,
+    setup: impl FnOnce(Ledger) -> Ledger,
 ) -> bool {
     if state.traffic.get().is_some() {
         return true;
@@ -563,7 +580,7 @@ pub(crate) fn attach(
         return false;
     };
     let zone = state.policy.read().ok().and_then(|p| p.time_zone.clone());
-    let ledger = Arc::new(Ledger::open(store, zone, crate::control::now()).writing_every(every_ms));
+    let ledger = Arc::new(setup(Ledger::open(store, zone, crate::control::now())));
     if state.traffic.set(ledger.clone()).is_err() {
         return true;
     }
@@ -640,7 +657,7 @@ mod tests {
         use std::sync::atomic::Ordering::Relaxed;
         let home = dir("sample");
         let core = crate::Core::start(r#"{"version":1,"rules":"MATCH,DIRECT"}"#).unwrap();
-        assert!(attach(&core.state, core.worker(), &home, WRITE_INTERVAL_MS));
+        assert!(attach(&core.state, core.worker(), &home, |l| l));
         let meters = &core.state.meters;
         meters.direct.udp_up.store(12, Relaxed);
         meters.proxy.tcp_up.store(44, Relaxed);
@@ -661,7 +678,7 @@ mod tests {
         let home = dir("stop");
         let core =
             crate::Core::start(r#"{"version":1,"rules":"MATCH,DIRECT","timeZone":28800}"#).unwrap();
-        assert!(attach(&core.state, core.worker(), &home, WRITE_INTERVAL_MS));
+        assert!(attach(&core.state, core.worker(), &home, |l| l));
         core.state
             .meters
             .proxy
@@ -702,7 +719,7 @@ mod tests {
         use std::sync::atomic::Ordering::Relaxed;
         let home = dir("concurrent");
         let core = crate::Core::start(r#"{"version":1,"rules":"MATCH,DIRECT"}"#).unwrap();
-        assert!(attach(&core.state, core.worker(), &home, WRITE_INTERVAL_MS));
+        assert!(attach(&core.state, core.worker(), &home, |l| l));
         let state = core.state.clone();
         std::thread::scope(|scope| {
             for _ in 0..8 {
@@ -731,7 +748,7 @@ mod tests {
     fn reads_never_write_and_events_write_off_the_caller() {
         let home = dir("events");
         let core = crate::Core::start(r#"{"version":1,"rules":"MATCH,DIRECT"}"#).unwrap();
-        assert!(attach(&core.state, core.worker(), &home, WRITE_INTERVAL_MS));
+        assert!(attach(&core.state, core.worker(), &home, |l| l));
         core.state
             .meters
             .proxy
@@ -809,6 +826,44 @@ mod tests {
             "a network change"
         );
         assert!(ledger.close(t + every + 2000, 6, 6), "a stop");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_router_clock_in_1970_counts_no_day() {
+        let home = dir("boot-clock");
+        let open = |now| {
+            Ledger::open(Store::open(&home, None).unwrap(), Zone::fixed(28800), now)
+                .writing_every(15 * 60_000)
+                .counting_since(ROUTER_SINCE)
+        };
+        assert_eq!(date(ROUTER_SINCE), "2026-12-17");
+        // No day kept yet, no NTP for three hours: nothing counted or written.
+        let ledger = open(0);
+        for minute in 1..=180u64 {
+            assert!(!ledger.sample(minute * 60_000, minute, 10 * minute, true));
+        }
+        let view = ledger.view(180 * 60_000);
+        assert_eq!(view["days"], json!([]));
+        assert!(!home.join(FILE).exists());
+        // NTP answers: what was held belongs to the real day, and only to it.
+        assert!(ledger.sample(BEFORE_MIDNIGHT, 181, 1810, false));
+        assert_eq!(
+            ledger.view(BEFORE_MIDNIGHT)["days"],
+            json!([{"date":"2026-12-17","direct":181,"proxy":1810}])
+        );
+        drop(ledger);
+        // With days kept, hours at 1970 do not delete them either.
+        let ledger = open(0);
+        for minute in 1..=180u64 {
+            assert!(!ledger.sample(minute * 60_000, 0, 5 * minute, true));
+        }
+        ledger.sample(BEFORE_MIDNIGHT + 86_400_000, 0, 1000, true);
+        assert_eq!(
+            ledger.view(BEFORE_MIDNIGHT + 86_400_000)["days"],
+            json!([{"date":"2026-12-17","direct":181,"proxy":1810},
+                {"date":"2026-12-18","direct":0,"proxy":1000}])
+        );
         fs::remove_dir_all(home).unwrap();
     }
 

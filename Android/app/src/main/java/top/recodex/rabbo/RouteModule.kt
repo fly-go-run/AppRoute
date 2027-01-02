@@ -97,10 +97,14 @@ private fun fields(words: List<String>, allowed: Set<String>): Map<String, Strin
     words.map(::pair).toMap().also { require(it.size == words.size && allowed.containsAll(it.keys)) }
 
 internal class ModulePlan(private val source: ModuleSource) {
-    var name = "未命名模块"
+    /** Where the module cannot be used: the line, or null when a script is not downloaded yet. */
+    data class Problem(val line: Int?)
+
+    /** Empty when the module has none. */
+    var name = ""
     var version = ""
     var detail = ""
-    var error: String? = null
+    var error: Problem? = null
     val rules = mutableListOf<ModuleRule>()
     val addresses = linkedSetOf<String>()
     val networkHosts = linkedSetOf<String>()
@@ -110,14 +114,6 @@ internal class ModulePlan(private val source: ModuleSource) {
     val jobs = mutableListOf<JSONObject>()
     val web get() = actions.isNotEmpty() || jobs.isNotEmpty()
     val targets get() = rules.map { it.target }.distinct().filterNot { it in listOf("DIRECT", "REJECT") }
-    val scope get() = listOfNotNull(
-        if (networkHosts.isEmpty()) null else "允许任务收发 HTTPS 数据  " + networkHosts.joinToString(),
-        if (jobs.any { it.optBoolean("webView") }) "前台运行 WebView 脚本" else null,
-        if (http.isEmpty()) null else "HTTP  " + http.joinToString(),
-        if (https.isEmpty()) null else "HTTPS 调试  " + https.joinToString(),
-        if (jobs.isEmpty()) null else "任务与面板  " + jobs.joinToString { it.getString("name") },
-        if (actions.isEmpty()) null else "${actions.size} 条 HTTP 操作"
-    ).joinToString("\n")
     private val scripts = mutableMapOf<String, String>()
     private val panels = mutableListOf<Pair<String, Map<String, String>>>()
     val defaults = linkedMapOf<String,String>()
@@ -162,7 +158,7 @@ internal class ModulePlan(private val source: ModuleSource) {
             }
             require(!empty)
             finish()
-        } catch (_: Exception) { error = "第 $number 行附近的区段、格式、依赖或访问范围无效" }
+        } catch (_: Exception) { error = Problem(number) }
     }
 
     private fun metadata(line: String) {
@@ -334,7 +330,7 @@ internal class ModulePlan(private val source: ModuleSource) {
                 val key = path.drop(7)
                 used.add(key)
                 scripts.getValue(key)
-            } else source.scripts[path] ?: run { error = "请下载并审阅脚本"; return "" }
+            } else source.scripts[path] ?: run { error = Problem(null); return "" }
             bytes += code.toByteArray().size
             require(bytes <= MODULE_LIMIT)
             return code

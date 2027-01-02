@@ -126,7 +126,7 @@ struct RuleTextSheet: View {
                 Spacer()
                 Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 // ⌘↩, not ↩: in a text view Return is a new line.
-                Button("应用") { Task { await applyText() } }
+                Button(String(localized: "应用|apply", defaultValue: "应用")) { Task { await applyText() } }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(busy)
@@ -193,7 +193,7 @@ struct RuleTextSheet: View {
     }
 
     private func diagnosticText(_ item: RuleText.Diagnostic) -> some View {
-        Text(item.text)
+        Text(item.text.inAppLanguage)
             .foregroundStyle(item.kind == .problem ? .primary : .secondary)
             .lineLimit(2)
             .multilineTextAlignment(.leading)
@@ -262,7 +262,7 @@ struct RuleTextSheet: View {
     private func beginExternal() {
         // A web address with a key in it never goes into a file another app opens (and may sync or index).
         if let line = RuleText.credentialLine(in: text) {
-            refusal = RuleText.Diagnostic(line: line, kind: .problem, message: "网址带密钥")
+            refusal = RuleText.Diagnostic(line: line, kind: .problem, message: String(localized: "网址带密钥"))
             show(line)
             return
         }
@@ -270,12 +270,12 @@ struct RuleTextSheet: View {
         do {
             try file.begin(with: text, committed: committed)
         } catch {
-            refusal = RuleText.Diagnostic(line: nil, kind: .problem, message: "无法写入文件")
+            refusal = RuleText.Diagnostic(line: nil, kind: .problem, message: String(localized: "无法写入文件"))
             return
         }
         guard NSWorkspace.shared.urlForApplication(toOpen: file.url) != nil, NSWorkspace.shared.open(file.url) else {
             file.remove()
-            refusal = RuleText.Diagnostic(line: nil, kind: .problem, message: "没有可以打开文本文件的应用")
+            refusal = RuleText.Diagnostic(line: nil, kind: .problem, message: String(localized: "没有可以打开文本文件的应用"))
             return
         }
         externalMessages = []
@@ -286,7 +286,7 @@ struct RuleTextSheet: View {
     /// The app the system opens the file with, by name and icon as the system shows them; never a fixed choice.
     private static func defaultApp(for file: ExternalRuleFile) -> External {
         let url = NSWorkspace.shared.urlForApplication(toOpen: file.url) ?? NSWorkspace.shared.urlForApplication(toOpen: .plainText)
-        guard let url else { return External(file: file, appName: "默认编辑器", icon: nil) }
+        guard let url else { return External(file: file, appName: String(localized: "默认编辑器"), icon: nil) }
         var name = FileManager.default.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name.removeLast(4) }
         return External(file: file, appName: name, icon: NSWorkspace.shared.icon(forFile: url.path))
@@ -314,7 +314,7 @@ struct RuleTextSheet: View {
         .padding(20)
         .frame(width: 440)
         .confirmationDialog("有未应用的更改", isPresented: $confirmEnd) {
-            Button("应用") { Task { if await applyExternal() { finishExternal() } } }
+            Button(String(localized: "应用|apply", defaultValue: "应用")) { Task { if await applyExternal() { finishExternal() } } }
             Button("放弃", role: .destructive) { finishExternal() }
             Button("取消", role: .cancel) {}
         }
@@ -328,16 +328,16 @@ struct RuleTextSheet: View {
         defer { busy = false }
         switch await current.file.change() {
         case .unchanged:
-            externalMessages = [.init(line: nil, kind: .note, message: "没有更改")]
+            externalMessages = [.init(line: nil, kind: .note, message: String(localized: "没有更改"))]
             return true
         case .empty:
-            externalMessages = [.init(line: nil, kind: .note, message: "文件是空的，规则没有改变")]
+            externalMessages = [.init(line: nil, kind: .note, message: String(localized: "文件是空的，规则没有改变"))]
         case .missing:
-            externalMessages = [.init(line: nil, kind: .note, message: "找不到文件，规则没有改变")]
+            externalMessages = [.init(line: nil, kind: .note, message: String(localized: "找不到文件，规则没有改变"))]
         case .unreadable:
-            externalMessages = [.init(line: nil, kind: .note, message: "无法读取文件，规则没有改变")]
+            externalMessages = [.init(line: nil, kind: .note, message: String(localized: "无法读取文件，规则没有改变"))]
         case .unsettled:
-            externalMessages = [.init(line: nil, kind: .note, message: "文件仍在写入")]
+            externalMessages = [.init(line: nil, kind: .note, message: String(localized: "文件仍在写入"))]
         case let .changed(fileText):
             let result = RuleText.analyze(fileText, context: context())
             if result.hasProblems { externalMessages = result.diagnostics; return false }
@@ -348,7 +348,7 @@ struct RuleTextSheet: View {
                 updated.file.applied(fileText)
                 external = updated
                 committed = fileText
-                externalMessages = notes + [.init(line: nil, kind: .note, message: "已应用")]
+                externalMessages = notes + [.init(line: nil, kind: .note, message: String(localized: "已应用"))]
                 return true
             case let .refused(diagnostic):
                 externalMessages = notes + [diagnostic]
@@ -364,7 +364,7 @@ struct RuleTextSheet: View {
         busy = false
         switch change {
         case .changed: confirmEnd = true
-        case .unsettled: externalMessages = [.init(line: nil, kind: .note, message: "文件仍在写入")]
+        case .unsettled: externalMessages = [.init(line: nil, kind: .note, message: String(localized: "文件仍在写入"))]
         default: finishExternal()
         }
     }

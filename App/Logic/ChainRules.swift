@@ -19,8 +19,8 @@ enum ChainRules {
 
         var help: String {
             switch self {
-            case .udpBased: return "基于 UDP 的节点暂不支持作落地节点"
-            case .usedAsEntry: return "此节点已被其他节点用作入口"
+            case .udpBased: return String(localized: "基于 UDP 的节点暂不支持作落地节点")
+            case .usedAsEntry: return String(localized: "此节点已被其他节点用作入口")
             }
         }
     }
@@ -136,8 +136,8 @@ enum ChainRules {
         /// `labels` names the missing entry; the default reads it as the rest of the app does.
         func text(labels: NodeLabels = NodeLabels()) -> String {
             switch self {
-            case .missingEntry(let name): return "入口「\(labels.label(name))」已不存在"
-            case .noUsableEntry: return "入口组没有可用节点"
+            case .missingEntry(let name): return String(localized: "入口「\(labels.label(name))」已不存在")
+            case .noUsableEntry: return String(localized: "入口组没有可用节点")
             case .udpBased: return Blocker.udpBased.help
             }
         }
@@ -157,7 +157,7 @@ enum ChainRules {
     /// is transient and goes into `help`. A problem replaces the whole line.
     static func note(via: String, current: String?, problem: Problem?, labels: NodeLabels = NodeLabels()) -> Note {
         if let problem { return Note(text: problem.text(labels: labels), isProblem: true) }
-        return Note(text: "入口 \(labels.label(via))", isProblem: false, help: current.flatMap { $0 == via ? nil : "当前 \(labels.label($0))" })
+        return Note(text: String(localized: "入口 \(labels.label(via))"), isProblem: false, help: current.flatMap { $0 == via ? nil : String(localized: "当前 \(labels.label($0))") })
     }
 
     /// The notes of the chained nodes the core lists, by landing node name. What the app knows (the profile) is combined
@@ -190,8 +190,8 @@ enum ChainRules {
 
     /// The strict switch's explanation. A non-strict app on a chained node is told only that a broken chain changes its exit.
     static func strictModeExplanation(isStrict: Bool, targetIsChained: Bool) -> String {
-        if !isStrict, targetIsChained { return "链路故障时出口会变。严格模式可固定出口 IP。" }
-        return "节点不可用时断网，不会直连。"
+        if !isStrict, targetIsChained { return String(localized: "链路故障时出口会变。严格模式可固定出口 IP。") }
+        return String(localized: "节点不可用时断网，不会直连。")
     }
 
     /// The footer under every 入口 picker (sheet, inspector, edit form), only while an entry is chosen: landing nodes leave the
@@ -199,8 +199,8 @@ enum ChainRules {
     /// not the exit IP (that the exit stays is true of every chain, so it is said only here).
     static func entryFooter(via: String?, viaIsGroup: Bool) -> String? {
         guard let via, !via.isEmpty else { return nil }
-        let exclusion = "落地节点不再参加自动选择和地区自动组。"
-        return viaIsGroup ? exclusion + "\n入口出故障会换组内其他节点，出口 IP 不变。" : exclusion
+        let exclusion = String(localized: "落地节点不再参加自动选择和地区自动组。")
+        return viaIsGroup ? exclusion + "\n" + String(localized: "入口出故障会换组内其他节点，出口 IP 不变。") : exclusion
     }
 
     /// Landing node -> entry name, as the 连接 inspector falls back to for an event that did not report its entry.

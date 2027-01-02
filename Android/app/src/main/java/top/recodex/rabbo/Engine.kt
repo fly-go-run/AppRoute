@@ -1,6 +1,7 @@
 package top.recodex.rabbo
 
 import android.content.Context
+import android.content.res.Resources
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,7 +36,13 @@ internal data class Snapshot(
         return copy(labels = names)
     }
 
-    fun label(name: String) = if (name == DIRECT) "直连" else labels[name] ?: name
+    /** A group or node as it is shown: 直连, a built-in group in the phone's language, a node by its source's name for it. */
+    fun label(name: String, texts: Resources) = when {
+        name == DIRECT -> texts.getString(R.string.direct)
+        name in labels -> labels.getValue(name)
+        name in nodes -> name
+        else -> texts.builtInName(name)
+    }
 
     companion object {
         private fun strings(a: JSONArray?) = List(a?.length() ?: 0) { a!!.getString(it) }

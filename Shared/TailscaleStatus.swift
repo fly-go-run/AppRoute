@@ -137,15 +137,15 @@ struct TailscaleStatus: Codable, Equatable, Sendable {
 extension TailscaleStatus {
     /// The state row's value.
     var line: String {
-        if problem == "start-failed" { return "无法启动" }
-        if problem == "tailnet-lock" { return "Tailnet Lock 验证未通过" }
+        if problem == "start-failed" { return String(localized: "无法启动") }
+        if problem == "tailnet-lock" { return String(localized: "Tailnet Lock 验证未通过") }
         switch state {
-        case .running: return "已连接"
-        case .needsLogin: return "需要登录"
-        case .expired: return "登录已过期"
-        case .needsApproval: return "等待管理员批准"
-        case .starting: return "正在连接"
-        case .stopped: return "已停止"
+        case .running: return String(localized: "已连接")
+        case .needsLogin: return String(localized: "需要登录")
+        case .expired: return String(localized: "登录已过期")
+        case .needsApproval: return String(localized: "等待管理员批准")
+        case .starting: return String(localized: "正在连接")
+        case .stopped: return String(localized: "已停止")
         }
     }
 
@@ -159,10 +159,10 @@ extension TailscaleStatus {
 extension TailscaleStatus.Peer {
     /// The copy items of a device's menu: the name, the address, and the IPv6 address when there is one.
     var copyItems: [(title: String, value: String)] {
-        var items = [("拷贝名称", name)]
-        if let v4 = ips.first(where: { !$0.contains(":") }) { items.append(("拷贝地址", v4)) }
+        var items = [(String(localized: "拷贝名称"), name)]
+        if let v4 = ips.first(where: { !$0.contains(":") }) { items.append((String(localized: "拷贝地址"), v4)) }
         if let v6 = ips.first(where: { $0.contains(":") }) {
-            items.append((ips.contains { !$0.contains(":") } ? "拷贝 IPv6 地址" : "拷贝地址", v6))
+            items.append((ips.contains { !$0.contains(":") } ? String(localized: "拷贝 IPv6 地址") : String(localized: "拷贝地址"), v6))
         }
         return items
     }

@@ -13,12 +13,14 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal enum class Mode(val label: String, val key: String) { RULE("规则", "rule"), GLOBAL("全局", "global"), DIRECT("直连", "direct") }
+internal enum class Mode(val key: String) { RULE("rule"), GLOBAL("global"), DIRECT("direct") }
 
 /** What an import would bring, as the dialog lists it. */
 internal data class Summary(
     val config: Boolean, val nodes: Int, val subscriptions: Int, val groups: Int, val secrets: Boolean,
-    val mode: Mode?, val skipped: Int, val reasons: List<String>,
+    val mode: Mode?, val skipped: Int,
+    /** Why nodes were skipped, each a text with its count. */
+    val reasons: List<Pair<Int, Int>>,
     /** Nodes: how many of the phone's own imported nodes they replace (subscriptions and groups stay). */
     val replaced: Int = 0,
     val recovery: Boolean = false
@@ -35,8 +37,8 @@ internal class Unreadable(val newer: Boolean) : Exception()
 
 internal const val MAX_FILE = 32 * 1024 * 1024
 
-internal enum class Policy(val key: String, val label: String) {
-    FOLLOW("", "跟随默认"), DIRECT("direct", "直连"), PROXY("proxy", "代理"), BLOCK("block", "拦截")
+internal enum class Policy(val key: String) {
+    FOLLOW(""), DIRECT("direct"), PROXY("proxy"), BLOCK("block")
 }
 
 internal class Settings(private val context: Context) {
@@ -326,9 +328,10 @@ internal class Settings(private val context: Context) {
         val s = result.getJSONObject("summary")
         val doc = result.getJSONObject("document").toString().encodeToByteArray()
         val reasons = buildList {
-            for ((field, label) in listOf("invalid" to "格式无效或无法独立导入", "unsupported" to "不支持的协议或选项", "duplicates" to "名称重复")) {
+            for ((field, text) in listOf("invalid" to R.string.skipped_invalid, "unsupported" to R.string.skipped_unsupported,
+                "duplicates" to R.string.skipped_duplicates)) {
                 val count = s.optInt(field)
-                if (count > 0) add("$label $count 个")
+                if (count > 0) add(text to count)
             }
         }
         val summary = Summary(config = s.optString("kind") == "config", nodes = s.optInt("nodes"),

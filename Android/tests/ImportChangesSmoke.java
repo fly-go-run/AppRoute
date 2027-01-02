@@ -2,6 +2,7 @@ import java.util.Map;
 import top.recodex.rabbo.ImportChanges;
 import top.recodex.rabbo.Mode;
 import top.recodex.rabbo.Policy;
+import top.recodex.rabbo.PolicyChange;
 
 public final class ImportChangesSmoke {
     private static void check(boolean value) {
@@ -14,12 +15,12 @@ public final class ImportChangesSmoke {
         check(keep.getPolicies() == null && keep.getPolicyChange() == null);
         check(keep.getMode() == Mode.GLOBAL && keep.getModeChange() == null);
         var clear = new ImportChanges(Mode.GLOBAL, current, Mode.RULE, Map.of());
-        check(clear.getPolicies().isEmpty() && "2 条 → 0 条".equals(clear.getPolicyChange()));
-        check(clear.getMode() == Mode.RULE && "全局 → 规则".equals(clear.getModeChange()));
+        check(clear.getPolicies().isEmpty() && clear.getPolicyChange().equals(new PolicyChange(2, 0, 0)));
+        check(clear.getMode() == Mode.RULE && clear.getModeChange().equals(new kotlin.Pair<>(Mode.GLOBAL, Mode.RULE)));
         var same = new ImportChanges(Mode.RULE, current, Mode.RULE, current);
         check(same.getPolicyChange() == null && same.getModeChange() == null);
         var changed = new ImportChanges(Mode.RULE, current, Mode.RULE, Map.of("one", Policy.DIRECT, "two", Policy.BLOCK));
-        check("变更 1 条".equals(changed.getPolicyChange()) && changed.getPolicies().get("one") == Policy.DIRECT);
+        check(changed.getPolicyChange().equals(new PolicyChange(2, 2, 1)) && changed.getPolicies().get("one") == Policy.DIRECT);
         System.out.println("PASS Android import changes");
     }
 }

@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -16,20 +17,21 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import org.json.JSONArray
+import java.util.Locale
+import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import java.util.concurrent.Executors
+import org.json.JSONArray
 
 internal enum class Phase { OFF, STARTING, ON, STOPPING }
-/** exit: a node's label, 直连, or "" while 自动选择 has not picked one. */
+/** exit: a node's name, DIRECT, or "" while 自动选择 has not picked one. */
 internal data class Traffic(val up: Long, val down: Long, val today: Long, val direct: Long, val exit: String, val mode: Mode)
 internal data class VpnState(
-    val phase: Phase = Phase.OFF, val error: String? = null,
+    val phase: Phase = Phase.OFF, /** A string resource. */ val error: Int? = null,
     val since: Long = 0, val traffic: Traffic? = null
 )
 
@@ -57,7 +59,7 @@ class TunnelService : VpnService() {
     private var started = false
     private var destroyed = false
     private var drained = false
-    private var stopReason: String? = null
+    private var stopReason: Int? = null
 
     // Do not advertise OFF while a foreground start could still reach
     // this stopping instance. Both callbacks arrive on the main thread.
@@ -77,7 +79,8 @@ class TunnelService : VpnService() {
     private var underlying: Network? = null
     private var openingNetwork: Network? = null
     private var switched = false
-    private var lastText: String? = null
+    @Volatile private var lastText: String? = null
+    private var language: Locale? = null
     private var lastTime = 0L
     private var lastUp = 0L
     private var lastDown = 0L
@@ -118,12 +121,13 @@ class TunnelService : VpnService() {
         }
         if (started || stopping) return START_NOT_STICKY
         started = true
+        language = resources.configuration.locales[0]
         state.value = VpnState(Phase.STARTING)
         try {
-            startForeground(ID, notification("正在连接", ""))
+            startForeground(ID, notification(getString(R.string.connecting), ""))
         } catch (e: Exception) {
             report("foreground", e)
-            shutdown("启动失败")
+            shutdown(R.string.start_failed)
             return START_NOT_STICKY
         }
         worker.execute {
@@ -149,12 +153,12 @@ class TunnelService : VpnService() {
                         observeTraffic()
                     } catch (e: Exception) {
                         report("network", e)
-                        shutdown("无法监听网络变化")
+                        shutdown(R.string.network_watch_failed)
                     }
                 }
             } catch (e: Exception) {
                 report("start", e)
-                main.post { shutdown(if (e is SecurityException) "VPN 未授权" else "启动失败") }
+                main.post { shutdown(if (e is SecurityException) R.string.vpn_not_allowed else R.string.start_failed) }
             }
         }
         return START_NOT_STICKY
@@ -197,7 +201,7 @@ class TunnelService : VpnService() {
                 } finally { doc.fill(0) }
             } catch (e: Exception) {
                 report("reconnect", e)
-                main.post { shutdown(if (e is SecurityException) "VPN 未授权" else "启动失败") }
+                main.post { shutdown(if (e is SecurityException) R.string.vpn_not_allowed else R.string.start_failed) }
             }
         }
     }
@@ -235,20 +239,20 @@ class TunnelService : VpnService() {
                     if (stopping) return@collectLatest
                     if (result.inactive) {
                         Log.w("Rabbo", "native tunnel stopped while monitoring")
-                        shutdown("连接已断开")
+                        shutdown(R.string.disconnected)
                         return@collectLatest
                     }
                     result.warning?.let { report("traffic sample", it) }
                     val traffic = result.traffic
                     if (traffic == null) {
                         // A screen-off start should not leave "connecting" in the shade.
-                        if (lastText == null) updateNotification("已连接", "")
+                        if (lastText == null) updateNotification(getString(R.string.connected), "")
                         delay(result.delayMs)
                         continue
                     }
                     state.value = state.value.copy(traffic = traffic)
                     // The system header names the app and the key icon says a VPN is on: the title is the exit.
-                    val exit = if (traffic.mode == Mode.DIRECT) "直连" else traffic.exit.ifEmpty { "已连接" }
+                    val exit = resources.exit(traffic) ?: getString(R.string.connected)
                     val text = "↑\u00A0${rate(traffic.up)}   ↓\u00A0${rate(traffic.down)}"
                     updateNotification(exit, text)
                     delay(result.delayMs)
@@ -275,11 +279,26 @@ class TunnelService : VpnService() {
         } else {
             val importance = minOf(previous?.importance ?: NotificationManager.IMPORTANCE_LOW,
                 NotificationManager.IMPORTANCE_LOW)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "VPN 连接状态", importance).apply {
-                setShowBadge(false)
-            })
+            createChannel(importance)
             CHANNEL
         }
+    }
+
+    private fun createChannel(importance: Int) {
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notification_channel), importance).apply {
+                setShowBadge(false)
+            })
+    }
+
+    /** A new language renames the channel, and the next sample writes the notification again. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val before = language
+        language = newConfig.locales[0]
+        if (!started || stopping || before == language) return
+        lastText = null
+        if (statusChannel == CHANNEL) createChannel(NotificationManager.IMPORTANCE_LOW)
     }
 
     private fun notification(title: String, text: String): Notification {
@@ -289,7 +308,7 @@ class TunnelService : VpnService() {
         return Notification.Builder(this, statusChannel)
             .setSmallIcon(R.drawable.route).setContentTitle(title).setContentText(text)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "停止", stop).build()).build()
+            .addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build()).build()
     }
 
     // UI_HIDDEN simply means the activity left the foreground. It must
@@ -319,7 +338,7 @@ class TunnelService : VpnService() {
         }
     }
 
-    private fun shutdown(reason: String? = null) {
+    private fun shutdown(reason: Int? = null) {
         if (stopping) return
         stopping = true
         polling.cancel()
@@ -362,22 +381,22 @@ class TunnelService : VpnService() {
         }
         val list = RustTunnel.connections()?.let { JSONArray(String(it)) } ?: JSONArray()
         val clock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT)
-        out.println("最近连接 ${list.length()}")
+        out.println("recent connections ${list.length()}")
         for (i in 0 until list.length()) {
             val c = list.getJSONObject(i)
             val chain = c.optJSONArray("chain")?.let { a -> (0 until a.length()).joinToString(" > ") { a.getString(it) } } ?: "-"
             val target = c.optString("target").ifEmpty { "-" } + c.optString("host").let { if (it.isEmpty()) "" else " [$it]" }
             val rule = c.optString("rule") + c.optString("payload").let { if (it.isEmpty()) "" else ",$it" }
-            val end = c.optString("failure").let { if (it.isEmpty()) "↑${c.optLong("up")} ↓${c.optLong("down")}" else "失败 $it" }
+            val end = c.optString("failure").let { if (it.isEmpty()) "↑${c.optLong("up")} ↓${c.optLong("down")}" else "failed $it" }
             val dns = c.optString("dns").let { if (it.isEmpty()) "" else " dns=$it" }
             val time = clock.format(java.util.Date(c.optLong("end").takeIf { it != 0L } ?: c.optLong("start")))
-            val result = if (c.optLong("end") == 0L) "进行中" else end
+            val result = if (c.optLong("end") == 0L) "open" else end
             out.println("$time  $target  $rule  $chain  $result$dns")
         }
     }
 
     // Another VPN started (or the user turned this one off in system settings): the system took the interface back.
-    override fun onRevoke() { main.post { shutdown("其他 VPN 已接管") } }
+    override fun onRevoke() { main.post { shutdown(R.string.other_vpn) } }
     override fun onDestroy() {
         destroyed = true
         shutdown()

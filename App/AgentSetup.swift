@@ -76,7 +76,7 @@ final class AgentSetup: ObservableObject {
     private func perform(_ change: @escaping @Sendable (AgentLinks) async throws -> Void) {
         guard !isWorking, !LaunchOptions.isFixture else { return }
         guard Self.links.isInstalled else {
-            error = "请先把 Rabbo 放进“应用程序”文件夹"
+            error = String(localized: "请先把 Rabbo 放进“应用程序”文件夹")
             return
         }
         isWorking = true
@@ -90,8 +90,8 @@ final class AgentSetup: ObservableObject {
 
     private static func text(for error: Error) -> String? {
         switch error as? AgentLinks.Failure {
-        case let .occupied(path)?: "\((path as NSString).abbreviatingWithTildeInPath) 已被占用，没有改动"
-        case .needsAdministrator?: "没有写入权限"
+        case let .occupied(path)?: String(localized: "\((path as NSString).abbreviatingWithTildeInPath) 已被占用，没有改动")
+        case .needsAdministrator?: String(localized: "没有写入权限")
         case let .system(reason)?: reason
         case nil: error is CancellationError ? nil : error.localizedDescription
         }

@@ -216,12 +216,7 @@ unsafe fn start(json: &str, o: &ArCoreOptions) -> Option<Core> {
 /// Today's traffic (PL2-M2), the rule caches and, unless the sources' store
 /// keeps them, the manual selections (PL2-M1), in the host's home.
 fn attach_home(core: &Core, home: &Path) {
-    crate::traffic::attach(
-        &core.state,
-        core.worker(),
-        home,
-        crate::traffic::WRITE_INTERVAL_MS,
-    );
+    crate::traffic::attach(&core.state, core.worker(), home, |ledger| ledger);
     core.attach_rules(home);
     if core.state.selections.get().is_none() {
         if let Ok(store) = crate::store::Store::open(home, None) {
@@ -632,8 +627,10 @@ unsafe extern "C" fn ar_core_check_sources(json: *const c_char, skipped: *mut us
         let Ok(json) = crate::sources::without_sources(json) else {
             return -1;
         };
-        let Ok(policy) = crate::policy::Policy::compile(&json) else {
-            return -1;
+        let policy = match crate::policy::Policy::compile(&json) {
+            Ok(policy) => policy,
+            Err(e) if e == crate::import::NO_USABLE_NODE => return -2,
+            Err(_) => return -1,
         };
         if let Some(out) = skipped.as_mut() {
             *out = policy.skipped_nodes;

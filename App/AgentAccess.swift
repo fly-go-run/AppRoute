@@ -2,13 +2,15 @@ import AppKit
 import os
 
 /// Lets an agent ask Rabbo what it is doing (AG1, `docs/specs/AG1-agent-access.md`): owns the socket `rabbo` talks to, writes the
-/// signpost `AGENTS.md`, and answers the read commands from the same stores the window shows. Nothing here changes a setting.
+/// signpost `AGENTS.md`, and answers the read commands from the same stores the window shows. Whatever changes a setting goes through
+/// `AgentChanges`, which takes it back unless it is kept.
 @MainActor
 final class AgentAccess {
     private let controller: ProxyController
     private let flows: FlowStore
     private let nodes: NodeStore
     private let problems: ProblemCenter
+    private let changes: AgentChanges
     private var server: AgentServer?
     private var terminateObserver: NSObjectProtocol?
     private let logger = Logger(subsystem: AppIdentifiers.macAppBundleID, category: "agent")
@@ -16,11 +18,24 @@ final class AgentAccess {
     /// How long `status` waits for the extension's own word before it answers with the last one.
     private static let statusTimeout: Duration = .seconds(3)
 
-    init(controller: ProxyController, flows: FlowStore, nodes: NodeStore, problems: ProblemCenter) {
+    init(controller: ProxyController, flows: FlowStore, nodes: NodeStore, problems: ProblemCenter, changes: AgentChanges) {
         self.controller = controller
         self.flows = flows
         self.nodes = nodes
         self.problems = problems
+        self.changes = changes
+    }
+
+    /// A change the last run left behind is taken back as soon as the stored configuration is read and the extension has said whether
+    /// the core runs: an edit before that would be stored and never reach the core that still has the change.
+    private func recover() async {
+        while !controller.isConfigurationLoaded || controller.configurationLoadError != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        for _ in 0..<150 {
+            let isKnown = controller.isFixture || controller.extensionState != .checking && (!controller.isRunning || controller.runtimeStatus != nil)
+            if isKnown, !controller.isRoutingOn || controller.isCoreServing { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        await changes.recover()
     }
 
     /// A fixture listens only where `--agent-socket` says, and never on the owner's own socket.
@@ -30,6 +45,7 @@ final class AgentAccess {
     }
 
     func start() {
+        Task { await recover() }
         guard server == nil, let path = Self.socketPath else { return }
         if let directory = AgentSignpost.directory(forSocket: path) {
             do {
@@ -85,7 +101,68 @@ final class AgentAccess {
         case let .log(limit): return AgentAnswers.log(controller.sessionEvents.records, limit: limit)
         case let .test(name): return try await test(name)
         case let .why(target, app, udp): return try await why(target, app: app, udp: udp)
+        case let .write(write, options): return try await change(write, options)
+        case let .keep(id, verify):
+            for host in verify { _ = try AgentTarget(host) }
+            return try await changes.keep(id, verify: verify)
+        case let .revert(id): return try await revert(id)
+        case let .refreshSubscription(query): return try await refreshSubscription(query)
+        case let .refreshRuleSet(name): return try await refreshRuleSet(name)
         }
+    }
+
+    // MARK: Changes
+
+    private func edits() async -> AgentEdits {
+        let isLive = await refreshNodes()
+        await flows.refresh()
+        let selectable = (isLive ? nodes.groups : nodes.remembered).filter(\.kind.isManual).map { ($0.name, $0.rows.map(\.name)) }
+        return AgentEdits(configuration: controller.configuration, selectable: Dictionary(selectable, uniquingKeysWith: { first, _ in first }), names: names, apps: apps()) { [controller] in
+            await controller.probeRuleSet(url: $0, behavior: $1, format: $2)
+        }
+    }
+
+    private func change(_ write: AgentWrite, _ options: AgentWriteOptions) async throws(AgentFailure) -> AgentJSON {
+        let edits = await edits()
+        var proposal: AgentProposal
+        if case let .undo(id) = write { proposal = try await changes.undoing(id, caller: nil) } else { proposal = try edits.proposal(for: write) }
+        // Reading an unknown rule set goes through the core.
+        if proposal.prepare != nil, !options.isDryRun { try requireCore() }
+        proposal.caller = AgentServer.caller
+        return try await changes.submit(proposal, options: .init(isDryRun: options.isDryRun, window: TimeInterval(options.window), waits: options.waits), names: edits.names)
+    }
+
+    private func revert(_ id: String) async throws(AgentFailure) -> AgentJSON {
+        if changes.active?.id != id, changes.asking?.id != id {
+            switch changes.outcome(of: id) {
+            case .reverted?: return ["change": .string(id), "state": "reverted", "conflicts": .array([])]
+            case nil where !changes.canUndo(id): throw AgentFailure(code: .notFound, message: "没有这项改动", hint: "运行 rabbo status 查看待保留的改动")
+            case .declined?: throw AgentFailure(code: .declined, message: "用户没有同意，没有改动", hint: nil, change: id)
+            default: throw AgentFailure(code: .conflict, message: "这项改动已经保留", hint: "用 rabbo undo \(id)", change: id)
+            }
+        }
+        let conflicts = try await changes.revert(id).get()
+        return ["change": .string(id), "state": "reverted", "conflicts": .strings(conflicts.map(\.rawValue))]
+    }
+
+    private func refreshSubscription(_ query: String) async throws(AgentFailure) -> AgentJSON {
+        try requireCore()
+        let found = try await edits().subscription(query)
+        if let message = await controller.refreshSubscription(found.id) {
+            throw AgentFailure(code: .noResponse, message: AgentText.clean(message), hint: "稍后再试")
+        }
+        return AgentAnswers.subscriptions([found], states: controller.subscriptionStates) { controller.subscriptionSourceHost(of: $0) }
+    }
+
+    private func refreshRuleSet(_ name: String) async throws(AgentFailure) -> AgentJSON {
+        try requireCore()
+        guard controller.configuration.profile?.ruleSets.contains(where: { $0.name == name }) == true else {
+            throw AgentFailure(code: .notFound, message: "没有这个规则集", hint: "运行 rabbo rules 查看")
+        }
+        do { try await controller.controllerAPI.updateRuleProvider(name: name) } catch {
+            throw AgentFailure(code: .noResponse, message: "规则集没有更新", hint: "稍后再试")
+        }
+        return ["name": .string(AgentText.clean(name)), "updated": true]
     }
 
     private func status() async -> AgentJSON {
@@ -93,14 +170,18 @@ final class AgentAccess {
         let isLive = await refreshNodes()
         problems.refresh()
         let runtime = controller.runtimeStatus
-        return AgentAnswers.status(.init(
+        let names = names
+        let answer = AgentAnswers.status(.init(
             isOn: controller.isRoutingOn, phase: controller.runPhase,
             // The sample has no extension to ask; `isCoreRunning` stands in for its word.
             coreRunning: runtime?.coreRunning ?? (controller.isFixture ? controller.isCoreRunning : nil),
             coreStarting: runtime?.coreStarting == true, coreError: runtime?.coreError,
             mode: controller.outboundMode, network: runtime?.network, enhancedMode: controller.enhancedModeOn,
-            exitNode: isLive ? nodes.groups.first { $0.name == CoreDefaults.selectGroup }?.currentNode : nil,
+            exit: .resolve(mode: controller.outboundMode, rules: controller.configuration.runtimeCopy.rules, names: names,
+                           live: isLive ? nodes.groups : nil),
             problems: problems.problems, today: controller.todayTrafficShown), names: names)
+        guard case let .object(members) = answer else { return answer }
+        return .object(members + [.init(key: "change", value: changes.waiting ?? .null)])
     }
 
     /// With no window open the extension is asked only once a minute, so an answer about now asks it again. One that does not reply
@@ -151,7 +232,7 @@ final class AgentAccess {
         guard controller.isRoutingOn else {
             throw AgentFailure(code: .notRunning, message: "Rabbo 已停止", hint: "需要用户在 Rabbo 里打开")
         }
-        throw AgentFailure(code: .notRunning, message: RoutingStatus.coreDownTitle, hint: "运行 rabbo status 查看原因")
+        throw AgentFailure(code: .notRunning, message: "内核未运行", hint: "运行 rabbo status 查看原因")
     }
 
     private func apps() -> AgentApps { AgentApps(policies: controller.configuration.policies, recent: flows.apps.map(\.identity)) }

@@ -18,11 +18,11 @@ enum Page: String, CaseIterable, Identifiable {
     /// The sidebar's name, which is also the window's title.
     var title: String {
         switch self {
-        case .overview: return "概览"
-        case .nodes: return "节点"
-        case .apps: return "应用"
-        case .connections: return "连接"
-        case .rules: return "规则"
+        case .overview: return String(localized: "概览")
+        case .nodes: return String(localized: "节点")
+        case .apps: return String(localized: "应用")
+        case .connections: return String(localized: "连接")
+        case .rules: return String(localized: "规则")
         }
     }
 
@@ -62,7 +62,7 @@ enum NodesStyle: String, CaseIterable, Identifiable {
         explicit.flatMap(NodesStyle.init(rawValue:)) ?? stored.flatMap(NodesStyle.init(rawValue:)) ?? .tiles
     }
 
-    var title: String { self == .tiles ? "方块" : "全部节点" }
+    var title: String { self == .tiles ? String(localized: "方块") : String(localized: "全部节点") }
     var symbol: String { self == .tiles ? "square.grid.2x2" : "list.bullet" }
 }
 
@@ -97,7 +97,7 @@ enum SidebarStatus {
     /// both) and not for a transition (`spinnerText`).
     static func line(extensionLine: String?, routingTitle: String) -> String? {
         if let extensionLine { return extensionLine }
-        return routingTitle == RoutingStatus.coreDownTitle ? routingTitle : nil
+        return [RoutingStatus.coreDownTitle, RoutingStatus.noUsableNodeTitle].contains(routingTitle) ? routingTitle : nil
     }
 
     /// The word of the spinner left of the switch (its tooltip and accessibility label) while Rabbo starts, stops,
@@ -115,8 +115,8 @@ enum SidebarStatus {
 
 extension OutboundMode {
     /// `.help` of the 应用 page's 跟随默认 segment; nothing to say while the mode is 规则.
-    var followDefaultHelp: String? { self == .rule ? nil : "出站模式：\(title)" }
+    var followDefaultHelp: String? { self == .rule ? nil : String(localized: "出站模式：\(title)") }
 
     /// The tooltip of the 不生效 badge on the headers of the sections the mode replaces; nil in 规则.
-    var rulesBadgeHelp: String? { self == .rule ? nil : "出站模式为\(title)，这些规则不生效" }
+    var rulesBadgeHelp: String? { self == .rule ? nil : String(localized: "出站模式为\(title)，这些规则不生效") }
 }

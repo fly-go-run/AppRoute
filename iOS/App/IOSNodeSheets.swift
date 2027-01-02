@@ -33,11 +33,11 @@ struct IOSNodeFormSheet: View {
                     } else {
                         LabeledContent("类型", value: model.draft.kind.label)
                     }
-                    field("名称", .name, prompt: "必填", text: $model.draft.name, context: context)
+                    field(String(localized: "名称"), .name, prompt: String(localized: "必填"), text: $model.draft.name, context: context)
                 }
                 Section {
-                    field("地址", .host, prompt: "域名或 IP", text: $model.draft.host, context: context, keyboard: .URL)
-                    field("端口", .port, prompt: model.draft.kind == .hysteria2 ? "443 或 443,20000-30000" : "443",
+                    field(String(localized: "地址|host", defaultValue: "地址"), .host, prompt: String(localized: "域名或 IP"), text: $model.draft.host, context: context, keyboard: .URL)
+                    field(String(localized: "端口"), .port, prompt: model.draft.kind == .hysteria2 ? String(localized: "443 或 443,20000-30000") : "443",
                           text: $model.draft.port, context: context, keyboard: .numbersAndPunctuation)
                     if model.draft.kind == .shadowsocks {
                         Picker("加密方式", selection: $model.draft.method) {
@@ -47,12 +47,12 @@ struct IOSNodeFormSheet: View {
                     secretField(model.secretTitle, $model.draft.secret, field: .secret, reveals: $revealsSecret,
                                 prompt: model.secretPrompt, context: context)
                     if model.draft.kind == .tuic {
-                        secretField("密码", $model.draft.password, field: .password, reveals: $revealsPassword,
+                        secretField(String(localized: "密码"), $model.draft.password, field: .password, reveals: $revealsPassword,
                                     prompt: model.passwordPrompt, context: context)
                     }
                     if model.draft.kind == .vmess {
                         Picker("加密方式", selection: $model.draft.cipher) {
-                            ForEach(NodeLinkForm.vmessCiphers, id: \.self) { Text($0 == "auto" ? "自动" : $0).tag($0) }
+                            ForEach(NodeLinkForm.vmessCiphers, id: \.self) { Text($0 == "auto" ? String(localized: "自动") : $0).tag($0) }
                         }
                     }
                 } footer: {
@@ -79,7 +79,7 @@ struct IOSNodeFormSheet: View {
             .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好") {}
             } message: {
-                Text(failure ?? "")
+                Text(failure?.inAppLanguage ?? "")
             }
             #if RABBO_REVIEW_DEMO
             .onAppear {
@@ -113,8 +113,8 @@ struct IOSNodeFormSheet: View {
                 securityPicker
                 if model.draft.security != .none { plain("SNI", prompt: model.sameAsHostPrompt, text: $model.draft.sni) }
                 if model.draft.security == .reality {
-                    field("公钥", .publicKey, prompt: "必填", text: $model.draft.publicKey, context: context)
-                    field("Short ID", .shortID, prompt: "可选", text: $model.draft.shortID, context: context)
+                    field(String(localized: "公钥"), .publicKey, prompt: String(localized: "必填"), text: $model.draft.publicKey, context: context)
+                    field("Short ID", .shortID, prompt: String(localized: "可选"), text: $model.draft.shortID, context: context)
                 }
                 if model.draft.security != .none { fingerprintPicker }
                 if model.draft.security == .tls { restoreCertificateCheck }
@@ -137,14 +137,14 @@ struct IOSNodeFormSheet: View {
                     Text("Salamander").tag(true)
                 }
                 if model.draft.usesObfs {
-                    field("混淆密码", .obfsPassword, prompt: "必填", text: $model.draft.obfsPassword, context: context)
+                    field(String(localized: "混淆密码"), .obfsPassword, prompt: String(localized: "必填"), text: $model.draft.obfsPassword, context: context)
                 }
-                field("证书指纹", .certificatePin, prompt: "可选", text: $model.draft.certificatePin, context: context)
+                field(String(localized: "证书指纹"), .certificatePin, prompt: String(localized: "可选"), text: $model.draft.certificatePin, context: context)
                 restoreCertificateCheck
             }
             Section {
-                field("上行", .up, prompt: "未设置", text: $model.draft.up, context: context, unit: "Mbps", keyboard: .numberPad)
-                field("下行", .down, prompt: "未设置", text: $model.draft.down, context: context, unit: "Mbps", keyboard: .numberPad)
+                field(String(localized: "上行"), .up, prompt: String(localized: "未设置"), text: $model.draft.up, context: context, unit: "Mbps", keyboard: .numberPad)
+                field(String(localized: "下行"), .down, prompt: String(localized: "未设置"), text: $model.draft.down, context: context, unit: "Mbps", keyboard: .numberPad)
             }
         case .tuic:
             Section {
@@ -183,7 +183,7 @@ struct IOSNodeFormSheet: View {
             ForEach(model.transports, id: \.self) { Text($0.label).tag($0) }
         }
         if model.showsPathAndHost {
-            plain("路径", prompt: "/", text: $model.draft.path)
+            plain(String(localized: "路径"), prompt: "/", text: $model.draft.path)
             plain("Host", prompt: model.sameAsHostPrompt, text: $model.draft.hostHeader)
         }
     }
@@ -320,7 +320,7 @@ struct IOSRenameNodeSheet: View {
             .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好") {}
             } message: {
-                Text(failure ?? "")
+                Text(failure?.inAppLanguage ?? "")
             }
         }
     }
@@ -377,7 +377,7 @@ struct IOSSubscriptionSheet: View {
             Form {
                 Section {
                     if let editing {
-                        LabeledContent("来源", value: manager.subscriptionSourceHost(id: editing.id) ?? "不可用")
+                        LabeledContent("来源", value: manager.subscriptionSourceHost(id: editing.id) ?? String(localized: "不可用"))
                     }
                     LabeledContent(editing == nil ? "地址" : "新地址") {
                         VStack(alignment: .trailing, spacing: 2) {
@@ -398,7 +398,7 @@ struct IOSSubscriptionSheet: View {
                     }
                     Picker("更新间隔", selection: $interval) {
                         ForEach(SubscriptionEdit.intervals, id: \.seconds) { option in
-                            Text(option.label).tag(option.seconds)
+                            Text(option.label.inAppLanguage).tag(option.seconds)
                         }
                     }
                 }
@@ -425,7 +425,7 @@ struct IOSSubscriptionSheet: View {
             .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好") {}
             } message: {
-                Text(failure ?? "")
+                Text(failure?.inAppLanguage ?? "")
             }
         }
     }
@@ -452,6 +452,6 @@ private struct FieldMessage: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.caption).foregroundStyle(.red)
+        Text(text.inAppLanguage).font(.caption).foregroundStyle(.red)
     }
 }

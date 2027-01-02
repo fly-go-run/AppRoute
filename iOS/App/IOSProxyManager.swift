@@ -243,15 +243,15 @@ final class IOSProxyManager {
     var hasNodes: Bool { nodeDocument.hasNodeSource }
 
     var statusLabel: String {
-        if startingVPN && !isRunning { return "正在连接" }
-        if transition?.goal == .stop { return "正在停止" }
+        if startingVPN && !isRunning { return String(localized: "正在连接") }
+        if transition?.goal == .stop { return String(localized: "正在停止") }
         switch vpnStatus {
-        case .connected: return "已连接"
-        case .connecting: return "正在连接"
-        case .disconnecting: return "正在停止"
-        case .reasserting: return "正在连接"
-        case .disconnected, .invalid: return "未连接"
-        @unknown default: return "未连接"
+        case .connected: return String(localized: "已连接")
+        case .connecting: return String(localized: "正在连接")
+        case .disconnecting: return String(localized: "正在停止")
+        case .reasserting: return String(localized: "正在连接")
+        case .disconnected, .invalid: return String(localized: "未连接")
+        @unknown default: return String(localized: "未连接")
         }
     }
 
@@ -814,12 +814,14 @@ final class IOSProxyManager {
 
     /// Changes the delays measured by hand and what is outdated with them. Written only when different: an `@Observable` write
     /// redraws every page that reads it.
-    func updateDelays(_ change: (inout ManualDelays) -> Void) {
+    @discardableResult
+    func updateDelays<Result>(_ change: (inout ManualDelays) -> Result) -> Result {
         var manual = manualDelays
-        change(&manual)
+        let result = change(&manual)
         if manual != manualDelays { manualDelays = manual }
         let outdated = proxiesResponse?.outdatedDelays(manual: manual, freshness: DelayFreshness(maxAge: DelayFreshness.phoneMaxAge)) ?? [:]
         if outdated != outdatedDelays { outdatedDelays = outdated }
+        return result
     }
 
     func selectNode(group: String, node: String) async {
@@ -840,12 +842,11 @@ final class IOSProxyManager {
         guard isRunning, manualDelays.states[node] != .testing, !isTestingNodes else { return }
         let path = proxiesResponse?.probePath
         let id = proxiesResponse?.proxies[node]?.probeID
-        updateDelays { $0.begin(node) }
+        let request = updateDelays { $0.begin(node) }
         let outcome = (try? await controllerClient.delay(of: node).state) ?? .failed
         // Switched off meanwhile: the results went with the session.
-        guard isRunning, manualDelays.states[node] == .testing,
-              path == proxiesResponse?.probePath, id == proxiesResponse?.proxies[node]?.probeID else { return }
-        updateDelays { $0.record(outcome, for: node) }
+        guard isRunning, path == proxiesResponse?.probePath, id == proxiesResponse?.proxies[node]?.probeID else { return }
+        updateDelays { $0.finish(request, with: outcome, for: node) }
     }
 
     func testAllNodes(in group: GroupSnapshot) async {
@@ -854,16 +855,16 @@ final class IOSProxyManager {
         guard !targets.isEmpty else { return }
         isTestingNodes = true
         let client = controllerClient
-        updateDelays { delays in targets.forEach { delays.begin($0) } }
+        let tests = updateDelays { delays in targets.map { (name: $0, request: delays.begin($0)) } }
         let task = Task { [weak self] in
             // Bound concurrency to 4 to stay safely below iOS PacketTunnel's 50 MiB Jetsam ceiling during TLS/QUIC handshakes.
-            await Bounded.forEach(targets, limit: 4) { name in
+            await Bounded.forEach(tests, limit: 4) { test in
                 guard !Task.isCancelled else { return }
-                let outcome = (try? await client.delay(of: name).state) ?? .failed
+                let outcome = (try? await client.delay(of: test.name).state) ?? .failed
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard let self, self.isRunning, !Task.isCancelled, self.manualDelays.states[name] == .testing else { return }
-                    self.updateDelays { $0.record(outcome, for: name) }
+                    guard let self, self.isRunning, !Task.isCancelled else { return }
+                    self.updateDelays { $0.finish(test.request, with: outcome, for: test.name) }
                 }
             }
         }
@@ -1374,7 +1375,7 @@ final class IOSProxyManager {
                 else { persistState() }
             }
             CloudCheckpoint.saved = result.checkpoint
-            iCloudStatusText = "已同步 · " + Date().formatted(date: .omitted, time: .shortened)
+            iCloudStatusText = "已同步 · \(Date().formatted(date: .omitted, time: .shortened))"
         } catch {
             iCloudStatusText = error.localizedDescription
         }

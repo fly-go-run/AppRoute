@@ -85,7 +85,7 @@ private struct IOSNodeActionsModifier: ViewModifier {
             .alert("操作未完成", isPresented: Binding(get: { actions.problem != nil }, set: { if !$0 { actions.problem = nil } })) {
                 Button("好") {}
             } message: {
-                Text(actions.problem ?? "")
+                Text(actions.problem?.inAppLanguage ?? "")
             }
     }
 }

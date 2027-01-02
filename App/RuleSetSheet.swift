@@ -87,8 +87,8 @@ struct RuleSetSheet: View {
 
     private var nameProblem: String? {
         guard !name.isEmpty else { return nil }
-        if !UserRuleSets.isValidName(name) { return "名称不能含空格或逗号" }
-        return takenNames.contains(name) ? "名称已被使用" : nil
+        if !UserRuleSets.isValidName(name) { return String(localized: "名称不能含空格或逗号") }
+        return takenNames.contains(name) ? String(localized: "名称已被使用") : nil
     }
 
     private var draft: UserRuleSets.Draft {
@@ -205,7 +205,7 @@ struct RuleSetSheet: View {
             entriesRow(known)
         }
         if let failure = readingFailure ?? saveFailure {
-            Text(failure).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(failure.inAppLanguage).foregroundStyle(.secondary).textSelection(.enabled)
         } else if validAddress != nil, sourceChanged, let unavailable {
             Text(unavailable).foregroundStyle(.secondary)
         }
@@ -218,10 +218,10 @@ struct RuleSetSheet: View {
     @ViewBuilder private func listNotes(_ list: RuleSetProbe.ListReport) -> some View {
         let samples = list.samples.joined(separator: "\n")
         if list.withPolicy > 0 {
-            note("\(list.withPolicy.formatted()) 条带策略", help: (list.policies.isEmpty ? "" : list.policies.joined(separator: "、") + "\n") + samples)
+            note(String(localized: "\(list.withPolicy) 条带策略"), help: (list.policies.isEmpty ? "" : list.policies.listed + "\n") + samples)
         }
         if list.optionsDropped > 0 {
-            note("\(list.optionsDropped.formatted()) 条去掉了选项", help: samples)
+            note(String(localized: "\(list.optionsDropped) 条去掉了选项"), help: samples)
         }
     }
 

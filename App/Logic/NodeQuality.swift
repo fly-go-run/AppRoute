@@ -30,9 +30,9 @@ struct NodeQuality: Codable, Equatable, Sendable {
     var lossText: String { "\(lossPercent)%" }
 
     var lossHelp: String {
-        if failedAttempts == 0 { return "\(attempts) 次探测均响应" }
-        if succeeded == 0 { return "\(attempts) 次探测均无响应" }
-        return "\(attempts) 次探测中 \(failedAttempts) 次无响应"
+        if failedAttempts == 0 { return String(localized: "\(attempts) 次探测均响应") }
+        if succeeded == 0 { return String(localized: "\(attempts) 次探测均无响应") }
+        return String(localized: "\(attempts) 次探测中 \(failedAttempts) 次无响应")
     }
 
     var medianDelayState: DelayState? {
@@ -42,9 +42,9 @@ struct NodeQuality: Codable, Equatable, Sendable {
 
     var medianDelayHelp: String {
         if let minDelay, let maxDelay {
-            return "\(succeeded) 次响应中位数，范围 \(minDelay)–\(maxDelay) ms"
+            return String(localized: "\(succeeded) 次响应中位数，范围 \(String(minDelay))–\(String(maxDelay)) ms")
         }
-        return "\(succeeded) 次响应中位数"
+        return String(localized: "\(succeeded) 次响应中位数")
     }
 
     var jitterText: String? {
@@ -59,10 +59,10 @@ struct NodeQuality: Codable, Equatable, Sendable {
     }
 
     var downloadHelp: String {
-        let base = "经当前节点测得，含节点到测速站链路"
+        let base = String(localized: "经当前节点测得，含节点到测速站链路")
         guard let bytes = downloadBytes, bytes > 0, let ms = downloadDurationMs, ms > 0 else { return base }
         let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal)
         let seconds = String(format: "%.1f", Double(ms) / 1000)
-        return "\(base)\n已下载 \(size)，用时 \(seconds) 秒"
+        return String(localized: "\(base)\n已下载 \(size)，用时 \(seconds) 秒")
     }
 }

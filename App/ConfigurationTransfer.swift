@@ -14,15 +14,15 @@ extension UTType {
 @MainActor
 final class ConfigurationExportAccessory: NSObject, NSOpenSavePanelDelegate {
     let view: NSGridView
-    private let checkbox = NSButton(checkboxWithTitle: "包含节点和订阅地址", target: nil, action: nil)
+    private let checkbox = NSButton(checkboxWithTitle: String(localized: "包含节点和订阅地址"), target: nil, action: nil)
     private let password = NSSecureTextField()
     private let confirmation = NSSecureTextField()
     /// The panel the accessory is in, resized when the password rows come and go.
     weak var panel: NSSavePanel?
 
     override init() {
-        let passwordLabel = NSTextField(labelWithString: "密码：")
-        let confirmationLabel = NSTextField(labelWithString: "确认密码：")
+        let passwordLabel = NSTextField(labelWithString: String(localized: "密码："))
+        let confirmationLabel = NSTextField(labelWithString: String(localized: "确认密码："))
         view = NSGridView(views: [
             [NSGridCell.emptyContentView, checkbox],
             [passwordLabel, password],
@@ -90,7 +90,7 @@ enum ConfigurationExport {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.rabboConfiguration]
         panel.nameFieldStringValue = ConfigurationFile.fileName(date: Date())
-        panel.message = "忘记密码将无法打开此文件"
+        panel.message = String(localized: "忘记密码将无法打开此文件")
         panel.canCreateDirectories = true
         panel.accessoryView = accessory.view
         panel.delegate = accessory
@@ -285,7 +285,7 @@ final class ConfigurationImportFlow: ObservableObject {
     }
 
     private static func message(_ error: Error) -> String {
-        (error as? ConfigurationFile.Failure)?.errorDescription ?? "无法读取此文件"
+        (error as? ConfigurationFile.Failure)?.errorDescription ?? String(localized: "无法读取此文件")
     }
 }
 
@@ -308,8 +308,8 @@ private struct ConfigurationImportModifier: ViewModifier {
                 }
             } message: {
                 switch flow.outcome {
-                case let .imported(_, warning?): Text(warning)
-                case let .failed(reason), let .undoFailed(reason): Text(reason)
+                case let .imported(_, warning?): Text(warning.inAppLanguage)
+                case let .failed(reason), let .undoFailed(reason): Text(reason.inAppLanguage)
                 default: EmptyView()
                 }
             }
@@ -317,9 +317,9 @@ private struct ConfigurationImportModifier: ViewModifier {
 
     private var alertTitle: String {
         switch flow.outcome {
-        case .imported: "配置已导入"
-        case .undoFailed: "无法撤销"
-        default: "无法导入"
+        case .imported: String(localized: "配置已导入")
+        case .undoFailed: String(localized: "无法撤销")
+        default: String(localized: "无法导入")
         }
     }
 }

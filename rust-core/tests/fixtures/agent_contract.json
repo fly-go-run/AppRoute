@@ -10,7 +10,7 @@
     {"argv": ["why", "example.com:8443", "--udp", "--text"], "is": {"command": "why", "args": {"target": "example.com:8443", "udp": true}}},
     {"argv": ["test", "--", "-香港"], "is": {"command": "test", "args": {"name": "-香港"}}},
     {"argv": ["bogus"], "is": "unknown_command"},
-    {"argv": ["use", "节点选择", "香港"], "is": "unknown_command"},
+    {"argv": ["reboot", "now"], "is": "unknown_command"},
     {"argv": ["why"], "is": "bad_request"},
     {"argv": ["test", " "], "is": "bad_request"},
     {"argv": ["test", "a", "b"], "is": "bad_request"},
@@ -24,11 +24,32 @@
     {"argv": ["why", "a.com", "--udp=yes"], "is": "bad_request"},
     {"argv": ["status", "-x"], "is": "bad_request"},
     {"argv": ["status", "--nope"], "is": "bad_request"},
-    {"argv": ["--limit", "3"], "is": "bad_request"}
+    {"argv": ["--limit", "3"], "is": "bad_request"},
+    {"argv": ["use", "节点选择", "香港 01"], "is": {"command": "use", "args": {"group": "节点选择", "member": "香港 01"}}},
+    {"argv": ["mode", "global", "--window", "60"], "is": {"command": "mode", "args": {"mode": "global", "window": 60}}},
+    {"argv": ["rule", "add", "DOMAIN,a.com,REJECT", "--at=2", "--dry-run"], "is": {"command": "rule add", "args": {"rule": "DOMAIN,a.com,REJECT", "at": 2, "dry-run": true}}},
+    {"argv": ["rule", "move", "DOMAIN,a.com", "3"], "is": {"command": "rule move", "args": {"rule": "DOMAIN,a.com", "at": 3}}},
+    {"argv": ["group", "add", "媒体", "--type", "url-test", "--member", "a", "--member", "b"], "is": {"command": "group add", "args": {"name": "媒体", "type": "url-test", "member": ["a", "b"]}}},
+    {"argv": ["group", "edit", "媒体", "--add", "a", "--drop", "b"], "is": {"command": "group edit", "args": {"name": "媒体", "add": ["a"], "drop": ["b"]}}},
+    {"argv": ["keep", "c123456", "--verify", "a.com", "--verify", "b.com:80"], "is": {"command": "keep", "args": {"change": "c123456", "verify": ["a.com", "b.com:80"]}}},
+    {"argv": ["revert", "c123456"], "is": {"command": "revert", "args": {"change": "c123456"}}},
+    {"argv": ["sub", "refresh", "机场"], "is": {"command": "sub refresh", "args": {"sub": "机场"}}},
+    {"argv": ["rule"], "is": "unknown_command"},
+    {"argv": ["rule", "bogus"], "is": "unknown_command"},
+    {"argv": ["rule", "add"], "is": "bad_request"},
+    {"argv": ["rule", "move", "DOMAIN,a.com"], "is": "bad_request"},
+    {"argv": ["rule", "move", "DOMAIN,a.com", "first"], "is": "bad_request"},
+    {"argv": ["mode", "off"], "is": "bad_request"},
+    {"argv": ["mode", "rule", "--window", "29"], "is": "bad_request"},
+    {"argv": ["mode", "rule", "--window", "601"], "is": "bad_request"},
+    {"argv": ["group", "add", "媒体", "--type", "balance", "--member", "a"], "is": "bad_request"},
+    {"argv": ["keep"], "is": "bad_request"},
+    {"argv": ["keep", "c123456", "--dry-run"], "is": "bad_request"}
   ],
   "exit": {
     "bad_request": 2, "unknown_command": 2, "not_running": 3, "no_response": 3,
-    "not_found": 1, "ambiguous": 1, "busy": 1, "version_mismatch": 1, "from_the_future": 1
+    "not_found": 1, "ambiguous": 1, "busy": 1, "version_mismatch": 1, "invalid_rule": 1, "conflict": 1, "verify_failed": 1,
+    "needs_confirmation": 4, "from_the_future": 1
   },
   "clean": [
     ["香港\u001b[31m 01\u0000\u007f", "香港[31m 01"],

@@ -37,7 +37,7 @@ struct ConnectionInspector: View {
                 // The destination is what the question is about; the chain right under it says why it went this way (taste §5:
                 // what the owner came to ask is at the top), the facts follow.
                 destination(chain)
-                InspectorBlock("路径") {
+                InspectorBlock(String(localized: "路径")) {
                     DecisionChainView(steps: steps, appKind: row.app.kind)
                 }
                 // Without a recorded cause the chain's 连接失败 says it all; only a flow the extension could not hand to the core
@@ -45,13 +45,13 @@ struct ConnectionInspector: View {
                 // When the path's failing step already carries the reason, the block keeps only what the path lacks.
                 if let diagnosis, diagnosis.causeIsKnown || row.record.handling == .failed,
                    !reasonIsInPath || diagnosis.guidance != nil || row.record.handling == .failed {
-                    InspectorBlock("失败原因") {
+                    InspectorBlock(String(localized: "失败原因")) {
                         if !reasonIsInPath {
-                            InspectorRow("阶段", value: diagnosis.phase)
-                            InspectorRow("原因", value: diagnosis.reason).help(diagnosis.reason)
+                            InspectorRow(String(localized: "阶段"), value: diagnosis.phase)
+                            InspectorRow(String(localized: "原因"), value: diagnosis.reason).help(diagnosis.reason)
                             // A dial that took less than a millisecond has nothing to say.
                             if let elapsed = diagnosis.elapsedMs, elapsed > 0 {
-                                InspectorRow("建立连接耗时", value: "\(elapsed) 毫秒")
+                                InspectorRow(String(localized: "建立连接耗时"), value: String(localized: "\(String(elapsed)) 毫秒"))
                             }
                         }
                         if let guidance = diagnosis.guidance { Text(guidance).font(.callout).foregroundStyle(.secondary).padding(.vertical, 4) }
@@ -65,12 +65,12 @@ struct ConnectionInspector: View {
                     }
                 }
                 if repeated.count > 1 {
-                    InspectorBlock("重复失败") {
-                        InspectorRow("次数", value: "\(repeated.count)")
+                    InspectorBlock(String(localized: "重复失败")) {
+                        InspectorRow(String(localized: "次数"), value: "\(repeated.count)")
                         if let earliest = repeated.last {
-                            InspectorRow("首次", value: StartText.format(earliest.timestamp))
+                            InspectorRow(String(localized: "首次"), value: StartText.format(earliest.timestamp))
                         }
-                        InspectorRow("最近一次", value: StartText.format(row.timestamp))
+                        InspectorRow(String(localized: "最近一次"), value: StartText.format(row.timestamp))
                     }
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -244,7 +244,7 @@ struct DecisionChainView: View {
                 .layoutPriority(1)
             Spacer(minLength: 8)
             if entry.isUnavailable {
-                StatusBadge(word: "不可用", help: entry.help ?? "入口不可用")
+                StatusBadge(word: String(localized: "不可用"), help: entry.help ?? String(localized: "入口不可用"))
             } else {
                 Text(DecisionChain.Entry.via).foregroundStyle(.secondary).fixedSize()
             }

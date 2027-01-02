@@ -32,8 +32,8 @@ enum AgentTextOutput {
     private static func status(_ data: AgentJSON) -> String {
         var lines = ["Rabbo \(data["on"]?.boolValue == true ? "已打开" : "已停止")", "内核 \(text(data["core"]))"]
         if let error = data["coreError"]?.stringValue { lines.append("原因 \(error)") }
-        lines += ["模式 \(text(data["mode"]))", "网络 \(text(data["network"]))",
-                  "出口 " + [data["exit"]?["group"], data["exit"]?["node"]].compactMap { $0?.stringValue }.joined(separator: " → ")]
+        let exit = [data["exit"]?["group"], data["exit"]?["node"]].compactMap { $0?.stringValue }.joined(separator: " → ")
+        lines += ["模式 \(text(data["mode"]))", "网络 \(text(data["network"]))", "出口 \(exit.isEmpty ? text(nil) : exit)"]
         return (lines + (data["problems"]?.items ?? []).map { "问题 \(text($0["text"]))" }).joined(separator: "\n")
     }
 

@@ -67,7 +67,7 @@ struct OverviewTabView: View {
                     Text(manager.statusLabel)
                         .font(.title2.weight(.semibold))
                     if let err = manager.transitionIssue ?? (manager.isTransitioning ? nil : manager.lastError) {
-                        Text(err)
+                        Text(err.inAppLanguage)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -176,11 +176,11 @@ struct OverviewTabView: View {
 
     private func todayTile(_ today: TrafficToday) -> some View {
         stat(label: "今日代理", value: IOSByteFormat.traffic(today.proxy), prefix: nil,
-             footer: today.direct > 0 ? "直连 \(IOSByteFormat.traffic(today.direct))" : nil)
+             footer: today.direct > 0 ? String(localized: "直连 \(IOSByteFormat.traffic(today.direct))") : nil)
     }
 
     /// One big value: the number large, its unit one size down; the same sizes in both tiles.
-    private func stat(label: String, value: String, prefix: String?, footer: String?) -> some View {
+    private func stat(label: LocalizedStringKey, value: String, prefix: String?, footer: String?) -> some View {
         let parts = value.split(separator: " ", maxSplits: 1).map(String.init)
         let number = parts.first ?? value
         let unit = parts.count > 1 ? parts[1] : ""

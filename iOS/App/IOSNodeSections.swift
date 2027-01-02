@@ -30,7 +30,7 @@ enum IOSNodeSections {
 
     static let separator = " · "
     static let manualID = "manual"
-    static let manualTitle = "手动添加"
+    static let manualTitle = String(localized: "手动添加")
 
     /// The source id of a core node name, nil for a manual node.
     static func sourceID(of name: String, knownIDs: Set<String>) -> String? {

@@ -43,16 +43,21 @@ struct ConnectionsTable: NSViewRepresentable {
         /// The selection as of the last sync or user change; a different binding value came from outside (`--select`).
         private var knownSelection: Set<UUID> = []
 
+        /// English names (`Google Chrome`, `Hong Kong Reality`) are longer than the Chinese ones 应用 and 结果 start with.
+        private static let appWidth: CGFloat = AppLanguage.isChinese ? 0 : 126
+        private static let outcomeWidth: CGFloat = AppLanguage.isChinese ? 0 : 118
         private static let columns: [Column] = [
-            Column(id: "time", title: "时间", min: 58, ideal: 62, max: 80, sortable: true),
+            // A 12-hour clock (`10:08:08 PM`) is wider than the 24-hour one the column was made for.
+            Column(id: "time", title: String(localized: "时间"), min: max(58, TimeCell.width), ideal: max(62, TimeCell.width),
+                   max: max(80, TimeCell.width), sortable: true),
             // With the inspector open the pane is about 540 pt for the columns: 目标 is the one that must stay readable, 结果's
             // words are short (`日本 Hysteria2` is about 95 pt), so it starts narrow and grows only with a wide pane.
-            Column(id: "app", title: "应用", min: 96, ideal: 116, max: nil, sortable: false),
-            Column(id: "target", title: "目标", min: 110, ideal: 200, max: nil, sortable: false),
-            Column(id: "outcome", title: "结果", min: 92, ideal: 104, max: 220, sortable: false),
+            Column(id: "app", title: String(localized: "应用|one", defaultValue: "应用"), min: max(96, appWidth), ideal: max(116, appWidth), max: nil, sortable: false),
+            Column(id: "target", title: String(localized: "目标|host", defaultValue: "目标"), min: 110, ideal: 200, max: nil, sortable: false),
+            Column(id: "outcome", title: String(localized: "结果"), min: max(92, outcomeWidth), ideal: max(104, outcomeWidth), max: 220, sortable: false),
             // Wide enough for `641 KB`: a number column is never cut, it goes as a whole (`droppedIDs`).
-            Column(id: "traffic", title: "流量", min: 58, ideal: 60, max: 72, sortable: false, numeric: true),
-            Column(id: "duration", title: "时长", min: 66, ideal: 72, max: 80, sortable: false, numeric: true),
+            Column(id: "traffic", title: String(localized: "流量"), min: 58, ideal: 60, max: 72, sortable: false, numeric: true),
+            Column(id: "duration", title: String(localized: "时长"), min: 66, ideal: 72, max: 80, sortable: false, numeric: true),
         ]
 
         private struct Column {
@@ -103,7 +108,7 @@ struct ConnectionsTable: NSViewRepresentable {
             tableView.usesAlternatingRowBackgroundColors = false
             tableView.gridStyleMask = []
             tableView.columnAutoresizingStyle = .noColumnAutoresizing
-            tableView.setAccessibilityLabel("连接")
+            tableView.setAccessibilityLabel(String(localized: "连接"))
             // Right-click goes through the table's own menu so AppKit outlines the clicked row; the items are built per click.
             let menu = NSMenu()
             menu.autoenablesItems = false
@@ -623,6 +628,12 @@ private final class TimeCell: ConnectionCell {
         formatter.setLocalizedDateFormatFromTemplate("jms")
         return formatter
     }()
+    /// What the longest time of day takes, with a label's own 2 pt on each side.
+    static let width: CGFloat = {
+        let start = Calendar.current.startOfDay(for: Date())
+        let times = [10, 22].map { formatter.string(from: start.addingTimeInterval($0 * 3600 + 8 * 60 + 8)) }
+        return times.map { ($0 as NSString).size(withAttributes: [.font: ConnectionCell.digitsFont]).width.rounded(.up) + 4 }.max() ?? 0
+    }()
     private let field = ConnectionCell.label(font: ConnectionCell.digitsFont)
     private var shown: Date?
 
@@ -739,7 +750,7 @@ private final class OutcomeCell: ConnectionCell {
         Self.set(text, outcome.text)
         if let repeated {
             Self.set(count, "×\(repeated)")
-            count.setAccessibilityLabel("共 \(repeated) 次相同失败")
+            count.setAccessibilityLabel(String(localized: "共 \(repeated) 次相同失败"))
             count.isHidden = false
         } else {
             count.isHidden = true

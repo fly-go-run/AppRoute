@@ -16,8 +16,8 @@ enum ExtensionActivationError {
         }
         switch code {
         case .requestCanceled: return .canceled
-        case .unsupportedParentBundleLocation: return .failed("Rabbo 需要放在「应用程序」文件夹中")
-        case .forbiddenBySystemPolicy: return .failed("系统策略禁止安装系统扩展")
+        case .unsupportedParentBundleLocation: return .failed(String(localized: "Rabbo 需要放在「应用程序」文件夹中"))
+        case .forbiddenBySystemPolicy: return .failed(String(localized: "系统策略禁止安装系统扩展"))
         default: return .failed(error.localizedDescription)
         }
     }

@@ -3,7 +3,7 @@
 //! the secret of config.yaml, and prints one JSON object (`--text`: lines
 //! for people). `guide`, `help` and `version` need no daemon.
 use super::{
-    agent::{mismatch, Command, Failure, Query, COMMANDS, VERSION},
+    agent::{mismatch, Command, Failure, Kind, Query, COMMANDS, VERSION},
     config,
 };
 use serde_json::{json, Map, Value};
@@ -38,6 +38,15 @@ fn wants_text(args: &[String]) -> bool {
 /// error repeats what was typed: it may be a pasted link.
 fn parse(args: &[String]) -> Result<Action, Failure> {
     let bad = |message: &str| Failure::new("bad_request", message, "运行 rabbod ctl help 查看用法");
+    // Refused whatever else they say, so before an option of the Mac's is
+    // called unknown.
+    let plain: Vec<_> = args.iter().map(String::as_str).collect();
+    let plain: Vec<_> = plain.into_iter().filter(|a| !a.starts_with('-')).collect();
+    if let Err(e) = Command::find(&plain) {
+        if e.code == "needs_confirmation" {
+            return Err(e);
+        }
+    }
     let mut words = Vec::new();
     let mut flags: Vec<(&str, Option<String>)> = Vec::new();
     let mut rest = args.iter();
@@ -64,16 +73,17 @@ fn parse(args: &[String]) -> Result<Action, Failure> {
             None => (option, None),
         };
         // Its command may come later, which checks the option again.
-        let (name, label) = COMMANDS
+        let field = COMMANDS
             .iter()
-            .flat_map(|c| c.options)
-            .find(|o| o.0 == name)
+            .flat_map(Command::options)
+            .find(|o| o.name == name)
             .ok_or_else(|| bad("有不认识的选项"))?;
-        let value = match (label, inline) {
-            (None, None) => None,
-            (None, Some(_)) => return Err(bad(&format!("--{name} 不带值"))),
-            (Some(_), Some(v)) => Some(v),
-            (Some(_), None) => Some(
+        let name = field.name;
+        let value = match (field.kind, inline) {
+            (Kind::Switch, None) => None,
+            (Kind::Switch, Some(_)) => return Err(bad(&format!("--{name} 不带值"))),
+            (_, Some(v)) => Some(v),
+            (_, None) => Some(
                 rest.next()
                     .ok_or_else(|| bad(&format!("--{name} 缺少值")))?
                     .clone(),
@@ -81,32 +91,42 @@ fn parse(args: &[String]) -> Result<Action, Failure> {
         };
         flags.push((name, value));
     }
-    let Some(name) = words.first() else {
+    if words.is_empty() {
         return if flags.is_empty() {
             Ok(Action::Help)
         } else {
             Err(bad("缺少命令"))
         };
-    };
-    let command = Command::named(name)?;
+    }
+    let all: Vec<_> = words.iter().map(|w| w.as_str()).collect();
+    let command = Command::find(&all)?;
+    let words = &words[command.name.split(' ').count()..];
     let wrong = |message: &str| Failure::new("bad_request", message, &command.usage());
-    if words.len() > 1 + usize::from(command.argument.is_some()) {
+    if words.len() > command.arguments.len() {
         return Err(wrong("参数太多，带空格的名称要加引号"));
     }
+    // A number that is none stays text, which the query refuses.
+    let value = |kind: Kind, text: String| match kind {
+        Kind::Number(..) => text.parse::<u64>().map_or(json!(text), |n| json!(n)),
+        _ => json!(text),
+    };
     let mut args = Map::new();
-    if let (Some((key, _)), Some(word)) = (command.argument, words.get(1)) {
-        args.insert(key.into(), json!(word));
+    for (field, word) in command.arguments.iter().zip(words) {
+        args.insert(field.name.into(), value(field.kind, word.to_string()));
     }
-    for (name, value) in flags {
-        if command.options.iter().all(|o| o.0 != name) {
+    for (name, text) in flags {
+        let Some(field) = command.options().find(|o| o.name == name) else {
             return Err(wrong(&format!("{} 没有 --{name}", command.name)));
-        }
-        // A number that is none stays text, which the query refuses.
-        let value = match value {
-            None => json!(true),
-            Some(v) if name == "limit" => v.parse::<u64>().map_or(json!(v), |n| json!(n)),
-            Some(v) => json!(v),
         };
+        let value = match text {
+            None => json!(true),
+            Some(text) => value(field.kind, text),
+        };
+        if matches!(field.kind, Kind::List) {
+            let list = args.entry(name).or_insert(json!([]));
+            list.as_array_mut().expect("a list").push(value);
+            continue;
+        }
         if args.insert(name.into(), value).is_some() {
             return Err(wrong(&format!("--{name} 重复")));
         }
@@ -122,7 +142,8 @@ fn parse(args: &[String]) -> Result<Action, Failure> {
     })
 }
 
-/// 1 refused or failed, 2 wrong usage, 3 the daemon cannot be asked.
+/// 1 refused or failed, 2 wrong usage, 3 the daemon cannot be asked, 4 for
+/// the owner to do.
 fn exit_status(answer: &Value) -> u8 {
     if answer["ok"] == true {
         return 0;
@@ -130,6 +151,7 @@ fn exit_status(answer: &Value) -> u8 {
     match answer["error"]["code"].as_str().unwrap_or_default() {
         "bad_request" | "unknown_command" => 2,
         "not_running" | "no_response" | "config_unreadable" => 3,
+        "needs_confirmation" => 4,
         _ => 1,
     }
 }
@@ -287,6 +309,8 @@ fn text(command: &str, answer: &Value) -> String {
         "groups" => return rows(data, &["name", "type", "now"]),
         "subs" => return rows(data, &["name", "host", "nodes", "updatedAt", "error"]),
         "devices" => return rows(data, &["name", "address", "policy", "target"]),
+        "sub refresh" => return rows(data, &["name", "host", "nodes", "updatedAt"]),
+        "ruleset refresh" => return format!("已更新 {}", word(&data["name"])),
         "connections" => {
             return rows(
                 data,
@@ -306,6 +330,13 @@ fn text(command: &str, answer: &Value) -> String {
             lines.push(format!("出口 {}", row(&data["exit"], &["group", "node"])));
             let problems = list(&data["problems"]["items"]);
             lines.extend(problems.map(|p| format!("问题 {}", word(&p["text"]))));
+            let change = &data["change"];
+            if change.is_object() {
+                lines.push(format!(
+                    "待保留 {}",
+                    row(change, &["id", "command", "deadline"])
+                ));
+            }
         }
         "rules" => {
             lines.push(format!("模式 {}", word(&data["mode"])));
@@ -327,6 +358,38 @@ fn text(command: &str, answer: &Value) -> String {
             lines.push(format!("出口 {}", word(&route["chain"])));
             let steps = list(&data["steps"]);
             lines.extend(steps.map(|s| row(s, &["step", "outcome", "ms", "detail"])));
+        }
+        _ if data["changed"] == false => return "没有变化".into(),
+        _ if data["changed"] == true => {
+            let rows = list(&data["changes"]["items"]);
+            lines.extend(rows.map(|c| row(c, &["kind", "name", "from", "to"])));
+            let preview = &data["preview"];
+            lines.push(format!(
+                "最近 {} 个连接里有 {} 个主机会换出口",
+                word(&preview["sampled"]),
+                word(&preview["moved"])
+            ));
+            let hosts = list(&preview["hosts"]["items"]);
+            lines.extend(hosts.map(|h| row(h, &["host", "device", "from", "to"])));
+            let id = word(&data["change"]);
+            lines.push(match data["state"].as_str() {
+                Some("pending") => format!(
+                    "已生效，{} 前运行 rabbod ctl keep {id} 保留",
+                    word(&data["deadline"])
+                ),
+                Some(_) => format!("已保留 {id}"),
+                None if list(&data["needsConfirmation"]).next().is_some() => {
+                    "只是预演；这项改动要用户自己做".into()
+                }
+                None => "只是预演，没有改动".into(),
+            });
+        }
+        "keep" => return format!("已保留 {}", word(&data["change"])),
+        "revert" => {
+            lines.push(format!("已撤回 {}", word(&data["change"])));
+            if list(&data["conflicts"]).next().is_some() {
+                lines.push("同时被别人改过的部分没有动".into());
+            }
         }
         _ => return data.to_string(),
     }

@@ -196,6 +196,7 @@ enum CoreErrorCategory {
         switch error {
         case is CoreStartSequence.TimedOut: timeout
         case is CoreStartSequence.SubscriptionUnavailable: "subscriptionUnavailable"
+        case is CoreStartSequence.NoUsableNode: "noUsableNode"
         case is CoreStartSequence.Superseded: superseded
         case is CoreStartSequence.InvalidConfiguration, is CoreStartSequence.SwitchOnFailed: other
         default: of(coreMessage: error.localizedDescription)

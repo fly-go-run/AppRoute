@@ -12,18 +12,18 @@ enum SampleConfiguration {
         AppPolicy(match: .bundle(identifier: "com.tencent.xinWeChat", path: "/Applications/WeChat.app"),
                   displayName: "WeChat", action: .direct),
         AppPolicy(match: .bundle(identifier: "com.xunlei.Thunder", path: "/Applications/Thunder.app"),
-                  displayName: "迅雷", action: .block),
+                  displayName: "迅雷".sample, action: .block),
         AppPolicy(match: .bundle(identifier: "com.tinyspeck.slackmacgap", path: "/Applications/Slack.app"),
-                  displayName: "Slack", action: .proxy(target: "香港 专线")),
+                  displayName: "Slack", action: .proxy(target: "香港 专线".sample)),
         // Not strict: the core wraps the target in a hidden fallback group (shown in the 连接 inspector).
         AppPolicy(match: .bundle(identifier: "com.google.Chrome", path: "/Applications/Google Chrome.app"),
                   displayName: "Google Chrome", action: .proxy(target: "流媒体")),
         // Not strict, on a chained node (家宽 VLESS through 香港 Reality): the strict switch explains that a broken chain changes the exit.
         AppPolicy(match: .bundle(identifier: "org.telegram.desktop", path: "/Applications/Telegram.app"),
-                  displayName: "Telegram", action: .proxy(target: "家宽 VLESS")),
+                  displayName: "Telegram", action: .proxy(target: "家宽 VLESS".sample)),
         // Strict, and its group is currently set to DIRECT: the core cuts it off (连接 shows why, 应用 warns).
         AppPolicy(match: .bundle(identifier: "com.apple.Safari", path: "/Applications/Safari.app"),
-                  displayName: "Safari", action: .proxy(target: "公司网络"), strict: true),
+                  displayName: "Safari", action: .proxy(target: "公司网络".sample), strict: true),
         // A proxy client: 代理 is not offered for it, its tunnel is never captured.
         AppPolicy(match: .bundle(identifier: "com.liguangming.Shadowrocket", path: "/Applications/Shadowrocket.app"),
                   displayName: "Shadowrocket", action: .direct),
@@ -37,25 +37,25 @@ enum SampleConfiguration {
     /// `--showcase`: one app per everyday choice, all of them working. Safari and Notion follow the default.
     private static let showcasePolicies: [AppPolicy] = [
         AppPolicy(match: .bundle(identifier: "com.google.Chrome", path: "/Applications/Google Chrome.app"),
-                  displayName: "Google Chrome", action: .proxy(target: "香港 Reality")),
+                  displayName: "Google Chrome", action: .proxy(target: "香港 Reality".sample)),
         AppPolicy(match: .bundle(identifier: "com.tinyspeck.slackmacgap", path: "/Applications/Slack.app"),
-                  displayName: "Slack", action: .proxy(target: "香港 Reality"), strict: true),
+                  displayName: "Slack", action: .proxy(target: "香港 Reality".sample), strict: true),
         AppPolicy(match: .bundle(identifier: "org.telegram.desktop", path: "/Applications/Telegram.app"),
                   displayName: "Telegram", action: .proxy(target: "Telegram")),
-        AppPolicy(match: .executable(path: "/usr/bin/git"), displayName: "git", action: .proxy(target: "日本 Reality")),
+        AppPolicy(match: .executable(path: "/usr/bin/git"), displayName: "git", action: .proxy(target: "日本 Reality".sample)),
         AppPolicy(match: .signed(identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW", path: "/Users/alice/.local/share/claude/versions/2.1.3"),
                   displayName: "claude", action: .proxy(target: "Claude"), strict: true),
         AppPolicy(match: .bundle(identifier: "com.tencent.xinWeChat", path: "/Applications/WeChat.app"),
                   displayName: "WeChat", action: .direct),
         AppPolicy(match: .bundle(identifier: "com.tencent.QQMusicMac", path: "/Applications/QQMusic.app"),
-                  displayName: "QQ音乐", action: .direct),
+                  displayName: "QQ音乐".sample, action: .direct),
     ]
 
     /// Apps with a policy that are no longer on the Mac (bundle identifiers).
     static let notInstalled: Set<String> = LaunchOptions.showcase ? [] : ["com.xunlei.Thunder"]
 
     /// What the extension would report for `policies`: the group Slack points at does not exist.
-    static let missingTargets = LaunchOptions.showcase ? [] : ["香港 专线"]
+    static let missingTargets = LaunchOptions.showcase ? [] : ["香港 专线".sample]
 
     /// Profile groups the sample core left without nodes (the 规则 page's quiet line): region groups, which only an older profile has.
     static var groupIssues: [String] { LaunchOptions.legacyProfile ? ["香港节点", "韩国节点"] : [] }
@@ -74,7 +74,7 @@ enum SampleConfiguration {
     AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
 
 
-    """
+    """.sample
 
     /// What the sample core says about the default's rule sets: entry counts and update times (relative to launch).
     static func ruleProviders(now: Date = Date()) -> RuleProvidersResponse {
@@ -97,23 +97,23 @@ enum SampleConfiguration {
     }
 
     /// Chained landing nodes (链式代理): through a node, through 自动选择, and one whose entry no longer exists.
-    static let chains = LaunchOptions.showcase ? [RoutingProfile.Chain(node: "家宽 VLESS", via: "香港 Reality")] : [
-        RoutingProfile.Chain(node: "家宽 VLESS", via: "香港 Reality"),
-        RoutingProfile.Chain(node: "美国 家宽", via: CoreDefaults.autoGroup),
-        RoutingProfile.Chain(node: "备用 家宽", via: "旧入口"),
+    static let chains = LaunchOptions.showcase ? [RoutingProfile.Chain(node: "家宽 VLESS".sample, via: "香港 Reality".sample)] : [
+        RoutingProfile.Chain(node: "家宽 VLESS".sample, via: "香港 Reality".sample),
+        RoutingProfile.Chain(node: "美国 家宽".sample, via: CoreDefaults.autoGroup),
+        RoutingProfile.Chain(node: "备用 家宽".sample, via: "旧入口".sample),
     ]
 
     /// One subscription that is fine (usage, expiry) and one whose last update failed.
-    static let subscriptions = LaunchOptions.showcase ? [RoutingProfile.Subscription(id: "a1b2c3d4", name: "我的订阅")] : [
-        RoutingProfile.Subscription(id: "a1b2c3d4", name: "极光云"),
-        RoutingProfile.Subscription(id: "e5f6g7h8", name: "备用订阅", interval: RoutingProfile.Subscription.manualInterval),
-        RoutingProfile.Subscription(id: "i9j0k1l2", name: "试用订阅"),
+    static let subscriptions = LaunchOptions.showcase ? [RoutingProfile.Subscription(id: "a1b2c3d4", name: "我的订阅".sample)] : [
+        RoutingProfile.Subscription(id: "a1b2c3d4", name: "极光云".sample),
+        RoutingProfile.Subscription(id: "e5f6g7h8", name: "备用订阅".sample, interval: RoutingProfile.Subscription.manualInterval),
+        RoutingProfile.Subscription(id: "i9j0k1l2", name: "试用订阅".sample),
     ]
 
     /// `--large-source`: what 极光云 lists besides its six nodes, so the source has more than twelve in several regions.
     static let largeSourceExtras: [(name: String, type: String)] = [
-        ("香港 03", "vless"), ("香港 04", "vless"), ("香港 05", "hysteria2"), ("日本 03", "hysteria2"), ("日本 04", "vless"),
-        ("新加坡 02", "trojan"), ("新加坡 03", "trojan"), ("美国 02", "ss"), ("美国 03", "ss"), ("首尔 01", "tuic"),
+        ("香港 03".sample, "vless"), ("香港 04".sample, "vless"), ("香港 05".sample, "hysteria2"), ("日本 03".sample, "hysteria2"), ("日本 04".sample, "vless"),
+        ("新加坡 02".sample, "trojan"), ("新加坡 03".sample, "trojan"), ("美国 02".sample, "ss"), ("美国 03".sample, "ss"), ("首尔 01".sample, "tuic"),
     ]
 
     static let configuration: ProxyConfiguration = {
@@ -145,12 +145,12 @@ enum SampleConfiguration {
             id: "a1b2c3d4", nodes: LaunchOptions.largeSource ? 16 : 6, used: 38_600_000_000, total: 200_000_000_000,
             expire: Int64(now.addingTimeInterval(86400 * 83).timeIntervalSince1970),
             updatedAt: Int64(now.addingTimeInterval(-3600).timeIntervalSince1970 * 1000),
-            nodeList: [node("香港 01", "vless"), node("香港 02", "vless"), node("日本 01", "hysteria2"), node("日本 02", "hysteria2"),
-                       node("新加坡 01", "trojan"), node("美国 01", "ss")] + (LaunchOptions.largeSource ? largeSourceExtras.map { node($0.name, $0.type) } : []))
+            nodeList: [node("香港 01".sample, "vless"), node("香港 02".sample, "vless"), node("日本 01".sample, "hysteria2"), node("日本 02".sample, "hysteria2"),
+                       node("新加坡 01".sample, "trojan"), node("美国 01".sample, "ss")] + (LaunchOptions.largeSource ? largeSourceExtras.map { node($0.name, $0.type) } : []))
         let failed = SubscriptionState(
             id: "e5f6g7h8", nodes: 3, updatedAt: Int64(now.addingTimeInterval(-86400 * 5).timeIntervalSince1970 * 1000),
             error: "download", reason: "the server answered 403",
-            nodeList: [node("台北 01", "vmess"), node("首尔 01", "tuic"), node("香港 01", "vless")])
+            nodeList: [node("台北 01".sample, "vmess"), node("首尔 01".sample, "tuic"), node("香港 01".sample, "vless")])
         let empty = SubscriptionState(id: "i9j0k1l2", nodes: 0, error: "parse", reason: "the subscription has no usable proxies")
         return LaunchOptions.oneSubscription || LaunchOptions.showcase ? [good.id: good] : [good.id: good, failed.id: failed, empty.id: empty]
     }
@@ -158,7 +158,7 @@ enum SampleConfiguration {
     // MARK: Clash import (`--show import-preview`, `--show imported`)
 
     private static let importID = "q9w8e7r6"
-    static let importFileName = "办公.yaml"
+    static let importFileName = "办公.yaml".sample
 
     /// What the core would read from a sample Clash file: nodes, one provider, groups (one redefined default group, one renamed,
     /// one unsupported), rule sets, rules and the usual list of what is left out. Fake names only.
@@ -170,17 +170,17 @@ enum SampleConfiguration {
         let providerID = importID + "-p1"
         return ClashAnalysis(
             localYAML: "proxies: []\n",
-            nodes: [node("香港 01", "vless", "hk1"), node("香港 02", "vless", "hk2"), node("日本 01", "hysteria2", "jp1"),
-                    node("日本 02", "hysteria2", "jp2"), node("新加坡 01", "trojan", "sg1"), node("美国 01", "ss", "us1"),
-                    node("美国 02", "ss", "us2"), node("公司出口", "vmess", "office")],
-            providers: [.init(id: providerID, name: "机场 A", url: "https://sub.example.com/a?token=sample", interval: 21600)],
+            nodes: [node("香港 01".sample, "vless", "hk1"), node("香港 02".sample, "vless", "hk2"), node("日本 01".sample, "hysteria2", "jp1"),
+                    node("日本 02".sample, "hysteria2", "jp2"), node("新加坡 01".sample, "trojan", "sg1"), node("美国 01".sample, "ss", "us1"),
+                    node("美国 02".sample, "ss", "us2"), node("公司出口".sample, "vmess", "office")],
+            providers: [.init(id: providerID, name: "机场 A".sample, url: "https://sub.example.com/a?token=sample", interval: 21600)],
             groups: [
-                .init(name: "节点选择（导入）", type: .select, members: ["自动选择（导入）", own("香港 01"), own("日本 01"), "DIRECT"]),
-                .init(name: "自动选择（导入）", type: .urlTest, interval: 300, sources: [providerID, importID], excludeFilter: "过期|剩余"),
-                .init(name: "流媒体", type: .select, members: ["节点选择（导入）", own("香港 01"), own("新加坡 01")]),
-                .init(name: "国外 AI", type: .select, members: ["节点选择（导入）", own("美国 01")]),
-                .init(name: "办公", type: .select, members: [own("公司出口"), "DIRECT"]),
-                .init(name: "链式", type: .fallback),
+                .init(name: "节点选择（导入）".sample, type: .select, members: ["自动选择（导入）".sample, own("香港 01".sample), own("日本 01".sample), "DIRECT"]),
+                .init(name: "自动选择（导入）".sample, type: .urlTest, interval: 300, sources: [providerID, importID], excludeFilter: "过期|剩余".sample),
+                .init(name: "流媒体", type: .select, members: ["节点选择（导入）".sample, own("香港 01".sample), own("新加坡 01".sample)]),
+                .init(name: "国外 AI", type: .select, members: ["节点选择（导入）".sample, own("美国 01".sample)]),
+                .init(name: "办公".sample, type: .select, members: [own("公司出口".sample), "DIRECT"]),
+                .init(name: "链式".sample, type: .fallback),
             ],
             ruleSets: [
                 .init(name: "reject-ads", url: "secret:\(importID)-r1", behavior: .domain, format: .yaml, interval: 86400),
@@ -188,17 +188,17 @@ enum SampleConfiguration {
                 .init(name: "geoip-cn", url: "https://rules.example.com/geoip-cn.mrs", behavior: .ipcidr, format: .mrs),
             ],
             secrets: ["\(importID)-r1": "https://rules.example.com/ads.yaml?key=sample"],
-            rules: ["RULE-SET,reject-ads,REJECT", "DOMAIN-SUFFIX,corp.example.com,办公", "RULE-SET,geosite-cn,DIRECT",
-                    "PROCESS-NAME,curl,国外 AI", "RULE-SET,geoip-cn,DIRECT,no-resolve", "MATCH,节点选择（导入）"],
+            rules: ["RULE-SET,reject-ads,REJECT", "DOMAIN-SUFFIX,corp.example.com,办公".sample, "RULE-SET,geosite-cn,DIRECT",
+                    "PROCESS-NAME,curl,国外 AI", "RULE-SET,geoip-cn,DIRECT,no-resolve", "MATCH,节点选择（导入）".sample],
             hasMatch: true,
-            renamed: ["节点选择": "节点选择（导入）"],
+            renamed: ["节点选择": "节点选择（导入）".sample],
             unsupported: [
                 .init(kind: "node", reason: "dialer-proxy", count: 2),
-                .init(kind: "provider", item: "备用机场", reason: "option", detail: "filter"),
-                .init(kind: "group", item: "链式", reason: "type", detail: "relay"),
-                .init(kind: "group", item: "办公", reason: "member", detail: "旧出口"),
+                .init(kind: "provider", item: "备用机场".sample, reason: "option", detail: "filter"),
+                .init(kind: "group", item: "链式".sample, reason: "type", detail: "relay"),
+                .init(kind: "group", item: "办公".sample, reason: "member", detail: "旧出口".sample),
                 .init(kind: "rule", item: "14", reason: "type", detail: "SUB-RULE"),
-                .init(kind: "rule", item: "31", reason: "target", detail: "旧分组"),
+                .init(kind: "rule", item: "31", reason: "target", detail: "旧分组".sample),
                 .init(kind: "rule", item: "48", reason: "type", detail: "IP-ASN"),
             ],
             ignored: ["dns", "tun", "listeners"],
@@ -214,15 +214,15 @@ enum SampleConfiguration {
     /// custom rule uses the group too, which refuses the import.
     static func importDraft(blocked: Bool = false) -> ClashImportDraft {
         var earlier = importAnalysis
-        earlier.groups.append(.init(name: "办公旧组", type: .select, members: ["DIRECT"]))
+        earlier.groups.append(.init(name: "办公旧组".sample, type: .select, members: ["DIRECT"]))
         var config = ClashImport.draft(analysis: earlier, fileName: importFileName, sourceID: importID, configuration: configuration).candidate
         config.policies = policies.map { policy in
             guard policy.displayName == "Slack" else { return policy }
             var moved = policy
-            moved.action = .proxy(target: "办公旧组")
+            moved.action = .proxy(target: "办公旧组".sample)
             return moved
         }
-        if blocked { config.rules = "DOMAIN,legacy.example.com,办公旧组\n" + config.rules }
+        if blocked { config.rules = "DOMAIN,legacy.example.com,办公旧组\n".sample + config.rules }
         return ClashImport.draft(analysis: importAnalysis, fileName: importFileName, sourceID: importID, configuration: config)
     }
 
@@ -242,25 +242,25 @@ enum SampleConfiguration {
 
     /// The nodes the sample core lists (`SampleController`), as fake share links, and a line that is no link.
     private static let sampleLinks = [
-        reality("香港 Reality", "hk"), hysteria2("香港 Hysteria2", "hk2"), hysteria2("日本 Hysteria2", "jp"), reality("日本 Reality", "jp2"),
-        reality("新加坡 Reality", "sg"), reality("美国 Reality", "us"), hysteria2("美国 Hysteria2", "us2"),
-        "vless://00000000-0000-0000-0000-000000000000@home.example.com:443?security=tls&sni=home.example.com&type=ws#家宽 VLESS",
-        "vless://00000000-0000-0000-0000-000000000000@home2.example.com:443?security=tls&sni=home2.example.com&type=ws#美国 家宽",
-        "vless://00000000-0000-0000-0000-000000000000@home3.example.com:443?security=tls&sni=home3.example.com&type=ws#备用 家宽",
-        "(从 Shadowrocket 复制的其他内容)",
-    ].filter { link in !LaunchOptions.showcase || !["美国 家宽", "备用 家宽", "复制的其他内容)"].contains(where: link.hasSuffix) }.joined(separator: "\n")
+        reality("香港 Reality".sample, "hk"), hysteria2("香港 Hysteria2".sample, "hk2"), hysteria2("日本 Hysteria2".sample, "jp"), reality("日本 Reality".sample, "jp2"),
+        reality("新加坡 Reality".sample, "sg"), reality("美国 Reality".sample, "us"), hysteria2("美国 Hysteria2".sample, "us2"),
+        "vless://00000000-0000-0000-0000-000000000000@home.example.com:443?security=tls&sni=home.example.com&type=ws#家宽 VLESS".sample,
+        "vless://00000000-0000-0000-0000-000000000000@home2.example.com:443?security=tls&sni=home2.example.com&type=ws#美国 家宽".sample,
+        "vless://00000000-0000-0000-0000-000000000000@home3.example.com:443?security=tls&sni=home3.example.com&type=ws#备用 家宽".sample,
+        "(从 Shadowrocket 复制的其他内容)".sample,
+    ].filter { link in !LaunchOptions.showcase || !["美国 家宽".sample, "备用 家宽".sample, "复制的其他内容)".sample].contains(where: link.hasSuffix) }.joined(separator: "\n")
 
     /// `--show add-nodes`: what the owner pastes into the add sheet: new nodes, one that is already there, an unsupported scheme,
     /// a name that is taken, and a line that is no link. Fake links only.
     static let addNodesPaste = [
-        reality("台北 Reality", "tw"), hysteria2("首尔 Hysteria2", "kr"), reality("香港 Reality", "hk3"),
-        "ss://YWVzLTI1Ni1nY206c2FtcGxl@us3.example.com:8388#美国 SS",
-        hysteria2("日本 Hysteria2 备份", "jp"), "wireguard://sample@example.com:51820#WG", "还没复制完整的链接",
+        reality("台北 Reality".sample, "tw"), hysteria2("首尔 Hysteria2".sample, "kr"), reality("香港 Reality".sample, "hk3"),
+        "ss://YWVzLTI1Ni1nY206c2FtcGxl@us3.example.com:8388#美国 SS".sample,
+        hysteria2("日本 Hysteria2 备份".sample, "jp"), "wireguard://sample@example.com:51820#WG", "还没复制完整的链接".sample,
     ].joined(separator: "\n")
 
     /// `--show add-nodes-failed`: lines that all fail, with a token and a uuid in them that must never show.
     static let addNodesFailedPaste = [
-        "wireguard://sample@example.com:51820?key=SAMPLEKEY#WG", "还没复制完整的链接",
+        "wireguard://sample@example.com:51820?key=SAMPLEKEY#WG", "还没复制完整的链接".sample,
         "vmess://eyJhZGQiOiJleGFtcGxlLmNvbSJ9", "ssr://sample@ssr.example.com:443/?token=SAMPLETOKEN",
     ].joined(separator: "\n")
 

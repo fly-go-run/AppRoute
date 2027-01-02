@@ -78,7 +78,7 @@ struct MinuteApps {
 
 extension MinuteApp {
     /// What cannot be named at all: in the model it is merged into 其他 and never takes a row of its own.
-    static let other = MinuteApp(key: MinuteExitGroups.otherID, name: "其他", kind: .unknown)
+    static let other = MinuteApp(key: MinuteExitGroups.otherID, name: String(localized: "其他"), kind: .unknown)
 }
 
 /// When 概览 asks the core for a minute. On entering the page at once; then when a clock minute has passed since the one it

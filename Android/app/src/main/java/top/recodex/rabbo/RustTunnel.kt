@@ -721,7 +721,6 @@ internal object RustTunnel {
         val raw = JSONObject(checkNotNull(control(core, sampleRequest)).decodeToString())
         val exit = if (mode == Mode.DIRECT) DIRECT else raw.getString("selected")
         val label = when (exit) {
-            DIRECT -> "直连"
             AUTO -> raw.getString("auto")
             else -> exit
         }

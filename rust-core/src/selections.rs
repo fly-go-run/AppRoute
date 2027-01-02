@@ -257,6 +257,16 @@ impl Selections {
         }
     }
 
+    /// The saved choices on a candidate policy (src/candidate.rs): like
+    /// `restore`, but nothing is saved and no choice is renamed here.
+    pub fn show(&self, policy: &Policy) {
+        for (group, member) in &self.saved.lock().unwrap().selections {
+            if let Some(g) = policy.groups.get(group) {
+                let _ = g.select(policy.subscriptions.moved(member));
+            }
+        }
+    }
+
     /// Selects `member` and saves the choice first; a choice that cannot be
     /// saved is not made.
     pub fn select(&self, group: &Group, member: &str, policy: &Policy) -> Result<bool, String> {

@@ -106,9 +106,9 @@ struct NeutralSegmentedControl<Value: Hashable>: View {
     @Previewable @State var mode = OutboundMode.rule
     VStack(spacing: 16) {
         NeutralSegmentedControl(segments: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
-                                selection: $mode, accessibilityLabel: "出站模式")
+                                selection: $mode, accessibilityLabel: String(localized: "出站模式"))
         NeutralSegmentedControl(segments: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
-                                selection: $mode, accessibilityLabel: "出站模式", fillsWidth: false)
+                                selection: $mode, accessibilityLabel: String(localized: "出站模式"), fillsWidth: false)
     }
     .padding()
     .frame(width: 280)

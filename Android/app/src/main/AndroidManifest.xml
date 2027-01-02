@@ -13,6 +13,7 @@
     </queries>
     <application android:allowBackup="false" android:label="Rabbo"
         android:icon="@mipmap/app_icon" android:theme="@style/AppTheme"
+        android:localeConfig="@xml/locales"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTop">

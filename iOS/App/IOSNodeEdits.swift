@@ -87,7 +87,7 @@ enum IOSNodeEdits {
     /// The delete confirmation's message for a source (a subscription or an imported file) whose nodes are `members`: how many
     /// go with it, then what breaks; empty when there is nothing to say.
     static func sourceDeletionMessage(members: [String], in document: IOSNodeDocument) -> String {
-        var sentences = members.isEmpty ? [] : ["同时删除 \(members.count) 个节点"]
+        var sentences = members.isEmpty ? [] : [String(localized: "同时删除 \(members.count) 个节点", locale: AppLanguage.numbers)]
         sentences += document.references(to: Set(members)).deletionSentences(multiple: true)
         return sentences.joined(separator: "\n")
     }

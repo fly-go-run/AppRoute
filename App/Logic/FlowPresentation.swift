@@ -4,10 +4,10 @@ extension FlowHandling {
     /// Short label for the 结果 column of the 连接 table (the core carries the flow: it goes through the proxy rules). Stage-0 logs carry no handling: everything was direct then.
     static func label(_ handling: FlowHandling?) -> String {
         switch handling {
-        case .direct, nil: return "直连"
-        case .core: return "代理"
-        case .rejected: return "已拦截"
-        case .failed: return "失败"
+        case .direct, nil: return String(localized: "直连")
+        case .core: return String(localized: "代理")
+        case .rejected: return String(localized: "已拦截")
+        case .failed: return String(localized: "失败")
         }
     }
 

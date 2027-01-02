@@ -10,8 +10,8 @@ enum MixedProxy {
 
         var message: String {
             switch self {
-            case .invalidRange: return "端口需在 1024–65535 之间"
-            case .conflictsWithController: return "不能与控制端口 \(CoreDefaults.controllerPort) 相同"
+            case .invalidRange: return String(localized: "端口需在 1024–65535 之间")
+            case .conflictsWithController: return String(localized: "不能与控制端口 \(String(CoreDefaults.controllerPort)) 相同")
             }
         }
     }

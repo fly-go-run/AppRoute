@@ -168,14 +168,16 @@ enum EmbeddedCore {
         RoutingProfileCoding.decode(profile)?.localSources.map(\.id) ?? []
     }
 
-    /// Why a start came to nothing: every subscription failed without a cache and nothing else has a node, so the core had
-    /// none to run on (`SubscriptionUnavailable`), or another reason. The core's offline check leaves the subscriptions out
-    /// and stands in for each external rule set (PL2-M3), so it counts the nodes the rest of the configuration has.
+    /// Why a start came to nothing: the core had no node to run on, because every subscription failed without a cache
+    /// (`SubscriptionUnavailable`) or every stored node was skipped (`NoUsableNode`), or another reason. The core's offline
+    /// check leaves the subscriptions out and stands in for each external rule set (PL2-M3), so it counts the nodes the rest
+    /// of the configuration has (0), or says that all of them were skipped (-2).
     private static func startFailure(_ json: String) -> Error {
-        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
-              let urls = object["sourceUrls"] as? [String: String], !urls.isEmpty,
-              ar_core_check_sources(json, nil) == 0 else { return Failure() }
-        return CoreStartSequence.SubscriptionUnavailable()
+        let nodes = ar_core_check_sources(json, nil)
+        guard nodes == 0 || nodes == -2,
+              let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return Failure() }
+        if let urls = object["sourceUrls"] as? [String: String], !urls.isEmpty { return CoreStartSequence.SubscriptionUnavailable() }
+        return nodes == -2 ? CoreStartSequence.NoUsableNode() : Failure()
     }
 
     /// The extension's own caches before PL2-M3 (PL2 旧数据清理): `mac-subscriptions/<sha256(id\0url)>`, with the quota
@@ -543,6 +545,26 @@ enum EmbeddedCore {
         // RoutePreviewDecision supplies the policy step from the OS verdict.
         if report.steps.first?.step == DiagnosisStep.Name.policy { report.steps.removeFirst() }
         return report
+    }
+    /// The core's recent connections, newest first (AG1 dry run).
+    static func history() throws -> Data {
+        let session = try current()
+        defer { withExtendedLifetime(session) {} }
+        guard let raw = ar_core_control(session.core, #"{"op":"history"}"#) else { throw Failure() }
+        defer { ar_string_free(raw) }
+        return Data(bytes: raw, count: strlen(raw))
+    }
+    /// The configuration the request would give, compiled by the running core and thrown away.
+    static func previewCandidate(_ request: CandidateRequest, rules: String, flows: [[String: Any]]) throws -> Data {
+        let session = try current()
+        defer { withExtendedLifetime(session) {} }
+        let input = RustInput(links: request.shareLinks, rules: rules, profile: request.profile, secrets: request.secretURLs)
+        let message: [String: Any] = ["op": "previewCandidate", "config": try config(input, fake: session.fake),
+                                      "selections": request.selections, "flows": flows]
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: message), as: UTF8.self)
+        guard let raw = ar_core_control(session.core, json) else { throw Failure() }
+        defer { ar_string_free(raw) }
+        return Data(bytes: raw, count: strlen(raw))
     }
     static func testNodes(links: [String]) throws -> [NodeTestResult] {
         guard links.count <= NodeTestLimits.maxLinks,

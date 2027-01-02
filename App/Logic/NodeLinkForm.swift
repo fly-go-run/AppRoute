@@ -34,7 +34,7 @@ enum NodeLinkForm {
 
         var label: String {
             switch self {
-            case .none: return "无"
+            case .none: return String(localized: "无")
             case .tls: return "TLS"
             case .reality: return "Reality"
             }
@@ -52,7 +52,7 @@ enum NodeLinkForm {
     enum UDPRelay: String, CaseIterable, Sendable {
         case native, quic
 
-        var label: String { self == .native ? "原生" : "QUIC" }
+        var label: String { self == .native ? String(localized: "原生") : "QUIC" }
     }
 
     /// The modes the core's XHTTP takes; 自动 is no `mode` at all.
@@ -62,7 +62,7 @@ enum NodeLinkForm {
         case streamUp = "stream-up"
         case streamOne = "stream-one"
 
-        var label: String { self == .auto ? "自动" : rawValue }
+        var label: String { self == .auto ? String(localized: "自动") : rawValue }
     }
 
     /// Supported client fingerprints; `none` is not offered (Reality refuses it).
@@ -589,46 +589,46 @@ enum NodeLinkForm {
         let draft = draft.normalised
         var found: [FieldID: String] = [:]
         if draft.host.isEmpty {
-            found[.host] = "不能为空"
+            found[.host] = String(localized: "不能为空")
         } else if !hostIsValid(draft.host) {
-            found[.host] = "格式无效"
+            found[.host] = String(localized: "格式无效")
         }
         if draft.port.isEmpty {
-            found[.port] = "不能为空"
+            found[.port] = String(localized: "不能为空")
         } else if draft.kind == .hysteria2 {
-            if !portSpecIsValid(draft.port) { found[.port] = "格式无效" }
+            if !portSpecIsValid(draft.port) { found[.port] = String(localized: "格式无效") }
         } else if RawLink.port(draft.port) == nil {
-            found[.port] = "须为 1–65535"
+            found[.port] = String(localized: "须为 1–65535")
         }
         switch draft.kind {
         case .vless, .vmess:
-            if draft.secret.isEmpty { found[.secret] = "不能为空" } else if !isUUID(draft.secret) { found[.secret] = "须为 UUID" }
+            if draft.secret.isEmpty { found[.secret] = String(localized: "不能为空") } else if !isUUID(draft.secret) { found[.secret] = String(localized: "须为 UUID") }
         case .tuic:
-            if draft.secret.isEmpty { found[.secret] = "不能为空" } else if !isUUID(draft.secret) { found[.secret] = "须为 UUID" }
-            if draft.password.isEmpty, !draft.passwordIsOptional { found[.password] = "不能为空" }
+            if draft.secret.isEmpty { found[.secret] = String(localized: "不能为空") } else if !isUUID(draft.secret) { found[.secret] = String(localized: "须为 UUID") }
+            if draft.password.isEmpty, !draft.passwordIsOptional { found[.password] = String(localized: "不能为空") }
         case .hysteria2:
-            if draft.secret.isEmpty, !draft.secretIsOptional { found[.secret] = "不能为空" }
+            if draft.secret.isEmpty, !draft.secretIsOptional { found[.secret] = String(localized: "不能为空") }
         case .trojan, .shadowsocks, .anytls:
-            if draft.secret.isEmpty { found[.secret] = "不能为空" }
+            if draft.secret.isEmpty { found[.secret] = String(localized: "不能为空") }
         }
         if draft.kind == .vless, draft.security == .reality {
             if draft.publicKey.isEmpty {
-                found[.publicKey] = "不能为空"
+                found[.publicKey] = String(localized: "不能为空")
             } else if !isRealityKey(draft.publicKey) {
-                found[.publicKey] = "须为 32 字节 base64url"
+                found[.publicKey] = String(localized: "须为 32 字节 base64url")
             }
             let id = draft.shortID
             if !id.isEmpty, id.count > 16 || id.count % 2 != 0 || !id.allSatisfy({ $0.isASCII && $0.isHexDigit }) {
-                found[.shortID] = "须为偶数位十六进制，最长 16 位"
+                found[.shortID] = String(localized: "须为偶数位十六进制，最长 16 位")
             }
         }
         if draft.kind == .hysteria2 {
             if !draft.certificatePin.isEmpty && !NodeList.isCertificatePin(draft.certificatePin) {
-                found[.certificatePin] = "须为 SHA-256 证书指纹"
+                found[.certificatePin] = String(localized: "须为 SHA-256 证书指纹")
             }
-            if draft.usesObfs, draft.obfsPassword.count < 4 { found[.obfsPassword] = "至少 4 个字符" }
+            if draft.usesObfs, draft.obfsPassword.count < 4 { found[.obfsPassword] = String(localized: "至少 4 个字符") }
             for (field, value) in [(FieldID.up, draft.up), (.down, draft.down)] where !value.isEmpty {
-                if UInt32(value) == nil || value.contains(where: { !$0.isASCII }) { found[field] = "须为整数" }
+                if UInt32(value) == nil || value.contains(where: { !$0.isASCII }) { found[field] = String(localized: "须为整数") }
             }
         }
         return found

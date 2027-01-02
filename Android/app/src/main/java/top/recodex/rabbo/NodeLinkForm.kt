@@ -18,11 +18,12 @@ internal object NodeLinkForm {
     }
 
     enum class Transport(val key: String, val label: String) { TCP("tcp", "TCP"), WS("ws", "WebSocket"), XHTTP("xhttp", "XHTTP") }
-    enum class Security(val key: String, val label: String) { NONE("none", "无"), TLS("tls", "TLS"), REALITY("reality", "Reality") }
+    /** A null label is a word of its own, in the phone's language: 无, 原生, 自动. */
+    enum class Security(val key: String, val label: String?) { NONE("none", null), TLS("tls", "TLS"), REALITY("reality", "Reality") }
     enum class Congestion(val key: String, val label: String) { CUBIC("cubic", "CUBIC"), BBR("bbr", "BBR") }
-    enum class UdpRelay(val key: String, val label: String) { NATIVE("native", "原生"), QUIC("quic", "QUIC") }
-    enum class XhttpMode(val key: String, val label: String) {
-        AUTO("", "自动"), PACKET_UP("packet-up", "packet-up"), STREAM_UP("stream-up", "stream-up"), STREAM_ONE("stream-one", "stream-one")
+    enum class UdpRelay(val key: String, val label: String?) { NATIVE("native", null), QUIC("quic", "QUIC") }
+    enum class XhttpMode(val key: String, val label: String?) {
+        AUTO("", null), PACKET_UP("packet-up", "packet-up"), STREAM_UP("stream-up", "stream-up"), STREAM_ONE("stream-one", "stream-one")
     }
 
     /** The browser presets the core takes for `fp`. */
@@ -416,66 +417,71 @@ internal object NodeLinkForm {
 
     enum class FieldId { NAME, HOST, PORT, SECRET, SNI, PASSWORD, PUBLIC_KEY, SHORT_ID, OBFS_PASSWORD, PIN, UP, DOWN }
 
-    /** What is wrong with the fields that apply to the type, one short message each; the name is judged by [nameProblem]. */
-    fun problems(draft: Draft): Map<FieldId, String> {
+    /** What the message under a field says (`problemText` has the words). */
+    enum class Problem {
+        EMPTY, FORMAT, PORT, UUID, DOMAIN, PUBLIC_KEY, SHORT_ID, PIN, SHORT_PASSWORD, INTEGER,
+        NAME_TAKEN, NAME_RESERVED, NAME_LINE_BREAK, NAME_COMMA
+    }
+
+    /** What is wrong with the fields that apply to the type, one problem each; the name is judged by [nameProblem]. */
+    fun problems(draft: Draft): Map<FieldId, Problem> {
         val d = draft.normalised()
-        val found = LinkedHashMap<FieldId, String>()
-        if (d.host.isEmpty()) found[FieldId.HOST] = "不能为空" else if (!hostIsValid(d.host)) found[FieldId.HOST] = "格式无效"
-        if (d.port.isEmpty()) found[FieldId.PORT] = "不能为空"
-        else if (d.kind == Kind.HYSTERIA2) { if (!portSpecIsValid(d.port)) found[FieldId.PORT] = "格式无效" }
-        else if (RawLink.port(d.port) == null) found[FieldId.PORT] = "须为 1–65535"
+        val found = LinkedHashMap<FieldId, Problem>()
+        if (d.host.isEmpty()) found[FieldId.HOST] = Problem.EMPTY else if (!hostIsValid(d.host)) found[FieldId.HOST] = Problem.FORMAT
+        if (d.port.isEmpty()) found[FieldId.PORT] = Problem.EMPTY
+        else if (d.kind == Kind.HYSTERIA2) { if (!portSpecIsValid(d.port)) found[FieldId.PORT] = Problem.FORMAT }
+        else if (RawLink.port(d.port) == null) found[FieldId.PORT] = Problem.PORT
         when (d.kind) {
             Kind.VLESS, Kind.VMESS, Kind.TUIC -> {
-                if (d.secret.isEmpty()) found[FieldId.SECRET] = "不能为空" else if (!isUuid(d.secret)) found[FieldId.SECRET] = "须为 UUID"
-                if (d.kind == Kind.TUIC && d.password.isEmpty() && !d.passwordIsOptional) found[FieldId.PASSWORD] = "不能为空"
+                if (d.secret.isEmpty()) found[FieldId.SECRET] = Problem.EMPTY else if (!isUuid(d.secret)) found[FieldId.SECRET] = Problem.UUID
+                if (d.kind == Kind.TUIC && d.password.isEmpty() && !d.passwordIsOptional) found[FieldId.PASSWORD] = Problem.EMPTY
             }
-            Kind.HYSTERIA2 -> if (d.secret.isEmpty() && !d.secretIsOptional) found[FieldId.SECRET] = "不能为空"
-            Kind.TROJAN, Kind.SHADOWSOCKS, Kind.ANYTLS -> if (d.secret.isEmpty()) found[FieldId.SECRET] = "不能为空"
+            Kind.HYSTERIA2 -> if (d.secret.isEmpty() && !d.secretIsOptional) found[FieldId.SECRET] = Problem.EMPTY
+            Kind.TROJAN, Kind.SHADOWSOCKS, Kind.ANYTLS -> if (d.secret.isEmpty()) found[FieldId.SECRET] = Problem.EMPTY
         }
         if (d.kind == Kind.VLESS && d.security == Security.REALITY) {
             // The core's Reality handshake needs the camouflage site's name: it never falls back to the address.
-            if (d.sni.isEmpty()) found[FieldId.SNI] = "不能为空"
-            else if (d.sni.all { it.isDigit() || it == '.' } || ':' in d.sni) found[FieldId.SNI] = "须为域名"
-            if (d.publicKey.isEmpty()) found[FieldId.PUBLIC_KEY] = "不能为空"
-            else if (!isRealityKey(d.publicKey)) found[FieldId.PUBLIC_KEY] = "须为 32 字节 base64url"
+            if (d.sni.isEmpty()) found[FieldId.SNI] = Problem.EMPTY
+            else if (d.sni.all { it.isDigit() || it == '.' } || ':' in d.sni) found[FieldId.SNI] = Problem.DOMAIN
+            if (d.publicKey.isEmpty()) found[FieldId.PUBLIC_KEY] = Problem.EMPTY
+            else if (!isRealityKey(d.publicKey)) found[FieldId.PUBLIC_KEY] = Problem.PUBLIC_KEY
             val id = d.shortId
             if (id.isNotEmpty() && (id.length > 16 || id.length % 2 != 0 || !id.all { it.isHex() }))
-                found[FieldId.SHORT_ID] = "须为偶数位十六进制，最长 16 位"
+                found[FieldId.SHORT_ID] = Problem.SHORT_ID
         }
         if (d.kind == Kind.HYSTERIA2) {
-            if (d.pin.isNotEmpty() && !isPin(d.pin)) found[FieldId.PIN] = "须为 SHA-256 证书指纹"
-            if (d.obfs && d.obfsPassword.length < 4) found[FieldId.OBFS_PASSWORD] = "至少 4 个字符"
+            if (d.pin.isNotEmpty() && !isPin(d.pin)) found[FieldId.PIN] = Problem.PIN
+            if (d.obfs && d.obfsPassword.length < 4) found[FieldId.OBFS_PASSWORD] = Problem.SHORT_PASSWORD
             for ((id, v) in listOf(FieldId.UP to d.up, FieldId.DOWN to d.down)) {
-                if (v.isNotEmpty() && (v.any { it !in '0'..'9' } || v.toLongOrNull()?.let { it > 0xFFFF_FFFFL } != false)) found[id] = "须为整数"
+                if (v.isNotEmpty() && (v.any { it !in '0'..'9' } || v.toLongOrNull()?.let { it > 0xFFFF_FFFFL } != false)) found[id] = Problem.INTEGER
             }
         }
         return found
     }
 
-    /** The core's refusal codes (`renameNode`, `replaceLink`, `addLinks`) as the Mac words them. */
-    fun nameText(code: String): String? = when (code) {
-        "name-empty" -> "不能为空"
-        "name-taken" -> "已有同名节点"
-        "name-reserved" -> "与策略组或内置目标重名"
-        "name-control" -> "名称不能包含换行"
-        "name-comma" -> "名称含逗号，规则无法引用它"
+    /** The core's refusal codes (`renameNode`, `replaceLink`, `addLinks`) that are about the name. */
+    fun nameProblem(code: String): Problem? = when (code) {
+        "name-empty" -> Problem.EMPTY
+        "name-taken" -> Problem.NAME_TAKEN
+        "name-reserved" -> Problem.NAME_RESERVED
+        "name-control" -> Problem.NAME_LINE_BREAK
+        "name-comma" -> Problem.NAME_COMMA
         else -> null
     }
 
     private val BUILTIN = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS")
 
     /** As the core judges a typed name (src/document/manual.rs `name_problem`); [taken] the built-ins and groups, [others] the other nodes. */
-    fun nameProblem(name: String, taken: Collection<String>, others: Collection<String>): String? {
+    fun nameProblem(name: String, taken: Collection<String>, others: Collection<String>): Problem? {
         val n = name.trim()
-        val code = when {
-            n.isEmpty() -> "name-empty"
-            n.any { it.isISOControl() } -> "name-control"
-            ',' in n -> "name-comma"
-            n.uppercase() in BUILTIN || n in taken -> "name-reserved"
-            n in others -> "name-taken"
+        return when {
+            n.isEmpty() -> Problem.EMPTY
+            n.any { it.isISOControl() } -> Problem.NAME_LINE_BREAK
+            ',' in n -> Problem.NAME_COMMA
+            n.uppercase() in BUILTIN || n in taken -> Problem.NAME_RESERVED
+            n in others -> Problem.NAME_TAKEN
             else -> null
         }
-        return code?.let(::nameText)
     }
 
     private fun Char.isHex() = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'

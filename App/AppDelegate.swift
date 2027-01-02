@@ -8,6 +8,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var decided = false
     private var windowObserver: NSObjectProtocol?
 
+    private static weak var changes: AgentChanges?
+    /// Longer than the app takes to store and apply an edit; what is not done by then is done at the next launch.
+    private static let quitLimit: Duration = .seconds(10)
+
+    /// A change made by command that nobody kept (AG1) is taken back first: the timer that would do it ends with the app.
+    static func beforeQuitting(_ changes: AgentChanges) { self.changes = changes }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let changes = Self.changes, changes.hasUnfinished else { return .terminateNow }
+        var hasReplied = false
+        func reply() {
+            guard !hasReplied else { return }
+            hasReplied = true
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        Task { await changes.prepareToQuit(); reply() }
+        Task { try? await Task.sleep(for: Self.quitLimit); reply() }
+        return .terminateLater
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Before any window exists, so the first one already has the chosen appearance.
         AppearanceChoice.atLaunch(isFixture: LaunchOptions.isFixture, flag: LaunchOptions.appearance).apply()

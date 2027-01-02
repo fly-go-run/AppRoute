@@ -178,7 +178,7 @@ final class SessionEvents {
             EventRecord(at: hours(51), kind: .problem, text: "严格模式：Cursor 已断网", notable: true, key: "problem:strictBlocked"),
             EventRecord(at: hours(50.9), kind: .problem, text: "严格模式：Cursor 已恢复", key: "problem:strictBlocked"),
             EventRecord(at: hours(28), kind: .subscription, text: "订阅 SSIDWork 已更新", notable: true, key: SubscriptionChanges.failedKey("sample")),
-            EventRecord(at: ago(17), kind: .subscription, text: "美国 04 已不在订阅中", notable: true, key: "gone:sample:美国 04"),
+            EventRecord(at: ago(17), kind: .subscription, text: "美国 04 已不在订阅中".sample, notable: true, key: "gone:sample:美国 04".sample),
             EventRecord(at: ago(43), kind: .subscription, text: "订阅 SSIDWork 更新失败", notable: true,
                         key: SubscriptionChanges.failedKey("sample"), retry: "sample"),
         ]

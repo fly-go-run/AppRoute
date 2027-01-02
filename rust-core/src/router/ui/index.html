@@ -100,6 +100,12 @@ button.tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2p
 .seg.busy { opacity: .6; pointer-events: none; }
 .row .pop { flex: none; }
 
+/* last 7 days */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 12px 4px; font-size: 12px; text-align: center; white-space: nowrap; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.week > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-height: 96px; }
+.week i { width: 18px; border-radius: 9px; background: var(--accent); }
+.week > :last-child span:last-child { color: var(--fg); }
+
 /* node tiles */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
 .nt { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 11px 14px; border-radius: 14px; background: var(--surface); border: 0; text-align: left; cursor: pointer; min-width: 0; }
@@ -169,6 +175,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   #t-exit { grid-column: 1 / -1; }
   .tile .big { font-size: 23px; }
   .spark, .ring { display: none; }
+  .week { font-size: 11px; }
   .tools, .head { flex-wrap: wrap; }
   .tools .field { width: 100%; order: 3; }
   .opt { display: none; }
@@ -187,6 +194,14 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 .health-axis, #health-detail { color: var(--fg2); font-size: 12px; }
 .health-axis div { display: flex; justify-content: space-between; }
 #health-detail:not(:empty) { margin-top: 8px; }
+/* English is longer. */
+html:lang(en) :is(.health-line, .health-axis) { grid-template-columns: 84px 1fr 62px; }
+html:lang(en) #p-conns col:nth-child(2) { width: 78px !important; }
+html:lang(en) .trial .st { display: inline-block; }
+@media (max-width: 760px) {
+  html:lang(en) .nav { padding: 0 7px; }
+  html:lang(en) :is(#p-conns .head h1, .trial .host) { flex-basis: 100%; }
+}
 /* A finger needs taller targets, and Safari zooms into a field whose text is under 16 px. */
 @media (pointer: coarse) { .field { height: 38px; border-radius: 19px; font-size: 16px; } .pop, .btn { height: 36px; border-radius: 18px; } .sec-h .pop { height: 30px; } .seg { border-radius: 19px; } .seg button { height: 34px; border-radius: 17px; } }
 </style>
@@ -224,6 +239,10 @@ tr:hover .x, .row:hover .x { visibility: visible; }
         <div class="tile" id="t-today"><div class="label">今日代理</div><div class="big" id="ov-today">—</div><div class="small" id="ov-today-sub">&nbsp;</div><svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle id="ov-today-ring" cx="24" cy="24" r="20" pathLength="100" stroke-dasharray="0 200"/></svg></div>
       </div>
       <div class="sec hidden" id="ov-pick" style="margin-top:12px"><div class="grid" id="ov-pick-grid"></div></div>
+      <div class="sec hidden" id="ov-week-sec">
+        <div class="sec-h">最近 7 天代理<span class="aside num" id="ov-week-sum"></span></div>
+        <div class="card week" id="ov-week"></div>
+      </div>
       <div class="sec hidden" id="ov-groups-sec">
         <div class="sec-h">常用分流</div>
         <div class="card rows" id="ov-groups"></div>
@@ -318,12 +337,73 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 <script>
 (() => {
   const $ = id => document.getElementById(id);
+
+  // ---------- language (docs/specs/EN1-english-interface.md) ----------
+  // The Chinese text is the key. [one, many] follows the first value; {0} and on are filled in by `t`.
+  // `groups` and `daemon` are names and sentences the daemon sends: only what is shown changes, the original is what is stored
+  // and sent back. Every Chinese text in this page has its entry here (tests/router_page.rs reads this page).
+  const EN = {
+    ui: {
+      '密码': 'Password', '登录': 'Sign in', '密码不对': 'Wrong password', '退出登录': 'Sign out',
+      '概览': 'Overview', '节点': 'Nodes', '连接': 'Connections', '规则': ['Rule', 'Rules'], '系统': 'System',
+      '全局': 'Global', '直连': 'Direct', '代理': 'Proxy', '拦截': 'Block', '已拦截': 'Blocked', '没有切换：{0}': 'Mode not changed: {0}',
+      '切换节点': 'Change node', '节点选择': 'Selected node', '网络': 'Network', '今日代理': 'Proxied today', '直连 {0}': 'Direct {0}',
+      '最近 7 天代理': 'Proxied, last 7 days', '今天': 'Today', '常用分流': 'Services', '最近 1 分钟': 'Last minute',
+      '服务可用性': 'Availability', '日期': 'Date', '无数据': 'No data', '探测 {0} 次': ['{0} check', '{0} checks'], '，慢 {0} 次': ', {0} slow',
+      '，失败 {0} 次': ', {0} failed', '{0} {1}:00–{1}:59　{2}': '{0} {1}:00–{1}:59, {2}', '{0} / {1} 次成功': '{0} of {1} succeeded',
+      '暂时无法读取探测记录': 'History unavailable right now',
+      '防火墙检查失败': 'Firewall check failed', '透明代理冲突告警': 'Transparent proxy conflict', '代理进程提示': 'Other proxy running',
+      '全部测速': 'Test all', '测速': 'Test', '测速中…': 'Testing…', '全部节点': 'All nodes', '名称': 'Name', '协议': 'Protocol', '延迟': 'Latency',
+      '暂停': 'Pause', '继续': 'Resume', '试算…': 'Preview…', '试算': 'Preview', '全部断开': 'Close all', '断开全部连接？': 'Close all connections?', '断开': 'Close',
+      '全部': 'All', '搜索': 'Search', '域名或 IP': 'Domain or IP', '{0} 个': ['{0} connection', '{0} connections'],
+      '目标': 'Destination', '出口': 'Exit', '时长': 'Duration', '下载': 'Download', '上传': 'Upload',
+      '{0} 秒': '{0} s', '{0} 分': '{0} min', '{0} 小时': '{0} h', '{0} 天': ['{0} day', '{0} days'],
+      '域名': 'Domain', 'IP 段': 'IP range', '兜底': 'Final rule', 'QUIC 已拦截': 'QUIC blocked', '不支持 UDP': 'UDP not supported',
+      '重新加载配置': 'Reload configuration', '加载中…': 'Loading…', '严格目标': 'Strict destinations', '只走 {0}': 'Only through {0}',
+      '规则集': ['Rule set', 'Rule sets'], '全部更新': 'Update all', '更新中…': 'Updating…', '{0} 条': ['{0} rule', '{0} rules'], '更新于 {0}': 'Updated {0}',
+      'DNS 统计': 'DNS statistics', '内核': 'Core', '端口': 'Ports', '模式': 'Mode', '真实 IP': 'Real IP', '、': ', ',
+      '国内上游': 'China servers', '远端': 'Remote servers', '国内 IP 回退': 'China IP fallback', '国内 IP 回退：{0}': 'China IP fallback: {0}',
+      '查询': 'Queries', '走代理': 'Through proxy', '已拦截 HTTPS 记录': 'HTTPS records blocked',
+      'HTTPS / SVCB 记录会让浏览器绕过透明代理': 'HTTPS / SVCB records let browsers bypass the transparent proxy', '已过滤 IPv6': 'IPv6 filtered', '失败': 'Failed',
+      '版本': 'Version', '运行': 'Uptime', '内存': 'Memory', '已向系统申请 {0}': '{0} requested from the system', 'UDP 会话': 'UDP sessions',
+      '本机 {0} / {1}，峰值 {2}（本机峰值 {3}），上限拒绝 {4}，回环拦截 {5}': 'Router {0} / {1}, peak {2} (router {3}), refused at the limit {4}, loops blocked {5}',
+      '峰值 {0}，上限拒绝 {1}': 'Peak {0}, refused at the limit {1}', '透明代理': 'Transparent proxy', '控制器': 'Controller',
+    },
+    groups: {
+      '节点选择': 'Selected node', '自动选择': 'Auto select', '流媒体': 'Streaming', '国内 AI': 'China AI', '国外 AI': 'AI', '其他国外 AI': 'Other AI',
+      '谷歌服务': 'Google', '微软服务': 'Microsoft', '苹果服务': 'Apple', '香港节点': 'Hong Kong nodes', '台湾节点': 'Taiwan nodes',
+      '日本节点': 'Japan nodes', '新加坡节点': 'Singapore nodes', '美国节点': 'US nodes', '韩国节点': 'Korea nodes',
+    },
+    daemon: {
+      '检测到冲突规则，本机 UDP 会话已临时限流': 'Conflicting rules found. The router’s own UDP sessions are limited for now.',
+      '检测到其他透明代理规则，请检查代理插件': 'Another transparent proxy’s rules are active. Check the router’s proxy plug-ins.',
+      '检测到其他代理进程，请检查透明代理设置': 'Another proxy is running on the router. Check its transparent proxy settings.',
+      '本机 DNS': 'Router DNS', '外网 · Gstatic': 'Internet', '本地代理': 'Local proxy', '本地网络': 'Local network',
+    },
+  };
+  // The first language the browser prefers of the two the page has; any other falls back to English.
+  const LANG = (navigator.languages || [navigator.language]).find(l => /^(zh|en)\b/i.test(l)) || 'en';
+  const ZH = /^zh/i.test(LANG), LOCALE = ZH ? 'zh-CN' : LANG;
+  const t = (key, ...values) => {
+    const en = ZH ? key : EN.ui[key] ?? key;
+    return (Array.isArray(en) ? en[String(values[0]) === '1' ? 0 : 1] : en).replace(/\{(\d)\}/g, (_, i) => values[i]);
+  };
+  const said = text => (!ZH && EN.daemon[text]) || text;
+  const day = (date, options) => new Date(date + 'T00:00:00Z').toLocaleDateString(LOCALE, { ...options, timeZone: 'UTC' });
+  document.documentElement.lang = ZH ? 'zh-CN' : 'en';
+  if (!ZH) {
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) { const n = texts.currentNode, key = n.data.trim(); if (EN.ui[key]) n.data = t(key, n.parentElement.tagName === 'TH' ? 1 : 2); }
+    for (const e of document.querySelectorAll('[title], [placeholder], [aria-label]'))
+      for (const a of ['title', 'placeholder', 'aria-label']) if (e.hasAttribute(a)) e.setAttribute(a, t(e.getAttribute(a)));
+  }
+
   const BASE = location.pathname.replace(/\/+$/, '').replace(/\/ui(?:\/.*)?$/, '');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let secret = localStorage.getItem('rabbo.secret') || '';
   let page = localStorage.getItem('rabbo.page') || 'overview';
   let proxies = {}, devices = {}, lastTotals = null, paused = false, filter = 'all', timer = null;
-  let mode = null, modeBusy = false, pickOpen = false, rates = [], sigPick = '', sigGroups = '';
+  let mode = null, modeBusy = false, pickOpen = false, rates = [], sigPick = '', sigGroups = '', sigWeek = '';
   const SELECT = '节点选择', SPARK_N = 30;
 
   async function api(method, path, body) {
@@ -331,14 +411,14 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     if (secret) headers.Authorization = 'Bearer ' + secret;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (res.status === 401) { showLogin(secret ? '密码不对' : ''); throw new Error('401'); }
+    if (res.status === 401) { showLogin(secret ? t('密码不对') : ''); throw new Error('401'); }
     if (res.status === 204) return null;
-    const t = await res.text();
+    const text = await res.text();
     if (!res.ok) {
-      let reason; try { reason = JSON.parse(t).message; } catch {}
-      throw new Error(reason || t || res.status);
+      let reason; try { reason = JSON.parse(text).message; } catch {}
+      throw new Error(reason || text || res.status);
     }
-    return t ? JSON.parse(t) : null;
+    return text ? JSON.parse(text) : null;
   }
 
   // ---------- format ----------
@@ -349,15 +429,16 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     return (n >= 100 || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
   };
   const rate = n => bytes(n) + '/s';
-  const figure = t => { const [n, u] = t.split(' '); return `${n}<small>${u}</small>`; };
-  const dur = s => s < 60 ? Math.round(s) + ' 秒' : s < 3600 ? Math.round(s / 60) + ' 分' : s < 86400 ? (s / 3600).toFixed(s < 36000 ? 1 : 0) + ' 小时' : Math.round(s / 86400) + ' 天';
-  const PROTO = { hysteria2: 'Hysteria 2', vless: 'VLESS', vmess: 'VMess', anytls: 'AnyTLS', trojan: 'Trojan', shadowsocks: 'Shadowsocks', tuic: 'TUIC', direct: '直连' };
-  const label = n => n === 'DIRECT' ? '直连' : n === 'REJECT' ? '拦截' : n;
+  const figure = text => { const [n, u] = text.split(' '); return `${n}<small>${u}</small>`; };
+  const dur = s => s < 60 ? t('{0} 秒', Math.round(s)) : s < 3600 ? t('{0} 分', Math.round(s / 60)) : s < 86400 ? t('{0} 小时', (s / 3600).toFixed(s < 36000 ? 1 : 0)) : t('{0} 天', Math.round(s / 86400));
+  const PROTO = { hysteria2: 'Hysteria 2', vless: 'VLESS', vmess: 'VMess', anytls: 'AnyTLS', trojan: 'Trojan', shadowsocks: 'Shadowsocks', tuic: 'TUIC', direct: t('直连') };
+  // A built-in group by its name in the page's language; a node, and a group of the owner's own, as written.
+  const label = n => n === 'DIRECT' ? t('直连') : n === 'REJECT' ? t('拦截') : (!ZH && (!proxies[n] || isGroup(proxies[n])) && EN.groups[n]) || n;
   const lastDelay = p => { const h = p && p.history; const d = h && h.length ? h[h.length - 1].delay : 0; return d > 0 ? d : null; };
   const latHTML = d => d == null ? '' : `<span class="lat ${d <= 500 ? 'fast' : d >= 1000 ? 'slow' : ''}">${d} ms</span>`;
   const isGroup = p => p && ['selector', 'urltest', 'fallback', 'loadbalance'].includes(p.type);
   const resolve = name => { let p = proxies[name], seen = 0; while (isGroup(p) && p.now && seen++ < 8) p = proxies[p.now]; return p; };
-  const devName = ip => devices[ip] || ip;
+  const devName = ip => devices[ip] || said(ip);
   function renderConflict(c) {
     const el = $('conflict-banner');
     if (!el) return;
@@ -368,7 +449,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     }
     const isCrit = c.severity === 'critical';
     el.className = 'banner ' + (isCrit ? 'crit' : 'warn');
-    el.innerHTML = `<b>${c.probeFailed ? '防火墙检查失败' : isCrit ? '透明代理冲突告警' : '代理进程提示'}</b>${esc(c.summary || '')}`;
+    el.innerHTML = `<b>${c.probeFailed ? t('防火墙检查失败') : isCrit ? t('透明代理冲突告警') : t('代理进程提示')}</b>${esc(said(c.summary || ''))}`;
   }
 
   // ---------- pages ----------
@@ -388,14 +469,14 @@ tr:hover .x, .row:hover .x { visibility: visible; }
         count += total;
         ok += total - failed;
         const color = !total ? 'var(--track)' : failed ? 'var(--orange)' : slow ? 'color-mix(in srgb, var(--orange) 45%, transparent)' : 'var(--calm)';
-        const detail = !total ? '无数据' : `探测 ${total} 次` + (slow ? `，慢 ${slow} 次` : '') + (failed ? `，失败 ${failed} 次` : '');
-        const text = `${esc(name)} ${hour}:00–${hour}:59　${detail}`;
+        const detail = !total ? t('无数据') : t('探测 {0} 次', total) + (slow ? t('，慢 {0} 次', slow) : '') + (failed ? t('，失败 {0} 次', failed) : '');
+        const text = t('{0} {1}:00–{1}:59　{2}', esc(said(name)), hour, detail);
         return `<button data-hour="${i}-${hour}" aria-pressed="false" style="--quality:${color}" title="${text}" aria-label="${text}"></button>`;
       }).join('');
-      return `<div class="health-line"><span>${esc(name)}</span><div class="health-hours">${bars}</div><span class="dim" title="${ok} / ${count} 次成功">${percent(ok,count)}</span></div>`;
+      return `<div class="health-line"><span>${esc(said(name))}</span><div class="health-hours">${bars}</div><span class="dim" title="${t('{0} / {1} 次成功', ok, count)}">${percent(ok,count)}</span></div>`;
     }).join('');
     $('health-rows').innerHTML = html ? html + '<div class="health-axis"><span></span><div><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>'
-      : '<span class="dim">无数据</span>';
+      : `<span class="dim">${t('无数据')}</span>`;
     $('health-detail').textContent = '';
     const selected = $('health-rows').querySelector('[data-hour="' + chosenHour + '"]');
     if (selected) showHour(selected);
@@ -410,7 +491,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
       const select = $('health-date');
       const previous = select.value;
       if (historyData?.dates[0] !== data.dates[0]) {
-        select.innerHTML = data.dates.map((d,i) => `<option value="${esc(d)}">${i ? esc(d) : '今天'}</option>`).join('');
+        select.innerHTML = data.dates.map((d,i) => `<option value="${esc(d)}">${!i ? t('今天') : ZH ? esc(d) : day(d, { month: 'short', day: 'numeric' })}</option>`).join('');
         if (previous !== historyData?.dates[0] && data.dates.includes(previous)) select.value = previous;
       }
       historyData = data;
@@ -418,7 +499,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
       drawHealth();
       if (focused) $('health-rows').querySelector('[data-hour="' + focused + '"]')?.focus({preventScroll:true});
     } catch {
-      $('health-rows').textContent = '暂时无法读取探测记录';
+      $('health-rows').textContent = t('暂时无法读取探测记录');
       $('health-detail').textContent = '';
       $('health-date').innerHTML = '';
       historyData = null;
@@ -426,7 +507,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
   }
   async function overview() {
     updateHealth();
-    const [m, st, cfg] = await Promise.all([api('GET', '/metrics'), api('GET', '/status'), api('GET', '/router/config'), refreshProxies()]);
+    const [m, days, cfg] = await Promise.all([api('GET', '/metrics'), api('GET', '/traffic/days').catch(() => null), api('GET', '/router/config'), refreshProxies()]);
     renderConflict(m.conflicts);
     if (!modeBusy) mode = cfg.outboundMode || null;
     renderMode();
@@ -439,19 +520,20 @@ tr:hover .x, .row:hover .x { visibility: visible; }
       spark();
     }
     lastTotals = { t: now, d: m.downloadTotal, u: m.uploadTotal };
-    const tr = st.traffic || {}, total = (tr.proxy || 0) + (tr.direct || 0);
+    const tr = days?.today || {}, total = (tr.proxy || 0) + (tr.direct || 0);
     $('ov-today').innerHTML = figure(bytes(tr.proxy || 0));
-    $('ov-today-sub').textContent = '直连 ' + bytes(tr.direct || 0);
+    $('ov-today-sub').textContent = t('直连 {0}', bytes(tr.direct || 0));
     // A round end reaches past the arc by half the line: 2.6 of 100 on either side.
     const part = total ? (tr.proxy || 0) / total * 100 : 0;
     $('ov-today-ring').setAttribute('stroke-dasharray', `${Math.max(.01, part > 94 ? part : part - 5)} 200`);
     $('ov-today-ring').classList.toggle('hidden', !part);
 
     const exit = mode === 'direct' ? null : resolve(SELECT);
-    const name = mode === 'direct' ? '直连' : exit ? label(exit.name) : '—';
+    const name = mode === 'direct' ? t('直连') : exit ? label(exit.name) : '—';
     $('ov-exit').textContent = $('ov-exit').title = name;
     $('ov-exit-sub').innerHTML = (exit && latHTML(lastDelay(exit))) || '&nbsp;';
     renderPick();
+    renderWeek(days);
     renderGroups();
 
     const mm = await api('GET', '/traffic/minute').catch(() => null);
@@ -480,7 +562,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     const p = proxies[n] || { name: n };
     const sub = isGroup(p) ? label(p.now || '') : '';
     const d = isGroup(p) ? lastDelay(resolve(n)) : lastDelay(p);
-    const tip = isGroup(p) ? `${n}\n${(p.all || []).map(label).join('\n')}` : label(n);
+    const tip = isGroup(p) ? `${label(n)}\n${(p.all || []).map(label).join('\n')}` : label(n);
     return `<button class="nt${n === g.now ? ' on' : ''}" data-g="${esc(g.name)}" data-n="${esc(n)}" title="${esc(tip)}">
       <span class="n">${esc(label(n))}</span><span class="m"><span>${esc(sub)}</span>${latHTML(d)}</span></button>`;
   }).join('');
@@ -512,12 +594,32 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     if (html !== sigPick) { $('ov-pick-grid').innerHTML = html; sigPick = html; }
   }
 
+  // Today and the six days before it by the router's own date, as on the Mac: a day without proxied traffic has no bar and
+  // no number, and the section waits for a day before today that had some.
+  function renderWeek(data) {
+    const known = new Map((data?.days || []).map(d => [d.date, d]));
+    const week = !data ? [] : [6, 5, 4, 3, 2, 1, 0].map(back => {
+      const at = new Date(data.today.date + 'T00:00:00Z');
+      at.setUTCDate(at.getUTCDate() - back);
+      const date = at.toISOString().slice(0, 10), row = back ? known.get(date) : data.today;
+      return { label: back ? day(date, { weekday: 'short' }) : t('今天'), proxy: row?.proxy || 0, direct: row?.direct || 0 };
+    });
+    const shown = week.slice(0, 6).some(d => d.proxy);
+    $('ov-week-sec').classList.toggle('hidden', !shown);
+    if (!shown) return;
+    const peak = Math.max(...week.map(d => d.proxy));
+    $('ov-week-sum').textContent = bytes(week.reduce((n, d) => n + d.proxy, 0));
+    const html = week.map(d => `<div${d.direct ? ` title="${t('直连 {0}', bytes(d.direct))}"` : ''}>` +
+      (d.proxy ? `<span>${bytes(d.proxy)}</span><i style="height:${Math.max(6, 56 * d.proxy / peak).toFixed(1)}px"></i>` : '') + `<span>${d.label}</span></div>`).join('');
+    if (html !== sigWeek) { $('ov-week').innerHTML = html; sigWeek = html; }
+  }
+
   function renderGroups() {
-    const gs = selectGroups().filter(g => g.name !== SELECT).sort((a, b) => a.name.localeCompare(b.name));
+    const gs = selectGroups().filter(g => g.name !== SELECT).sort((a, b) => label(a.name).localeCompare(label(b.name)));
     $('ov-groups-sec').classList.toggle('hidden', !gs.length);
     const html = gs.map(g => {
       const leaf = resolve(g.name);
-      return `<div class="row"><span class="k">${esc(g.name)}</span><select class="pop" data-g="${esc(g.name)}" title="${esc(leaf ? label(leaf.name) : '')}">` +
+      return `<div class="row"><span class="k">${esc(label(g.name))}</span><select class="pop" data-g="${esc(g.name)}" title="${esc(leaf ? label(leaf.name) : '')}">` +
         g.all.map(n => `<option value="${esc(n)}"${n === g.now ? ' selected' : ''}>${esc(label(n))}</option>`).join('') + '</select></div>';
     }).join('');
     if (html !== sigGroups) { $('ov-groups').innerHTML = html; sigGroups = html; }
@@ -525,13 +627,13 @@ tr:hover .x, .row:hover .x { visibility: visible; }
 
   function nodes() {
     const sel = selectGroups().sort((a, b) => (b.name === SELECT) - (a.name === SELECT));
-    $('nd-select').innerHTML = sel.map((g, i) => `<div class="sec"${i === 0 ? ' style="margin-top:0"' : ''}><div class="sec-h">${esc(g.name)}</div><div class="grid">` +
+    $('nd-select').innerHTML = sel.map((g, i) => `<div class="sec"${i === 0 ? ' style="margin-top:0"' : ''}><div class="sec-h">${esc(label(g.name))}</div><div class="grid">` +
       groupTiles(g) + '</div></div>').join('');
 
 
     const leaves = Object.values(proxies).filter(p => !isGroup(p) && !['direct', 'reject', 'rejectdrop'].includes(p.type)).sort((a, b) => a.name.localeCompare(b.name));
     $('nd-all').innerHTML = leaves.map(p => `<tr><td title="${esc(p.name)}">${esc(p.name)}</td><td class="dim">${esc(PROTO[p.type] || p.type)}</td>
-      <td class="r test" data-t="${esc(p.name)}" title="测速">${latHTML(lastDelay(p)) || '<span class="dim">测速</span>'}</td></tr>`).join('');
+      <td class="r test" data-t="${esc(p.name)}" title="${t('测速')}">${latHTML(lastDelay(p)) || `<span class="dim">${t('测速')}</span>`}</td></tr>`).join('');
   }
 
   async function conns() {
@@ -546,30 +648,30 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     });
     const all = list.length;
     if (filter !== 'all') list = list.filter(x => (filter === 'direct') === x.direct);
-    if (q) list = list.filter(x => (x.host + ' ' + x.rule + ' ' + x.exit).toLowerCase().includes(q));
+    if (q) list = list.filter(x => [x.host, x.rule, said(x.rule), x.exit, label(x.exit)].join(' ').toLowerCase().includes(q));
     list.sort((a, b) => (b.c.download + b.c.upload) - (a.c.download + a.c.upload));
-    $('cn-count').textContent = list.length === all ? `${all} 个` : `${list.length} / ${all}`;
+    $('cn-count').textContent = list.length === all ? t('{0} 个', all) : `${list.length} / ${all}`;
     $('cn-body').innerHTML = list.map(x => `<tr>
       <td title="${esc(x.host)}:${esc(x.port)}">${esc(x.host)}${x.port && x.port !== '443' ? `<span class="dim">:${esc(x.port)}</span>` : ''}</td>
       <td class="dim opt">${esc(x.net)}</td>
-      <td class="dim opt" title="${esc(x.ruleKind)}">${esc(x.rule)}</td>
+      <td class="dim opt" title="${esc(x.ruleKind)}">${esc(said(x.rule))}</td>
       <td${x.direct ? ' class="dim"' : ''} title="${esc(x.chainText)}">${esc(label(x.exit))}</td>
       <td class="r dim num opt">${dur(x.age)}</td>
       <td class="r num">${bytes(x.c.download)}</td>
       <td class="r dim num opt">${bytes(x.c.upload)}</td>
-      <td class="act opt"><button class="x" data-c="${esc(x.c.id)}" title="断开">✕</button></td></tr>`).join('');
+      <td class="act opt"><button class="x" data-c="${esc(x.c.id)}" title="${t('断开')}">✕</button></td></tr>`).join('');
   }
 
   async function rules() {
     const [cfg, rs] = await Promise.all([api('GET', '/router/config'), api('GET', '/providers/rules')]);
     const strict = [...(cfg.strictDomains || []), ...(cfg.strictCIDRs || [])];
     $('ru-strict-sec').classList.toggle('hidden', !strict.length);
-    $('ru-strict-to').textContent = cfg.strictTarget ? '只走 ' + cfg.strictTarget : '';
+    $('ru-strict-to').textContent = cfg.strictTarget ? t('只走 {0}', label(cfg.strictTarget)) : '';
     $('ru-strict').innerHTML = strict.map(s => `<div class="row"><span class="k">${esc(s)}</span></div>`).join('');
     const sets = Object.values(rs.providers || {}).sort((a, b) => a.name.localeCompare(b.name));
-    $('ru-sets').innerHTML = sets.map(s => `<div class="row"><span class="k">${esc(s.name)}</span><span class="v num">${(s.ruleCount || 0).toLocaleString('zh-CN')} 条</span></div>`).join('');
-    const t = Math.max(...sets.map(s => Date.parse(s.updatedAt) || 0));
-    $('ru-updated').textContent = t > 0 ? '更新于 ' + new Date(t).toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    $('ru-sets').innerHTML = sets.map(s => `<div class="row"><span class="k">${esc(s.name)}</span><span class="v num">${t('{0} 条', (s.ruleCount || 0).toLocaleString(LOCALE))}</span></div>`).join('');
+    const at = Math.max(...sets.map(s => Date.parse(s.updatedAt) || 0));
+    $('ru-updated').textContent = at > 0 ? t('更新于 {0}', new Date(at).toLocaleString(LOCALE, { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })) : '';
   }
 
   async function system() {
@@ -577,22 +679,22 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     renderConflict(m.conflicts);
     const dns = m.dns || {};
     const tp = m.tproxyUDP || {}, du = m.directUDPSockets || {};
-    const MODE = { 'real-ip': '真实 IP', 'fake-ip': 'Fake IP' };
+    const MODE = { 'real-ip': t('真实 IP'), 'fake-ip': 'Fake IP' };
     const row = (k, val, title) => val === undefined || val === null || val === '' ? '' : `<div class="row"${title ? ` title="${esc(title)}"` : ''}><span class="k">${k}</span><span class="v num">${esc(val)}</span></div>`;
-    const cnt = (k, n, title) => n ? row(k, n.toLocaleString('zh-CN'), title) : '';
-    $('sy-dns').innerHTML = row('模式', MODE[cfg.dnsMode] || cfg.dnsMode, cfg.cnIPFallback ? '国内 IP 回退：' + cfg.cnIPFallback : '')
-      + row('国内上游', (cfg.directServers || []).map(s => s.replace(/:53$/, '')).join('、'))
-      + row('远端', (cfg.remoteDoH || []).map(s => s.replace(/^tcp:\/\//, '').replace(/:53$/, '')).join('、'));
-    $('sy-dnsn').innerHTML = cnt('查询', dns.total) + cnt('走代理', dns.proxyDoH) + cnt('国内 IP 回退', dns.cnFallback)
-      + cnt('已拦截 HTTPS 记录', dns.blockedHTTPS, 'HTTPS / SVCB 记录会让浏览器绕过透明代理') + cnt('已过滤 IPv6', dns.filteredAAAA) + cnt('失败', dns.errors);
+    const cnt = (k, n, title) => n ? row(k, n.toLocaleString(LOCALE), title) : '';
+    $('sy-dns').innerHTML = row(t('模式'), MODE[cfg.dnsMode] || cfg.dnsMode, cfg.cnIPFallback ? t('国内 IP 回退：{0}', cfg.cnIPFallback) : '')
+      + row(t('国内上游'), (cfg.directServers || []).map(s => s.replace(/:53$/, '')).join(t('、')))
+      + row(t('远端'), (cfg.remoteDoH || []).map(s => s.replace(/^tcp:\/\//, '').replace(/:53$/, '')).join(t('、')));
+    $('sy-dnsn').innerHTML = cnt(t('查询'), dns.total) + cnt(t('走代理'), dns.proxyDoH) + cnt(t('国内 IP 回退'), dns.cnFallback)
+      + cnt(t('已拦截 HTTPS 记录'), dns.blockedHTTPS, t('HTTPS / SVCB 记录会让浏览器绕过透明代理')) + cnt(t('已过滤 IPv6'), dns.filteredAAAA) + cnt(t('失败'), dns.errors);
     const udpSummary = tp.maxTotal ? `${tp.active || 0} / ${tp.maxTotal}` : '';
-    const udpTitle = tp.maxTotal ? `本机 ${tp.localActive || 0} / ${tp.maxLocal}，峰值 ${tp.peak || 0}（本机峰值 ${tp.localPeak || 0}），上限拒绝 ${tp.rejected || 0}，回环拦截 ${tp.loopbackDropped || 0}` : '';
+    const udpTitle = tp.maxTotal ? t('本机 {0} / {1}，峰值 {2}（本机峰值 {3}），上限拒绝 {4}，回环拦截 {5}', tp.localActive || 0, tp.maxLocal, tp.peak || 0, tp.localPeak || 0, tp.rejected || 0, tp.loopbackDropped || 0) : '';
     const directUDPSummary = du.limit ? `${du.active || 0} / ${du.limit}` : '';
-    const directUDPTitle = du.limit ? `峰值 ${du.peak || 0}，上限拒绝 ${du.rejected || 0}` : '';
-    $('sy-core').innerHTML = row('版本', (v.version || '').replace(/^Rabbo /, '')) + row('运行', dur(m.uptimeSec || 0))
-      + row('内存', bytes(m.memAlloc || 0), '已向系统申请 ' + bytes(m.memSys || 0)) + row('连接', m.activeConns)
-      + row('UDP 会话', udpSummary, udpTitle) + row('DIRECT UDP', directUDPSummary, directUDPTitle);
-    $('sy-ports').innerHTML = row('透明代理', `TCP ${cfg.redirPort}　UDP ${cfg.tproxyPort}`) + row('SOCKS5', cfg.socksListen) + row('DNS', cfg.dnsListen) + row('控制器', cfg.controllerListen);
+    const directUDPTitle = du.limit ? t('峰值 {0}，上限拒绝 {1}', du.peak || 0, du.rejected || 0) : '';
+    $('sy-core').innerHTML = row(t('版本'), (v.version || '').replace(/^Rabbo /, '')) + row(t('运行'), dur(m.uptimeSec || 0))
+      + row(t('内存'), bytes(m.memAlloc || 0), t('已向系统申请 {0}', bytes(m.memSys || 0))) + row(t('连接'), m.activeConns)
+      + row(t('UDP 会话'), udpSummary, udpTitle) + row('DIRECT UDP', directUDPSummary, directUDPTitle);
+    $('sy-ports').innerHTML = row(t('透明代理'), `TCP ${cfg.redirPort}　UDP ${cfg.tproxyPort}`) + row('SOCKS5', cfg.socksListen) + row('DNS', cfg.dnsListen) + row(t('控制器'), cfg.controllerListen);
   }
 
   const PAGES = { overview, nodes, conns, rules, system };
@@ -606,7 +708,7 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     document.querySelectorAll('.page').forEach(s => s.classList.toggle('hidden', s.id !== 'p-' + p));
     clearInterval(timer);
     try {
-      if (p === 'nodes') await refreshProxies();
+      if (p === 'nodes' || p === 'conns' || p === 'rules') await refreshProxies();
       await PAGES[p]();
     } catch (e) { if (e.message !== '401') console.error(e); }
     if (POLL[p]) timer = setInterval(() => PAGES[p]().catch(() => {}), POLL[p]);
@@ -641,42 +743,42 @@ tr:hover .x, .row:hover .x { visibility: visible; }
     const prev = mode;
     mode = b.dataset.m; modeBusy = true; renderMode();
     try { await api('PUT', '/router/mode', { mode }); }
-    catch (err) { if (err.message !== '401') { mode = prev; alert('没有切换：' + err.message); } }
+    catch (err) { if (err.message !== '401') { mode = prev; alert(t('没有切换：{0}', said(err.message))); } }
     finally { modeBusy = false; renderMode(); if (page === 'overview') overview().catch(() => {}); }
   };
   document.addEventListener('change', e => { if (e.target.matches('select.pop[data-g]')) select(e.target.dataset.g, e.target.value); });
   document.addEventListener('click', async e => {
-    const t = e.target.closest('.nt'); if (t) { if (t.closest('#ov-pick')) pickOpen = false; return select(t.dataset.g, t.dataset.n); }
+    const n = e.target.closest('.nt'); if (n) { if (n.closest('#ov-pick')) pickOpen = false; return select(n.dataset.g, n.dataset.n); }
     const c = e.target.closest('[data-c]'); if (c) { await api('DELETE', '/connections/' + encodeURIComponent(c.dataset.c)); return conns(); }
     const d = e.target.closest('[data-t]'); if (d) { d.innerHTML = '<span class="dim">…</span>'; await api('GET', '/proxies/' + encodeURIComponent(d.dataset.t) + '/delay?timeout=5000&url=' + encodeURIComponent('https://www.gstatic.com/generate_204')).catch(() => {}); await refreshProxies(); return nodes(); }
   });
   $('test-all').onclick = async () => {
     const leaves = Object.values(proxies).filter(p => !isGroup(p) && !['direct', 'reject', 'rejectdrop'].includes(p.type));
-    $('test-all').textContent = '测速中…';
+    $('test-all').textContent = t('测速中…');
     await Promise.all(leaves.map(p => api('GET', '/proxies/' + encodeURIComponent(p.name) + '/delay?timeout=5000&url=' + encodeURIComponent('https://www.gstatic.com/generate_204')).catch(() => {})));
-    $('test-all').textContent = '全部测速'; await refreshProxies(); nodes();
+    $('test-all').textContent = t('全部测速'); await refreshProxies(); nodes();
   };
   $('cn-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; filter = b.dataset.f; $('cn-seg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); conns(); };
   $('cn-q').oninput = () => conns();
-  $('cn-pause').onclick = () => { paused = !paused; $('cn-pause').textContent = paused ? '继续' : '暂停'; if (!paused) conns(); };
-  $('close-all').onclick = async () => { if (confirm('断开全部连接？')) { await api('DELETE', '/connections'); conns(); } };
+  $('cn-pause').onclick = () => { paused = !paused; $('cn-pause').textContent = paused ? t('继续') : t('暂停'); if (!paused) conns(); };
+  $('close-all').onclick = async () => { if (confirm(t('断开全部连接？'))) { await api('DELETE', '/connections'); conns(); } };
   $('trial-btn').onclick = () => { $('trial').classList.toggle('open'); if ($('trial').classList.contains('open')) $('tr-host').focus(); };
   $('tr-go').onclick = async () => {
     const r = await api('POST', '/preview', { host: $('tr-host').value.trim(), port: +$('tr-port').value || 443, network: $('tr-net').value.toLowerCase() });
     const chain = (r.candidateChain || []).map(label);
-    const RULE = { RuleSet: '规则集', DomainSuffix: '域名', Domain: '域名', DomainKeyword: '域名', IPCIDR: 'IP 段', GeoIP: 'GeoIP', Match: '兜底' };
-    const OUT = { reject: '拦截', 'strict-direct': '已拦截', 'quic-blocked': 'QUIC 已拦截', 'udp-unsupported': '不支持 UDP' };
+    const RULE = { RuleSet: t('规则集', 1), DomainSuffix: t('域名'), Domain: t('域名'), DomainKeyword: t('域名'), IPCIDR: t('IP 段'), GeoIP: 'GeoIP', Match: t('兜底') };
+    const OUT = { reject: t('拦截'), 'strict-direct': t('已拦截'), 'quic-blocked': t('QUIC 已拦截'), 'udp-unsupported': t('不支持 UDP') };
     const ruleText = r.payload && r.rule === 'RuleSet' ? r.payload : (RULE[r.rule] || r.rule);
     $('tr-out').innerHTML = `<span class="st dim" title="${esc(r.rule + ' ' + (r.payload || ''))}">${esc(ruleText)}</span>` +
       chain.map((c, i) => `<span class="st">${esc(c)}</span>`).join('') +
       (OUT[r.outcome] ? `<span class="st dim">${OUT[r.outcome]}</span>` : '');
   };
-  $('reload').onclick = async () => { $('reload').textContent = '加载中…'; await api('POST', '/reload').catch(() => {}); $('reload').textContent = '重新加载配置'; rules(); };
+  $('reload').onclick = async () => { $('reload').textContent = t('加载中…'); await api('POST', '/reload').catch(() => {}); $('reload').textContent = t('重新加载配置'); rules(); };
   $('ru-update').onclick = async () => {
     const rs = await api('GET', '/providers/rules');
-    $('ru-update').textContent = '更新中…';
+    $('ru-update').textContent = t('更新中…');
     await Promise.all(Object.keys(rs.providers || {}).map(n => api('PUT', '/providers/rules/' + encodeURIComponent(n)).catch(() => {})));
-    $('ru-update').textContent = '全部更新'; rules();
+    $('ru-update').textContent = t('全部更新'); rules();
   };
 
   start();

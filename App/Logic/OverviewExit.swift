@@ -105,7 +105,7 @@ struct ExitCardContent: Equatable {
         if mode == .direct {
             // Also while off, where the mode can be chosen for the next start. 直连 replaces the rules' MATCH: the group is not where the traffic leaves, so it is not named.
             guard live.contains(where: { $0.name == name }) || remembered.contains(where: { $0.name == name }) else { return nil }
-            return ExitCardContent(name: "直连", flag: nil, delay: nil, groupLabel: nil, isStopped: !isRunning)
+            return ExitCardContent(name: String(localized: "直连"), flag: nil, delay: nil, groupLabel: nil, isStopped: !isRunning)
         }
         let liveGroup = isRunning && isServing ? live.first { $0.name == name } : nil
         guard let group = liveGroup ?? remembered.first(where: { $0.name == name }) else { return nil }
@@ -117,7 +117,7 @@ struct ExitCardContent: Equatable {
             flag: node.flatMap { isBuiltin ? nil : NodeFlag.emoji(for: ProxyTypeLabel.displayName($0)) },
             delay: isRunning && liveGroup != nil && !isBuiltin ? group.currentDelay : nil,
             delayOutdatedAt: isRunning && liveGroup != nil && !isBuiltin ? group.currentDelayOutdatedAt : nil,
-            groupLabel: name,
+            groupLabel: ProxyTypeLabel.displayName(name),
             isStopped: !isRunning)
     }
 }

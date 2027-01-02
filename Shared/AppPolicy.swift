@@ -262,10 +262,17 @@ enum ProviderMessage: Codable, Sendable {
     /// running configuration, measures it and closes it. The reply's `nodeTests` has one result per link. Contains credentials:
     /// never log the message or its encoded body.
     case testNodes(links: [String])
+    /// What a configuration would change (AG1 dry run): compiled beside the one in effect and thrown away, nothing published,
+    /// saved, downloaded or dialled. The reply's `candidate` has the answer. Contains credentials: never log the message.
+    case previewCandidate(CandidateRequest)
 }
 
 /// What the extension is actually doing, so the UI never claims more than is true.
 struct ExtensionRuntimeStatus: Codable, Sendable, Equatable {
+    /// `coreError` when a start found no node to run on. Sent as they are and compared by the app, which has its own words.
+    static let noUsableNode = "没有可用的节点"
+    static let subscriptionUnavailable = "订阅下载失败，暂无可用节点"
+
     var coreRunning: Bool
     var paused: Bool
     /// Redacted reason when the core is not running (never share links or rule text).
@@ -353,6 +360,8 @@ struct ProviderReply: Codable, Sendable {
     var diagnosis: DiagnosisResult? = nil
     /// The answer to `testNodes` (NT1): one result per link, by index; nil for every other message.
     var nodeTests: [NodeTestResult]? = nil
+    /// The answer to `previewCandidate` (AG1); nil for every other message. Holds hosts of recent connections: never logged.
+    var candidate: CandidatePreview? = nil
 }
 
 /// Contains credentials; never log the request or its encoded body.

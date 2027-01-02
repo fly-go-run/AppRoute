@@ -74,6 +74,15 @@ struct AppPolicyIndex: Equatable, Sendable {
         return patternPolicy(for: identity)
     }
 
+    /// A connection of the core's history under these policies (AG1 dry run): the user the core would see and whether the app is
+    /// strict. The history has no verified signature, so a signed policy is found by its key or by the path it was made at.
+    func replay(user: String, path: String) -> (user: String, strict: Bool) {
+        var identity = CoreIdentity(executablePath: path, bundleIdentifier: nil, signingIdentifier: "")
+        identity.user = user
+        if let policy = bySigned[user], byPath[path] == nil { return (user, policy.strict) }
+        return (forCore(identity).user, lookup(identity)?.strict ?? false)
+    }
+
     /// The path pattern policy for the process, tried last (AP3): the longest matching pattern wins.
     private func patternPolicy(for identity: CoreIdentity) -> AppPolicy? {
         guard !patterns.isEmpty, !identity.processPath.isEmpty else { return nil }

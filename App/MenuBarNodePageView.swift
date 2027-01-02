@@ -32,7 +32,7 @@ struct MenuBarNodePageView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if offersSearch {
-                MenuBarSearchField(text: $search, placeholder: "搜索节点或订阅", focusesOnAppear: true,
+                MenuBarSearchField(text: $search, placeholder: String(localized: "搜索节点或订阅"), focusesOnAppear: true,
                                    moveDown: { focusFirst(of: blocks) }, submit: { submit(blocks) })
                     .padding(.top, 8)
             }
@@ -86,7 +86,7 @@ struct MenuBarNodePageView: View {
             .controlSize(.small)
             .help("返回")
             .accessibilityLabel("返回")
-            Text(group.name).font(.headline).lineLimit(1).truncationMode(.middle)
+            Text(ProxyTypeLabel.displayName(group.name)).font(.headline).lineLimit(1).truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             // Only while Rabbo runs: stopped, there is nothing to measure through.

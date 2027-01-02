@@ -246,10 +246,10 @@ enum IOSAddAction: Hashable {
 
     var title: String {
         switch self {
-        case .links: return "粘贴链接…"
-        case .form: return "添加节点…"
-        case .subscription: return "添加订阅…"
-        case .file: return "从文件导入…"
+        case .links: return String(localized: "粘贴链接…")
+        case .form: return String(localized: "添加节点…")
+        case .subscription: return String(localized: "添加订阅…")
+        case .file: return String(localized: "从文件导入…")
         }
     }
 

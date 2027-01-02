@@ -46,8 +46,8 @@ private enum DeleteRequest: Identifiable {
 
     var title: String {
         switch self {
-        case .nodes(let names, _): return names.count == 1 ? "删除 \(names.first ?? "")？" : "删除 \(names.count) 个节点？"
-        case .unrecognised(let lines): return lines.count == 1 ? "删除这一行？" : "删除这 \(lines.count) 行？"
+        case .nodes(let names, _): return names.count == 1 ? String(localized: "删除 \(names.first ?? "")？") : String(localized: "删除 \(names.count) 个节点？")
+        case .unrecognised(let lines): return lines.count == 1 ? String(localized: "删除这一行？") : String(localized: "删除这 \(lines.count) 行？")
         }
     }
 
@@ -105,7 +105,7 @@ struct AllNodesDetail: View {
                     ContentUnavailableView {
                         Label("订阅还没有节点", systemImage: "server.rack")
                     } description: {
-                        if let reason = controller.subscriptionRows.compactMap({ $0.status?.help }).first { Text(reason) }
+                        if let reason = controller.subscriptionRows.compactMap({ $0.status?.help }).first { Text(reason.inAppLanguage) }
                     } actions: {
                         Button("订阅…") { nav.showsSubscriptions = true }
                     }
@@ -173,7 +173,7 @@ struct AllNodesDetail: View {
         })) {
             Button("好") {}
         } message: {
-            Text(problem ?? nodes.actionError ?? "")
+            Text((problem ?? nodes.actionError ?? "").inAppLanguage)
         }
         .toolbar {
             let canToggleInspector = singleID != nil || (selectedIDs.isEmpty && defaultInspectTarget != nil)
@@ -198,7 +198,7 @@ struct AllNodesDetail: View {
     private func testAction(list: NodeList, sections: [SubscriptionNodeSection]) -> (() -> Void)? {
         guard isServing, !(list.nodes.isEmpty && sections.isEmpty) else { return nil }
         let api = controller.controllerAPI
-        let names = list.nodes.map(\.name) + sections.flatMap { $0.nodes.map(\.id) }
+        let names = list.nodes.filter { $0.unsupported == nil }.map(\.name) + sections.flatMap { $0.nodes.map(\.id) }
         return { Task { await nodes.testNodes(names, api: api) } }
     }
 
@@ -308,9 +308,13 @@ struct AllNodesDetail: View {
     }
 
     private func nameCell(_ row: NodeTableRow) -> some View {
-        Group {
+        HStack(spacing: 4) {
             if row.isNode {
                 NodeNameCell(name: row.name, note: row.note, showsProblem: !isServing, exitHelp: exitHelp(for: row.id))
+                if !isServing, row.delay.isUnsupported {
+                    Spacer(minLength: 4)
+                    NodeDelayCell(state: row.delay, note: nil)
+                }
             } else {
                 Text(row.name).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -322,7 +326,7 @@ struct AllNodesDetail: View {
         let needle = query.trimmingCharacters(in: .whitespaces)
         var rows = list.nodes.map { entry in
             NodeTableRow(id: entry.name, name: entry.name, protocolText: entry.protocolLabel, hostPort: entry.hostPort,
-                         delay: serving ? nodes.delay(of: entry.name) : .unknown,
+                         delay: entry.unsupported ?? (serving ? nodes.delay(of: entry.name) : .unknown),
                          delayOutdatedAt: serving ? nodes.delayOutdatedAt(of: entry.name) : nil, note: serving ? nodes.chainNotes[entry.name] : nil,
                          isNode: true)
         }
@@ -405,7 +409,7 @@ struct AllNodesDetail: View {
         let shown = visibleGroups(nodes, serving: controller.isCoreServing(visible: pageIsActive))
         guard let group = shown.groups.first(where: { $0.name == CoreDefaults.selectGroup }), let node = group.currentNode ?? group.current,
               node == id else { return nil }
-        return group.current == node ? "节点选择 当前使用" : "\(ProxyTypeLabel.displayName(group.current ?? CoreDefaults.selectGroup)) 当前使用"
+        return group.current == node ? String(localized: "节点选择 当前使用") : String(localized: "\(ProxyTypeLabel.displayName(group.current ?? CoreDefaults.selectGroup)) 当前使用")
     }
 
     /// 节点选择, when it lists the node (the core, or what it listed last while Rabbo is off).

@@ -48,7 +48,7 @@ struct RuleTextEditor: NSViewRepresentable {
         textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.string = text
         textView.delegate = context.coordinator
-        textView.setAccessibilityLabel("自定义规则文本")
+        textView.setAccessibilityLabel(String(localized: "自定义规则文本"))
 
         let scroll = NSScrollView()
         scroll.documentView = textView

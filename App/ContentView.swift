@@ -7,6 +7,7 @@ struct ContentView: View {
     /// Handed in, not an `@EnvironmentObject`: the shell must not re-run on every flow-log tick (PERF7). Only `ShellSearch` needs it.
     let flows: FlowStore
     @EnvironmentObject private var controller: ProxyController
+    @EnvironmentObject private var changes: AgentChanges
     @Environment(NavigationModel.self) private var nav
     @Environment(\.openSettings) private var openSettings
     @ObservedObject private var addNodesLauncher = AddNodesLauncher.shared
@@ -36,6 +37,14 @@ struct ContentView: View {
             .sheet(item: Bindable(nav).subscriptionSheet) { SubscriptionSheet(request: $0) }
             .sheet(item: Bindable(nav).clashImport) { ClashImportSheet(draft: $0) }
             .sheet(isPresented: Bindable(nav).showsEvents) { EventsSheet() }
+            .sheet(item: Bindable(nav).agentQuestion) { AgentConfirmationSheet(question: $0) }
+            .task(id: changes.asking?.id) {
+                if nav.agentQuestion?.id != changes.asking?.id { nav.agentQuestion = nil }
+                while !Task.isCancelled, let question = changes.asking, nav.agentQuestion == nil {
+                    if !nav.hasSheet, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) { nav.agentQuestion = question }
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+            }
             .sheet(item: Bindable(nav).pathSheet) { request in
                 switch request.offer {
                 case let .set(path):
@@ -102,9 +111,9 @@ struct ContentView: View {
                     nav.nodeForm = NodeFormRequest(draft: draft)
                 case "node-form-tuic": nav.nodeForm = NodeFormRequest(draft: NodeLinkForm.Draft(kind: .tuic))
                 case "node-form-anytls": nav.nodeForm = NodeFormRequest(draft: NodeLinkForm.Draft(kind: .anytls))
-                case "node-form-edit": nav.nodeForm = NodeFormRequest(editing: "家宽 VLESS")
+                case "node-form-edit": nav.nodeForm = NodeFormRequest(editing: "家宽 VLESS".sample)
                 case "node-form-error":
-                    var draft = NodeLinkForm.Draft(kind: .vless, name: "香港 Reality", host: "hk9.example.com")
+                    var draft = NodeLinkForm.Draft(kind: .vless, name: "香港 Reality".sample, host: "hk9.example.com")
                     draft.port = "70000"
                     draft.secret = "not-a-uuid"
                     draft.publicKey = "SAMPLEKEY"
@@ -147,13 +156,13 @@ struct ContentView: View {
                                                   set: { if !$0 { controller.dismissError() } })) {
                 Button("好") {}
             } message: {
-                Text(controller.lastError ?? "")
+                Text(controller.lastError?.inAppLanguage ?? "")
             }
             .alert("应用策略未生效", isPresented: Binding(get: { controller.policyError != nil },
                                                       set: { if !$0 { controller.dismissPolicyError() } })) {
                 Button("好") {}
             } message: {
-                Text(controller.policyError ?? "")
+                Text(controller.policyError?.inAppLanguage ?? "")
             }
             .alert(nav.pathDeletion.map { "删除“\($0.name)”？" } ?? "",
                    isPresented: Binding(get: { nav.pathDeletion != nil }, set: { if !$0 { nav.pathDeletion = nil } }),
@@ -169,7 +178,7 @@ struct ContentView: View {
                                                   set: { if !$0 { nav.outboundModeFailure = nil } })) {
                 Button("好") {}
             } message: {
-                Text(nav.outboundModeFailure ?? "")
+                Text(nav.outboundModeFailure?.inAppLanguage ?? "")
             }
     }
 
@@ -287,10 +296,10 @@ private struct ShellSearch: View {
         let bindable = Bindable(nav)
         switch nav.page {
         case .apps:
-            return storesHaveAppsList || !nav.pendingApps.isEmpty ? (bindable.appsQuery, "搜索应用") : nil
-        case .connections: return (bindable.connectionsQuery, "搜索连接，或输入域名试算")
-        case .nodes: return (bindable.nodesQuery, "搜索节点")
-        case .rules: return (bindable.rulesQuery, "搜索规则或规则集")
+            return storesHaveAppsList || !nav.pendingApps.isEmpty ? (bindable.appsQuery, String(localized: "搜索应用")) : nil
+        case .connections: return (bindable.connectionsQuery, String(localized: "搜索连接，或输入域名试算"))
+        case .nodes: return (bindable.nodesQuery, String(localized: "搜索节点"))
+        case .rules: return (bindable.rulesQuery, String(localized: "搜索规则或规则集"))
         case .overview: return nil
         }
     }
@@ -510,13 +519,13 @@ private struct Sidebar: View {
     /// Only while the extension is usable; an activation problem is the one thing the sidebar says then.
     private var statusNote: String? {
         guard controller.extensionState.statusLine == nil else { return nil }
-        if controller.needsNodes, !controller.isRoutingOn { return "添加节点或订阅后即可开启" }
-        return controller.notice ?? SidebarStatus.note(routingTitle: controller.statusLines.title, note: controller.statusLines.note)
+        if controller.needsNodes, !controller.isRoutingOn { return String(localized: "添加节点或订阅后即可开启") }
+        return controller.notice?.inAppLanguage ?? SidebarStatus.note(routingTitle: controller.statusLines.title, note: controller.statusLines.note)
     }
 
     /// The core's reason, when it is not running.
     private var statusHelp: String? {
-        controller.extensionState.statusLine == nil ? controller.statusLines.help : nil
+        controller.extensionState.statusLine == nil ? controller.statusLines.help?.inAppLanguage : nil
     }
 }
 
@@ -538,7 +547,7 @@ private struct ActivationView: View {
         ContentUnavailableView {
             Label(title, systemImage: "puzzlepiece.extension")
         } description: {
-            Text(message).textSelection(.enabled)
+            Text(message.inAppLanguage).textSelection(.enabled)
         } actions: {
             if needsApplicationsFolder {
                 Button("打开「应用程序」") {
@@ -553,27 +562,27 @@ private struct ActivationView: View {
     }
 
     private var title: String {
-        if needsApplicationsFolder { return "需要移至「应用程序」" }
+        if needsApplicationsFolder { return String(localized: "需要移至「应用程序」") }
         switch controller.extensionState {
-        case .requesting: return "正在激活系统扩展"
-        case .deactivating: return "正在移除系统扩展"
-        case .awaitingApproval: return "等待批准"
-        case .disabled: return "系统扩展已关闭"
-        case .failed: return "激活失败"
-        default: return "需要激活系统扩展"
+        case .requesting: return String(localized: "正在激活系统扩展")
+        case .deactivating: return String(localized: "正在移除系统扩展")
+        case .awaitingApproval: return String(localized: "等待批准")
+        case .disabled: return String(localized: "系统扩展已关闭")
+        case .failed: return String(localized: "激活失败")
+        default: return String(localized: "需要激活系统扩展")
         }
     }
 
     private var message: String {
         if needsApplicationsFolder {
-            return "将 Rabbo.app 移入 /Applications 后重新打开，再激活系统扩展。"
+            return String(localized: "将 Rabbo.app 移入 /Applications 后重新打开，再激活系统扩展。")
         }
         switch controller.extensionState {
-        case .awaitingApproval: return "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中允许 Rabbo"
-        case .disabled: return "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中打开 Rabbo"
+        case .awaitingApproval: return String(localized: "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中允许 Rabbo")
+        case .disabled: return String(localized: "在系统设置 → 通用 → 登录项与扩展 →\n网络扩展中打开 Rabbo")
         case .failed(let reason): return reason
         case .requesting, .deactivating: return ""
-        default: return "Rabbo 通过系统扩展识别每个连接属于哪个应用。"
+        default: return String(localized: "Rabbo 通过系统扩展识别每个连接属于哪个应用。")
         }
     }
 }

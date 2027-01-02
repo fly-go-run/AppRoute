@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.StringRes
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -41,7 +42,8 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf(false)
         private set
-    var message by mutableStateOf<String?>(null)
+    /** A string resource, like every message here: it is put into words where it is shown. */
+    var message by mutableStateOf<Int?>(null)
     var testing by mutableStateOf(false)
         private set
     val delays = mutableStateMapOf<String, Int>()
@@ -52,7 +54,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var subscribing by mutableStateOf(false)
         private set
-    var subscriptionError by mutableStateOf<String?>(null)
+    var subscriptionError by mutableStateOf<Int?>(null)
     /** What the document holds besides the core's view: the manual nodes, the imported sources, each subscription's settings. */
     var sources by mutableStateOf(Sources())
         private set
@@ -114,7 +116,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         watcher = viewModelScope.launch {
             try {
                 val held = withContext(engine) { holdCurrent() }
-                if (held == Held.FAILED) message = "无法启动内核"
+                if (held == Held.FAILED) message = R.string.core_start_failed
                 empty = held == Held.EMPTY
                 hasConfig = settings.hasConfig
                 reloadSources()
@@ -122,7 +124,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 report("hold", e)
-                message = if (e is javax.crypto.AEADBadTagException) "无法解密配置，请重新导入文件" else "无法读取配置"
+                message = if (e is javax.crypto.AEADBadTagException) R.string.config_decrypt_failed else R.string.config_read_failed
             }
             while (isActive) {
                 refresh()
@@ -176,7 +178,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         engineSnapshot = parsed
     }
 
-    private fun action(failure: String, work: suspend () -> Unit) {
+    private fun action(@StringRes failure: Int, work: suspend () -> Unit) {
         if (busy) return
         busy = true
         message = null
@@ -186,12 +188,12 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                report(failure, e)
+                report(getApplication<Application>().resources.getResourceEntryName(failure), e)
                 message = when (e) {
-                    is NoNodes -> "没有可用节点"
-                    is SaveFailed -> "无法保存配置"
-                    is FileTooLarge -> "文件超过 32 MB"
-                    is Unreadable -> if (e.newer) "此文件来自更新版本的 Rabbo" else "无法读取此文件"
+                    is NoNodes -> R.string.no_usable_nodes
+                    is SaveFailed -> R.string.config_save_failed
+                    is FileTooLarge -> R.string.file_too_large
+                    is Unreadable -> if (e.newer) R.string.file_newer else R.string.file_unreadable
                     else -> failure
                 }
             } finally { busy = false }
@@ -200,7 +202,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun inspect(uri: Uri) {
         if (testing) return
-        action("无法读取文件") {
+        action(R.string.file_read_failed) {
             offer(withContext(Dispatchers.IO) { settings.readFile(uri) })
         }
     }
@@ -221,7 +223,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unlock(password: String) {
         val raw = locked ?: return
-        action("无法读取此文件") {
+        action(R.string.file_unreadable) {
             try {
                 preview = withContext(Dispatchers.IO) { settings.preview(raw, password) }
                 locked = null
@@ -249,7 +251,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (item !== preview || testing || busy) return
         dismiss()
         val next = changes.mode
-        action("无法使用此配置") {
+        action(R.string.config_use_failed) {
             withContext(engine) {
                 val doc = settings.unseal(item)
                 // A file without nodes on a phone that has none is kept: its groups and rules wait for a subscription.
@@ -278,7 +280,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 report("subscribe", e)
-                if (e is SaveFailed) "无法保存配置" else "无法添加订阅"
+                if (e is SaveFailed) R.string.config_save_failed else R.string.subscription_add_failed
             }
             subscribing = false
             if (subscriptionError == null) {
@@ -291,24 +293,24 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** null on success, else what the field says. The address never leaves this call except to the core. */
-    private fun subscribe(address: String, name: String, interval: Int?): String? {
+    private fun subscribe(address: String, name: String, interval: Int?): Int? {
         val revision = settings.revision
         val current = settings.read()
         val options = JSONObject().put("name", name.trim()).apply { if (interval != null) put("interval", interval) }
         val result = try {
             JSONObject((RustTunnel.manage("subscribe", current, address.encodeToByteArray(), extra = options.toString().encodeToByteArray())
-                ?: return "无法添加订阅").decodeToString())
+                ?: return R.string.subscription_add_failed).decodeToString())
         } finally { current?.fill(0) }
-        result.optString("error").takeIf { it.isNotEmpty() }?.let { return subscriptionText(it) ?: "无法添加订阅" }
+        result.optString("error").takeIf { it.isNotEmpty() }?.let { return subscriptionText(it) ?: R.string.subscription_add_failed }
         val doc = result.getJSONObject("document").toString().encodeToByteArray()
         try {
-            if (settings.install(doc, settings.mode, expected = revision) != Held.OK) return "无法下载订阅"
+            if (settings.install(doc, settings.mode, expected = revision) != Held.OK) return R.string.subscription_download_failed
         } finally { doc.fill(0) }
         return null
     }
 
     fun removeSubscription(id: String) {
-        action("无法删除订阅") {
+        action(R.string.subscription_remove_failed) {
             withContext(engine) {
                 val revision = settings.revision
                 val current = checkNotNull(settings.read())
@@ -326,7 +328,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshSubscription(id: String) {
-        action("更新失败") {
+        action(R.string.update_failed) {
             check(withContext(Dispatchers.IO) { RustTunnel.refresh(id) })
             cancelTests(clear = true)
             refresh()
@@ -358,7 +360,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         throw e
     } catch (e: Exception) {
         report("read editor", e)
-        message = "无法读取配置，请重新导入"
+        message = R.string.config_read_reimport
         null
     }
 
@@ -454,9 +456,14 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var appsLanguage: java.util.Locale? = null
+
     fun openApps() {
         if (directAtOpen == null) directAtOpen = settings.direct
-        if (apps == null) viewModelScope.launch {
+        // The names and their order are the language's.
+        val language = getApplication<Application>().resources.configuration.locales[0]
+        if (apps == null || language != appsLanguage) viewModelScope.launch {
+            appsLanguage = language
             apps = try {
                 withContext(Dispatchers.IO) { installedApps(getApplication()) }
             } catch (e: Exception) {
@@ -474,7 +481,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // One update at a time, each sending the list as saved when it runs: a slow earlier
             // call can never overwrite a later choice. On failure the core keeps its previous list.
             val applied = policyUpdates.withLock { RustTunnel.policies(settings.corePolicies()) }
-            if (!applied) withContext(Dispatchers.Main) { message = "应用策略未生效，重新连接后生效" }
+            if (!applied) withContext(Dispatchers.Main) { message = R.string.policies_not_applied }
         }
     }
     private val policyUpdates = kotlinx.coroutines.sync.Mutex()
@@ -492,7 +499,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         settings.policies = next
         if (phase != Phase.ON) return
         val applied = withContext(Dispatchers.IO) { policyUpdates.withLock { RustTunnel.policies(settings.corePolicies()) } }
-        if (!applied) message = "应用策略未生效，重新连接后生效"
+        if (!applied) message = R.string.policies_not_applied
         if (direct != settings.direct) {
             val app = getApplication<Application>()
             app.startService(android.content.Intent(app, TunnelService::class.java).setAction(TunnelService.RECONNECT))
@@ -500,12 +507,13 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** null: the file is ready in exported. Else what the password field says. */
-    fun export(password: String?, confirmation: String?, done: () -> Unit): String? {
+    @StringRes
+    fun export(password: String?, confirmation: String?, done: () -> Unit): Int? {
         if (password != null) {
             when {
-                password.isEmpty() -> return "需要设置密码"
-                password.codePointCount(0, password.length) < 8 -> return "密码至少 8 个字符"
-                password != confirmation -> return "两次输入的密码不一致"
+                password.isEmpty() -> return R.string.password_needed
+                password.codePointCount(0, password.length) < 8 -> return R.string.password_too_short
+                password != confirmation -> return R.string.password_mismatch
             }
         }
         if (exporting) return null
@@ -519,7 +527,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 report("export", e)
-                message = "无法导出配置"
+                message = R.string.config_export_failed
             } finally { exporting = false }
         }
         return null
@@ -533,12 +541,12 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { settings.writeFile(uri, data) }
-                message = "已导出"
+                message = R.string.exported
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 report("export write", e)
-                message = "无法保存文件"
+                message = R.string.file_save_failed
             } finally { data.fill(0) }
         }
     }
@@ -561,7 +569,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
             else s.copy(groups = s.groups.map { if (it.name == group) it.copy(now = name) else it })
             return
         }
-        action("切换失败") {
+        action(R.string.switch_failed) {
             check(withContext(engine) { RustTunnel.select(group, name) })
             refresh()
         }
@@ -570,7 +578,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun changeMode(next: Mode) {
         if (next == mode) return
         if (demo) { mode = next; return }
-        action("切换失败") {
+        action(R.string.switch_failed) {
             val applied = withContext(engine) { RustTunnel.mode(next) }
             // While off the engine takes the mode when it is next held or opened.
             if (phase == Phase.ON || (hasConfig && !empty)) check(applied)
@@ -587,6 +595,9 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     var demoTailnet: JSONObject? = null
         private set
 
+    // region Demo: the user's own things in it are in the language of the screenshots.
+    private fun sample(chinese: String, english: String) = if (getApplication<Application>().resources.chinese) chinese else english
+
     /** Debug builds only: sample nodes and traffic for screenshots, without the core or the VPN. */
     fun demo(kind: String) {
         val running = kind != "off"
@@ -602,26 +613,29 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
             else -> null
         }?.let(::JSONObject)
         demoModules = ModuleConfig(listOf(
-            RouteModule(enabled = true, source = ModuleSource("#!name=测试环境分流\n#!desc=用保留域名验证模块顺序和策略组绑定\n#!version=1.0\n\n" +
+            RouteModule(enabled = true, source = ModuleSource("#!name=${sample("测试环境分流", "Staging routes")}\n" +
+                "#!desc=${sample("用保留域名验证模块顺序和策略组绑定", "Checks module order and group bindings with reserved domains")}\n#!version=1.0\n\n" +
                 "[Rule]\nDOMAIN,dev.example.test,DIRECT\nDOMAIN,metrics.example.test,REJECT\nDOMAIN-SUFFIX,example.test,PROXY",
                 bindings = mapOf("PROXY" to SELECT))),
-            RouteModule(enabled = true, source = ModuleSource("#!name=本机任务与面板\n#!version=1.0\n#!arguments=label:已执行\n\n" +
+            RouteModule(enabled = true, source = ModuleSource("#!name=${sample("本机任务与面板", "Local task and panel")}\n#!version=1.0\n#!arguments=label:${sample("已执行", "Done")}\n\n" +
                 "[Script]\nreport = type=generic, argument=\"{{{label}}}\", script-path=inline:show\n\n" +
-                "[Panel]\nstats = script-name=report, title=\"本机计数\", content=\"已执行 12 次\", update-interval=60\n\n" +
+                "[Panel]\nstats = script-name=report, title=\"${sample("本机计数", "Local counter")}\", content=\"${sample("已执行 12 次", "Ran 12 times")}\", update-interval=60\n\n" +
                 "[Script Source]\nshow = \$done({content:\$argument})")),
-            RouteModule(source = ModuleSource("#!name=本机调试\n\n[Rabbo]\nhttp-hosts = demo.example.test\n\n" +
+            RouteModule(source = ModuleSource("#!name=${sample("本机调试", "Local debugging")}\n\n[Rabbo]\nhttp-hosts = demo.example.test\n\n" +
                 "[Map Local]\n^http://demo\\.example\\.test/hello\$ data-type=text data=\"Hello\" status-code=200"))),
             ProxyDefaults.MIXED_PORT)
         watcher?.cancel()
         // The first six are 手动添加; with "nosub" there is no subscription, otherwise the rest are the first subscription's.
         val subscribed = kind != "nosub"
-        val own = listOf("香港 AnyTLS", "日本 AnyTLS", "香港 Reality", "新加坡 Reality", "日本 Hysteria 2", "美国 Hysteria 2")
-        val fromSub = listOf("香港 01", "香港 02", "日本 01", "日本 02", "美国 01", "新加坡 01")
+        val own = sample("香港 AnyTLS,日本 AnyTLS,香港 Reality,新加坡 Reality,日本 Hysteria 2,美国 Hysteria 2",
+            "Hong Kong AnyTLS,Japan AnyTLS,Hong Kong Reality,Singapore Reality,Japan Hysteria 2,US Hysteria 2").split(",")
+        val fromSub = sample("香港 01,香港 02,日本 01,日本 02,美国 01,新加坡 01",
+            "Hong Kong 01,Hong Kong 02,Japan 01,Japan 02,US 01,Singapore 01").split(",")
         val names = own + if (subscribed) fromSub.map { "$it · a1" } else emptyList()
         val labels = if (subscribed) fromSub.associateBy { "$it · a1" } else emptyMap()
         sources = Sources(own.mapIndexed { i, n -> ManualNode(n, listOf("anytls", "vless", "hysteria2")[i / 2], true) },
             listOf(SELECT, AUTO, "Claude", "流媒体", "香港节点", "日本节点", "美国节点"), emptyList(),
-            if (showcase) mapOf("a1" to SubscriptionSettings("我的订阅", 43200, "sub.example.com"))
+            if (showcase) mapOf("a1" to SubscriptionSettings(sample("我的订阅", "My subscription"), 43200, "sub.example.com"))
             else if (subscribed) mapOf("a1" to SubscriptionSettings("android", 43200, "sub.example.com"), "a2" to SubscriptionSettings("backup", 86400, "backup.example.net"))
             else emptyMap())
         val members = listOf(AUTO) + names + DIRECT
@@ -632,7 +646,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 Choice("流媒体", "select", SELECT, listOf(SELECT) + regions + DIRECT)) +
                 regions.mapIndexed { i, r -> Choice(r, "url-test", names[i], names) },
             labels, if (!subscribed) emptyList() else listOf(
-                Subscription("a1", if (showcase) "我的订阅" else "android", 6, System.currentTimeMillis() - 10_800_000, null,
+                Subscription("a1", if (showcase) sample("我的订阅", "My subscription") else "android", 6, System.currentTimeMillis() - 10_800_000, null,
                     92_556_000_000, 214_748_364_800, System.currentTimeMillis() / 1000 + 75 * 86_400),
                 Subscription("a2", "backup", 0, System.currentTimeMillis() - 90_000_000, "download", 0, 0, 0)).take(if (showcase) 1 else 2),
             )
@@ -659,7 +673,8 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Debug builds only: what the demo's first node is referenced by, for the delete confirmation's screenshot. */
-    private val demoReferences = NodeReferences(listOf("DOMAIN-SUFFIX" to "corp.example.com", "MATCH" to ""), listOf("家宽 VLESS"))
+    private val demoReferences get() = NodeReferences(listOf("DOMAIN-SUFFIX" to "corp.example.com", "MATCH" to ""), listOf(sample("家宽 VLESS", "Home VLESS")))
+    // endregion
 
     private val singleTests = mutableMapOf<String, Job>()
 
@@ -683,7 +698,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 report("probe", e)
-                message = "测速失败"
+                message = R.string.test_failed
             } finally {
                 singleTests.remove(name, coroutineContext.job)
             }
@@ -714,10 +729,14 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 report("probe", e)
-                message = "测速失败"
+                message = R.string.test_failed
             } finally {
                 testing = false
             }
         }
     }
 }
+
+// region Demo
+internal val demoGroups = listOf(SELECT, AUTO, "Claude", "流媒体")
+// endregion

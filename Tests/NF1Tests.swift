@@ -336,7 +336,7 @@ final class NF1PolicyGroupListTests: XCTestCase {
         configuration.rules = "DOMAIN-SUFFIX,corp.example.com,办公\n"
         configuration.policies = [AppPolicy(match: .bundle(identifier: "a.b", path: "/Applications/B.app"), displayName: "B", action: .proxy(target: "办公"))]
         let found = NodeReferences.find(["办公"], policies: configuration.policies, rulesText: configuration.rules, profile: configuration.profile)
-        XCTAssertEqual(found.deletionSentences(multiple: false, noun: "策略组"),
+        XCTAssertEqual(found.deletionSentences(multiple: false, ofGroup: true),
                        ["B 使用此策略组，删除后会被拦截。", "规则 *.corp.example.com 指向此策略组，删除后配置无法生效。"])
     }
 }

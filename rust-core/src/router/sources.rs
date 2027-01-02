@@ -3,7 +3,10 @@
 //! first, then direct), as on every target; a start, before any policy is
 //! in effect, uses the explicit, marked bootstrap resolver. Only cache
 //! documents that compiled together into a complete policy.
-use super::config::{Config, Loaded, Subscription};
+use super::{
+    config::{Config, Loaded, Subscription},
+    managed,
+};
 use crate::{
     engine::State,
     policy::Policy,
@@ -66,7 +69,7 @@ impl Config {
             }
             missing |= !home.join(s.source().file()).is_file();
         }
-        let profile = self.profile()?;
+        let profile = self.written_profile()?;
         for def in profile["ruleSets"].as_array().into_iter().flatten() {
             let url = def["url"].as_str().ok_or("missing rule URL")?;
             if crate::rules::snapshot(url).is_some() {
@@ -124,7 +127,7 @@ impl Config {
             None => Some(self.policy(&json!({"version":1,"rules":"MATCH,DIRECT","dns":{"upstreams":self.dns.direct_servers}}).to_string())?),
         };
         let via = Via(previous.as_deref().or(bootstrap.as_ref()));
-        let profile = self.profile()?;
+        let profile = self.written_profile()?;
         let mut rules = Vec::new();
         for def in profile["ruleSets"].as_array().into_iter().flatten() {
             let url = def["url"].as_str().ok_or("missing rule URL")?;
@@ -145,7 +148,7 @@ impl Config {
         let gathered = manager
             .gather(&self.source_list(), &rules, pass, offline, &via, now)
             .await?;
-        if !matches!(pass, Pass::Load) && !gathered.pending.fresh() {
+        if !matches!(pass, Pass::Load | Pass::Cached) && !gathered.pending.fresh() {
             return Err(NOTHING_NEW.into());
         }
         let sources::Gathered {
@@ -163,11 +166,16 @@ impl Config {
             list.retain(|s| !left_out.iter().any(|id| id == s.id()));
         }
         let mode = self.mode.clone();
-        let compiled =
-            tokio::task::spawn_blocking(move || self.compile_after(&mode, previous.as_deref()))
-                .await
-                .map_err(|_| "policy compiler failed".to_owned())
-                .and_then(|r| r);
+        let compiled = tokio::task::spawn_blocking(move || match previous {
+            Some(running) => self.compile_after(&mode, Some(&running)),
+            None => {
+                let start = managed::start(self, |cfg| cfg.compile_after(&mode, None));
+                start.map(|(loaded, fault)| Loaded { fault, ..loaded })
+            }
+        })
+        .await
+        .map_err(|_| "policy compiler failed".to_owned())
+        .and_then(|r| r);
         let mut loaded = match compiled {
             Ok(loaded) => loaded,
             // A body the policy rejects would otherwise be downloaded every tick.
@@ -398,8 +406,13 @@ mod tests {
         assert_eq!(VIA.take(), [Some(false)]);
         let core = crate::Core::start_policy(loaded.policy, None).unwrap();
         let running = core.state.policy.read().unwrap().clone();
-        let gateway =
-            super::super::gateway::Gateway::new(yaml.clone(), loaded.cfg, &running).unwrap();
+        let gateway = super::super::gateway::Gateway::new(
+            yaml.clone(),
+            loaded.cfg,
+            Default::default(),
+            &running,
+        )
+        .unwrap();
         drop(running);
         assert!(core.state.gateway.set(Box::new(gateway)).is_ok());
         let driver = Arc::new(Driver(cfg.manager()));

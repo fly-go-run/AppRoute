@@ -499,6 +499,6 @@ final class NodeTilesTests: XCTestCase {
         XCTAssertEqual(AppsListWidth.clamped(360, available: 600), 279)
         // Never below the list's own minimum, even in a pane too small for both.
         XCTAssertEqual(AppsListWidth.clamped(300, available: 400), 240)
-        XCTAssertEqual(AppsListWidth.standard, 268)
+        XCTAssertEqual(AppsListWidth.standard, AppLanguage.isChinese ? 268 : 300)
     }
 }

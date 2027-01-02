@@ -36,6 +36,7 @@ struct NodeProtocolIndex {
     func filter(_ rows: [NodeRow], query: String) -> [NodeRow] {
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return rows }
-        return rows.filter { $0.displayName.localizedCaseInsensitiveContains(needle) || label(for: $0).localizedCaseInsensitiveContains(needle) }
+        return rows.filter { $0.displayName.localizedCaseInsensitiveContains(needle) || label(for: $0).localizedCaseInsensitiveContains(needle)
+            || ($0.isGroup && $0.name.localizedCaseInsensitiveContains(needle)) }
     }
 }

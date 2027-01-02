@@ -93,7 +93,7 @@ macOS 透明代理按 DNS 查询名或应用策略选择出口。非严格的内
 | Hysteria2 | QUIC，HTTP/3 认证 | 密码认证，按服务器授权启用 UDP 数据报 |
 | TUIC v5 | QUIC | UUID、密码，UDP 支持 native 数据报和 quic 单向流 |
 
-常规 TLS 按 serverName 校验服务端证书。未指定时先取 WebSocket Host 中的主机名，再取节点地址。Apple 平台普通 TLS 使用系统信任策略并禁用证书链网络获取。caDer 可提供独立私有信任根。普通 TLS 节点也可用 fingerprint 指定 SHA-256 证书指纹，不能与 caDer 或 REALITY 合用。alpn 接受协议列表，普通 Trojan 默认声明 h2、http/1.1。原有 Android 本地 Hysteria2 节点显式配置的 skip-cert-verify 只作用于对应节点，此时服务器身份未经验证。普通订阅不能通过该字段自动关闭校验。iOS 只对升级前本机快照中完全一致的手动 AnyTLS、Hy2 链接继承 insecure 例外。macOS 缺少可信的升级前快照，对未提供证书指纹且要求跳过校验的链接继续拒绝。明文 VLESS 仅用于可信链路。本轮互通使用 TLS。
+常规 TLS 按 serverName 校验服务端证书。未指定时先取 WebSocket Host 中的主机名，再取节点地址。Apple 平台普通 TLS 使用系统信任策略并禁用证书链网络获取。caDer 可提供独立私有信任根。普通 TLS 节点也可用 fingerprint 指定 SHA-256 证书指纹，不能与 caDer 或 REALITY 合用。alpn 接受协议列表，普通 Trojan 默认声明 h2、http/1.1。原有 Android 本地 Hysteria2 节点显式配置的 skip-cert-verify 只作用于对应节点，此时服务器身份未经验证。普通订阅不能通过该字段自动关闭校验。iOS 只对升级前本机快照中完全一致的手动 AnyTLS、Hy2 链接继承 insecure 例外。macOS 缺少可信的升级前快照，对未提供证书指纹且要求跳过校验的链接继续拒绝。被拒绝的手动链接在 macOS 节点列表中显示为不支持，其余节点照常使用。没有其他节点时启动失败，原因为没有可用的节点。明文 VLESS 仅用于可信链路。本轮互通使用 TLS。
 
 - WebSocket 使用 network=ws。ws-opts 支持 path 和 headers.Host，JSON 也可写 wsOpts。分享链接用 type=ws、path 和 host。使用 tokio-tungstenite 完成 HTTP/1.1 Upgrade，单条二进制消息上限 1 MiB。支持路径或链接的 ed 参数。YAML 单独指定 max-early-data 时需一并提供 early-data-header-name。早期数据头限 Sec-WebSocket-Protocol 或 X- 开头的名称，暂不支持其他自定义请求头和压缩扩展。
 - VLESS XHTTP 使用 HTTP/2，支持路径中的会话和序号、请求体上传，以及 stream-one、stream-up、packet-up。auto 在 REALITY 下用 stream-one，其他情况用 packet-up。仅接受 path、host、mode、no-grpc-header 配置，不支持 extra、HTTP/3、自定义位置或跨连接复用。三种模式已用内存 HTTP/2 对端验证，尚未验证公网服务端互通。

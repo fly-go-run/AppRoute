@@ -6,10 +6,10 @@ enum AppChoice: CaseIterable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .followRules: return "跟随默认"
-        case .direct: return "直连"
-        case .proxy: return "代理"
-        case .block: return "拦截"
+        case .followRules: return String(localized: "跟随默认")
+        case .direct: return String(localized: "直连")
+        case .proxy: return String(localized: "代理")
+        case .block: return String(localized: "拦截")
         }
     }
 }
@@ -82,8 +82,8 @@ extension AppEntry {
     /// any other follows the fallback order, so the badge says what it uses now (R1).
     var missingTargetNote: String? {
         guard targetMissing, let target = proxyTarget else { return nil }
-        let name = SubscriptionNodeNames.displayName(target)
-        return isStrict ? "「\(name)」已不存在，流量会被拦截" : "「\(name)」已不存在，现在使用自动选择"
+        let name = ProxyTypeLabel.displayName(target)
+        return isStrict ? String(localized: "「\(name)」已不存在，流量会被拦截") : String(localized: "「\(name)」已不存在，现在使用自动选择")
     }
 
     /// Whether the app of this entry's policy is gone from this Mac: a policy outlives its app. Only for an app's policy: a tool's
@@ -100,7 +100,7 @@ extension AppEntry {
         return moved.contains("/.Trash/") || !fileExists(moved)
     }
 
-    static let notInstalledNote = "这台 Mac 上已没有此应用，改为「跟随默认」可移除设置"
+    static let notInstalledNote = String(localized: "这台 Mac 上已没有此应用，改为「跟随默认」可移除设置")
 
     /// Whether the 目标已失效 badge carries the red triangle: only an app that is blocked because of it (UX4).
     var missingTargetBlocks: Bool { isStrict }
@@ -110,7 +110,7 @@ extension AppEntry {
     /// for any other app.
     func strictDirectWarning(directGroups: Set<String>) -> String? {
         guard isStrict, !targetMissing, let target = proxyTarget, directGroups.contains(target) else { return nil }
-        return "\(ProxyTypeLabel.displayName(target)) 当前选的是直连，严格模式下此应用没有网络"
+        return String(localized: "\(ProxyTypeLabel.displayName(target)) 当前选的是直连，严格模式下此应用没有网络")
     }
 }
 
@@ -158,7 +158,7 @@ enum AppList {
     enum Sort: String, CaseIterable, Identifiable {
         case name, recent
         var id: String { rawValue }
-        var label: String { self == .name ? "名称" : "最近活动" }
+        var label: String { self == .name ? String(localized: "名称") : String(localized: "最近活动") }
     }
     struct Sections {
         /// 已设置: apps with a policy, plus apps the owner added and has not configured yet, by name.
@@ -269,8 +269,8 @@ enum AppList {
 
         var title: String {
             switch self {
-            case .set: return "按路径添加…"
-            case .edit: return "编辑路径…"
+            case .set: return String(localized: "按路径添加…")
+            case .edit: return String(localized: "编辑路径…")
             }
         }
     }

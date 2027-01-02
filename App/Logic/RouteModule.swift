@@ -75,7 +75,7 @@ struct RouteModule: Identifiable, Codable, Equatable, Sendable {
     }
 
     struct Parsed {
-        var name = "未命名模块"
+        var name = String(localized: "未命名模块")
         var detail = ""
         var version = ""
         var defaults = [String:String]()
@@ -357,7 +357,7 @@ extension ProxyConfiguration {
               let module = modules.first(where: { $0.id == id && $0.enabled }) else { return nil }
         let parsed = module.parsed
         guard parsed.rules.contains(where: { $0.line == line }) else { return nil }
-        return "\(parsed.name) · 第 \(line) 行"
+        return String(localized: "\(parsed.name) · 第 \(line) 行")
     }
 }
 

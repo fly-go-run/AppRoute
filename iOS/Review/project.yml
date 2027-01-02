@@ -57,6 +57,7 @@ targets:
       - path: App/SourceNodeSheet.swift
       - path: App/Logic/SubscriptionEdit.swift
       - path: App/Logic/UserRules.swift
+      - path: Localization
     settings:
       base:
         # The product's Info.plist is used as it is (the root project.yml writes it); this spec never regenerates it.
@@ -73,6 +74,16 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTED_PLATFORMS: iphonesimulator
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      # EN1, as in the Mac app.
+      - name: Chinese strings for Traditional Chinese
+        script: '"${SRCROOT}/../scripts/copy-zh-hant.sh"'
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(SRCROOT)/../scripts/copy-zh-hant.sh
+          - $(SRCROOT)/../Localization/Localizable.xcstrings
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj/Localizable.strings
   RabboReviewTests:
     type: bundle.unit-test
     platform: iOS
@@ -86,6 +97,8 @@ targets:
           - NetworkDNSDomains.swift
       - path: App/Logic/RememberedGroups.swift
       - path: App/Logic/ControllerModels.swift
+      - path: App/Logic/DefaultProfile.swift
+      - path: App/Logic/ShareLinks.swift
       - path: App/Logic/ChainRules.swift
       - path: iOS/App/IOSRabboFileCodec.swift
       - path: iOS/Review/Tests

@@ -24,7 +24,7 @@ struct ImportedConfigsSection: View {
                         RuleRowIcon(systemName: "doc.text")
                         Text(row.name).font(.system(size: 13)).lineLimit(1)
                         Spacer(minLength: 8)
-                        if let failure = row.failure { StatusBadge(word: "无法读取", help: failure) }
+                        if let failure = row.failure { StatusBadge(word: String(localized: "无法读取"), help: failure) }
                         RowActionsMenu(name: row.name) { actions(row) }
                     }
                     .padding(.horizontal, 12)
@@ -37,7 +37,7 @@ struct ImportedConfigsSection: View {
         .alert("无法删除", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("好") {}
         } message: {
-            Text(problem ?? "")
+            Text(problem?.inAppLanguage ?? "")
         }
         .alert(deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { id in
             Button("删除", role: .destructive) { delete(id) }
@@ -54,8 +54,8 @@ struct ImportedConfigsSection: View {
     }
 
     private var deleteTitle: String {
-        guard let id = deleting, let row = rows.first(where: { $0.id == id }) else { return "删除导入的配置？" }
-        return "删除 \(row.name)？"
+        guard let id = deleting, let row = rows.first(where: { $0.id == id }) else { return String(localized: "删除导入的配置？") }
+        return String(localized: "删除 \(row.name)？")
     }
 
     private func requestDelete(_ id: String) {

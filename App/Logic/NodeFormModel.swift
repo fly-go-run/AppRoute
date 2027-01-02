@@ -53,8 +53,8 @@ struct NodeFormModel: Equatable {
     }
 
     var isAdding: Bool { editing == nil }
-    var title: String { isAdding ? "添加节点" : "编辑节点" }
-    var confirmTitle: String { isAdding ? "添加" : "保存" }
+    var title: String { isAdding ? String(localized: "添加节点") : String(localized: "编辑节点") }
+    var confirmTitle: String { isAdding ? String(localized: "添加") : String(localized: "保存") }
 
     /// The name as it is saved.
     var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -139,11 +139,11 @@ struct NodeFormModel: Equatable {
     // MARK: What the form shows
 
     /// UUID for the types that authenticate with one, else 密码.
-    var secretTitle: String { [.vless, .vmess, .tuic].contains(draft.kind) ? "UUID" : "密码" }
-    var secretPrompt: String { draft.secretIsOptional ? "可选" : "必填" }
-    var passwordPrompt: String { draft.passwordIsOptional ? "可选" : "必填" }
+    var secretTitle: String { [.vless, .vmess, .tuic].contains(draft.kind) ? "UUID" : String(localized: "密码") }
+    var secretPrompt: String { draft.secretIsOptional ? String(localized: "可选") : String(localized: "必填") }
+    var passwordPrompt: String { draft.passwordIsOptional ? String(localized: "可选") : String(localized: "必填") }
     /// SNI and Host default to the address.
-    var sameAsHostPrompt: String { draft.host.isEmpty ? "同地址" : draft.host }
+    var sameAsHostPrompt: String { draft.host.isEmpty ? String(localized: "同地址") : draft.host }
 
     /// The 传输 choices: VLESS has all three; Trojan and VMess TCP or WebSocket; the others none.
     var transports: [NodeLinkForm.Transport] {

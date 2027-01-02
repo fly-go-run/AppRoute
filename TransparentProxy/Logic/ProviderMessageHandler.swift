@@ -121,11 +121,12 @@ enum ProviderMessageHandler {
                         tailscale: TailscaleControl = .unavailable,
                         previewRoute: (RoutePreviewRequest, RoutingState.Snapshot) throws -> RoutePreviewResult = { _, _ in throw NodeUpdateUnsupported() },
                         diagnose: (RoutePreviewRequest, RoutingState.Snapshot) throws -> DiagnosisResult = { _, _ in throw NodeUpdateUnsupported() },
-                        testNodes: ([String]) throws -> [NodeTestResult] = { _ in throw NodeUpdateUnsupported() }) -> ProviderReply {
+                        testNodes: ([String]) throws -> [NodeTestResult] = { _ in throw NodeUpdateUnsupported() },
+                        previewCandidate: (CandidateRequest, RoutingState.Snapshot) throws -> CandidatePreview = { _, _ in throw NodeUpdateUnsupported() }) -> ProviderReply {
         let reply = handle(data, state: state, reload: reload, updateNodes: updateNodes, apply: apply, groupIssues: groupIssues,
                            policyChanged: policyChanged, retryCore: retryCore, secretURLs: secretURLs,
                            refreshSubscription: refreshSubscription, analyzeClash: analyzeClash, probeRuleSet: probeRuleSet,
-                           tailscale: tailscale, previewRoute: previewRoute, diagnose: diagnose, testNodes: testNodes)
+                           tailscale: tailscale, previewRoute: previewRoute, diagnose: diagnose, testNodes: testNodes, previewCandidate: previewCandidate)
         return withStatus(reply, state: state, coreStatus: coreStatus)
     }
 
@@ -169,7 +170,8 @@ enum ProviderMessageHandler {
                                probeRuleSet: (String, String?, String?) throws -> String, tailscale: TailscaleControl,
                                previewRoute: (RoutePreviewRequest, RoutingState.Snapshot) throws -> RoutePreviewResult,
                                diagnose: (RoutePreviewRequest, RoutingState.Snapshot) throws -> DiagnosisResult,
-                               testNodes: ([String]) throws -> [NodeTestResult]) -> ProviderReply {
+                               testNodes: ([String]) throws -> [NodeTestResult],
+                               previewCandidate: (CandidateRequest, RoutingState.Snapshot) throws -> CandidatePreview) -> ProviderReply {
         guard let message = try? JSONDecoder().decode(ProviderMessage.self, from: data) else {
             return ProviderReply(ok: false, error: "无法识别的消息")
         }
@@ -351,6 +353,17 @@ enum ProviderMessageHandler {
             } catch {
                 return ProviderReply(ok: false, error: "无法诊断", category: CoreErrorCategory.of(error))
             }
+        case let .previewCandidate(request):
+            // As a preview. The request holds credentials and the answer hosts: nothing here logs either.
+            let snapshot = state.snapshot
+            guard snapshot.coreRunning, !snapshot.coreStarting else {
+                return ProviderReply(ok: false, error: "内核未运行", category: CoreErrorCategory.coreNotRunning)
+            }
+            do {
+                return ProviderReply(ok: true, error: nil, candidate: try previewCandidate(request, snapshot))
+            } catch {
+                return ProviderReply(ok: false, error: "内核不接受这项改动", category: CoreErrorCategory.of(error))
+            }
         case let .testNodes(links):
             // The links are credentials: nothing here logs them, and a failure is a fixed text. Like a preview, a test must not
             // wait for the core's lock while it starts.
@@ -432,6 +445,7 @@ final class ProviderMessageProcessor: @unchecked Sendable {
     private let previewRoute: @Sendable (RoutePreviewRequest, RoutingState.Snapshot) throws -> RoutePreviewResult
     private let diagnose: @Sendable (RoutePreviewRequest, RoutingState.Snapshot) throws -> DiagnosisResult
     private let testNodes: @Sendable ([String]) throws -> [NodeTestResult]
+    private let previewCandidate: @Sendable (CandidateRequest, RoutingState.Snapshot) throws -> CandidatePreview
 
     init(executor: @escaping Executor, background: @escaping Executor = { work in DispatchQueue.global(qos: .userInitiated).async(execute: work) },
          state: RoutingState,
@@ -449,7 +463,8 @@ final class ProviderMessageProcessor: @unchecked Sendable {
          tailscale: TailscaleControl = .unavailable,
          previewRoute: @escaping @Sendable (RoutePreviewRequest, RoutingState.Snapshot) throws -> RoutePreviewResult = { _, _ in throw NodeUpdateUnsupported() },
          diagnose: @escaping @Sendable (RoutePreviewRequest, RoutingState.Snapshot) throws -> DiagnosisResult = { _, _ in throw NodeUpdateUnsupported() },
-         testNodes: @escaping @Sendable ([String]) throws -> [NodeTestResult] = { _ in throw NodeUpdateUnsupported() }) {
+         testNodes: @escaping @Sendable ([String]) throws -> [NodeTestResult] = { _ in throw NodeUpdateUnsupported() },
+         previewCandidate: @escaping @Sendable (CandidateRequest, RoutingState.Snapshot) throws -> CandidatePreview = { _, _ in throw NodeUpdateUnsupported() }) {
         self.executor = executor
         self.background = background
         self.state = state
@@ -468,6 +483,7 @@ final class ProviderMessageProcessor: @unchecked Sendable {
         self.previewRoute = previewRoute
         self.diagnose = diagnose
         self.testNodes = testNodes
+        self.previewCandidate = previewCandidate
     }
 
     /// Call in arrival order (the provider's message callback is serial). Decoding and applying both happen on the executor.
@@ -477,6 +493,7 @@ final class ProviderMessageProcessor: @unchecked Sendable {
         let state = state, retryCore = retryCore, secretURLs = secretURLs, refreshSubscription = refreshSubscription
         let analyzeClash = analyzeClash, probeRuleSet = probeRuleSet
         let tailscale = tailscale, previewRoute = previewRoute, diagnose = diagnose, testNodes = testNodes
+        let previewCandidate = previewCandidate
         let background = background
         let isPreview = Self.isPreview(data)
         let run: @Sendable () -> Void = {
@@ -485,7 +502,7 @@ final class ProviderMessageProcessor: @unchecked Sendable {
                                                       policyChanged: policyChanged, retryCore: retryCore, secretURLs: secretURLs,
                                                       refreshSubscription: refreshSubscription, analyzeClash: analyzeClash,
                                                       probeRuleSet: probeRuleSet, tailscale: tailscale, previewRoute: previewRoute,
-                                                      diagnose: diagnose, testNodes: testNodes))
+                                                      diagnose: diagnose, testNodes: testNodes, previewCandidate: previewCandidate))
         }
         // A preview or a diagnosis reads the state and asks the core; it changes nothing, so it needs no place in the order of updates
         // (and a diagnosis takes seconds, which the serial queue must not wait for). Reading a rule set by address (RS1) is the same:
@@ -511,11 +528,11 @@ final class ProviderMessageProcessor: @unchecked Sendable {
         }
     }
 
-    /// `previewRoute`, `diagnose` and `probeRuleSet` are the message's only key and the encoder writes it first: a prefix check, so
+    /// `previewRoute`, `diagnose`, `probeRuleSet` and `previewCandidate` are the message's only key and the encoder writes it first: a prefix check, so
     /// the other (large) messages are not decoded twice. The handler still decodes and validates the whole message.
     static func isPreview(_ data: Data) -> Bool {
         let head = String(decoding: data.prefix(24), as: UTF8.self)
-        return head.contains("\"previewRoute\"") || head.contains("\"diagnose\"") || head.contains("\"probeRuleSet\"")
+        return head.contains("\"previewRoute\"") || head.contains("\"diagnose\"") || head.contains("\"probeRuleSet\"") || head.contains("\"previewCandidate\"")
     }
 
     /// Likewise for `testNodes`.

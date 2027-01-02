@@ -113,8 +113,13 @@ struct NodeReferences: Equatable, Sendable {
 
     /// The sentences of the delete confirmation, one per kind of reference, as short as they can be. Empty when nothing breaks:
     /// a landing node's own chain is gone with it and says nothing.
-    func deletionSentences(multiple: Bool, noun: String = "节点") -> [String] {
-        let this = multiple ? "这些\(noun)" : "此\(noun)"
+    func deletionSentences(multiple: Bool, ofGroup: Bool = false) -> [String] {
+        messages(multiple: multiple, ofGroup: ofGroup).map(\.inAppLanguage)
+    }
+
+    /// The same in Chinese, as the `rabbo` command answers.
+    func messages(multiple: Bool, ofGroup: Bool = false) -> [String] {
+        let this = ofGroup ? "此策略组" : multiple ? "这些节点" : "此节点"
         var sentences: [String] = []
         if !apps.isEmpty {
             sentences.append("\(Self.listed(apps.map(\.displayName))) 使用\(this)，删除后会被拦截。")
@@ -123,7 +128,7 @@ struct NodeReferences: Equatable, Sendable {
             let names = rules.map { use -> String in
                 switch use.place {
                 case .custom(let text): return text
-                case .ruleSet(let name): return DefaultProfile.ruleSetTitles[name] ?? name
+                case .ruleSet(let name): return ProxyDefaults.routes.first { $0.name == name }?.title ?? name
                 case .final: return "其他流量"
                 case .imported: return "导入的规则"
                 }
@@ -140,7 +145,7 @@ struct NodeReferences: Equatable, Sendable {
     /// `A、B、C、D 等 6 项`: a long list stays a sentence.
     private static func listed(_ names: [String]) -> String {
         let shown = names.prefix(4).joined(separator: "、")
-        return names.count > 4 ? shown + " 等 \(names.count) 项" : shown
+        return names.count > 4 ? "\(shown) 等 \(names.count) 项" : shown
     }
 }
 
@@ -179,7 +184,7 @@ enum NodeEdit {
     }
 
     /// 重命名…'s footnote, shown when the profile has groups that take nodes by name (a region group's filter).
-    static let renameFootnote = "地区分组按名称匹配，改名可能换组。"
+    static let renameFootnote = String(localized: "地区分组按名称匹配，改名可能换组。")
 
     static func hasNameMatchedGroups(_ profile: RoutingProfile?) -> Bool {
         profile?.groups.contains { $0.filter != nil && $0.filter != RoutingProfile.allNodesFilter } == true

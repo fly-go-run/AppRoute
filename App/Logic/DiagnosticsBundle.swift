@@ -113,19 +113,19 @@ enum DiagnosticsBundle {
 
     private static func summary(_ input: Input) -> String {
         let (counts, _) = nodeList(input.shareLinks)
-        let nodeLine = counts.isEmpty ? "无" : counts.map { "\($0.label) \($0.count)" }.joined(separator: "，")
+        let nodeLine = counts.isEmpty ? String(localized: "无") : counts.map { "\($0.label) \($0.count)" }.joined(separator: String(localized: "，"))
         let hasDiagnostics = input.networkDiagnostics.flatMap(NetworkDiagnosticCodec.exportData) != nil
             || input.dnsNetworkDiagnostics.flatMap(NetworkDiagnosticCodec.exportData) != nil
-        return """
+        return String(localized: """
         Rabbo \(input.appVersion) (\(input.appBuild))
-        内核: \(input.coreVersion ?? "未运行")
+        内核: \(input.coreVersion ?? String(localized: "未运行"))
         macOS: \(input.macOSVersion)
         系统扩展: \(input.extensionState.settingsLine)
         连接状态: \(input.proxyStatus)
         节点: \(counts.reduce(0) { $0 + $1.count }) 个（\(nodeLine)）
-        网络诊断: \(hasDiagnostics ? "已附带，指标含义见 network-diagnostics-readme.txt" : "无可读记录（可能是旧版本、未启用、已过保留期或文件不可读）；不代表没有发生网络故障")
+        网络诊断: \(hasDiagnostics ? String(localized: "已附带，指标含义见 network-diagnostics-readme.txt") : String(localized: "无可读记录（可能是旧版本、未启用、已过保留期或文件不可读）；不代表没有发生网络故障"))
 
-        """
+        """)
     }
 
     private struct StatusFile: Encodable {
@@ -189,7 +189,7 @@ enum DiagnosticsBundle {
 
     private static func nodes(_ shareLinks: String) -> String {
         let (counts, names) = nodeList(shareLinks)
-        guard !names.isEmpty else { return "无节点\n" }
+        guard !names.isEmpty else { return String(localized: "无节点\n") }
         var lines = counts.map { "\($0.label): \($0.count)" }
         lines.append("")
         lines += names.map { "\($0.label)\t\($0.name)" }

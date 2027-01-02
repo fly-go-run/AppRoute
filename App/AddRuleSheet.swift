@@ -83,9 +83,9 @@ struct AddRuleSheet: View {
     private var validationMessage: String? {
         if host != nil {
             let text = domain.trimmingCharacters(in: .whitespaces)
-            if text.isEmpty { return "填写域名" }
-            if !UserRules.isValid(domain: text) { return "域名不含协议、端口和路径，如 example.com" }
-            return RulesDocument.Rule.isSafe(target: target) ? nil : "目标名称无法用于规则"
+            if text.isEmpty { return String(localized: "填写域名") }
+            if !UserRules.isValid(domain: text) { return String(localized: "域名不含协议、端口和路径，如 example.com") }
+            return RulesDocument.Rule.isSafe(target: target) ? nil : String(localized: "目标名称无法用于规则")
         }
         return RulesDocument.Rule.validationMessage(kind: kind, value: value, target: target, note: note)
     }
@@ -97,9 +97,9 @@ struct AddRuleSheet: View {
     private func label(_ scope: UserRules.Scope) -> String {
         let host = host ?? ""
         switch scope {
-        case .hostAndSubdomains: return "域名及子域名"
-        case .exactHost: return "仅此域名"
-        case .wholeSite: return "整个站点（\(UserRules.value(for: .wholeSite, host: host) ?? host)）"
+        case .hostAndSubdomains: return String(localized: "域名及子域名")
+        case .exactHost: return String(localized: "仅此域名")
+        case .wholeSite: return String(localized: "整个站点（\(UserRules.value(for: .wholeSite, host: host) ?? host)）")
         }
     }
 
@@ -118,12 +118,12 @@ struct AddRuleSheet: View {
                     Picker("类型", selection: $kind) {
                         ForEach(RulesDocument.Kind.allCases) { Text($0.label).tag($0) }
                     }
-                    TextField("内容", text: $value, prompt: Text(kind.placeholder))
+                    TextField(String(localized: "内容|value", defaultValue: "内容"), text: $value, prompt: Text(kind.placeholder))
                         .autocorrectionDisabled()
                 }
                 // Only after something was typed: an untouched empty field is not an error.
                 if let validationMessage, !inputIsEmpty {
-                    Text(validationMessage).font(.callout).foregroundStyle(.red)
+                    Text(validationMessage.inAppLanguage).font(.callout).foregroundStyle(.red)
                 }
                 Picker("目标", selection: Binding(get: { target }, set: { target = $0; targetTouched = true })) {
                     Text("直连").tag(RoutingRules.direct)

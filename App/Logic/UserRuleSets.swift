@@ -68,18 +68,18 @@ enum UserRuleSets {
     /// The type and format menus, as the sheet words them.
     static func typeLabel(_ behavior: RoutingProfile.RuleSet.Behavior) -> String {
         switch behavior {
-        case .domain: return "域名"
+        case .domain: return String(localized: "域名")
         case .ipcidr: return "IP"
-        case .classical: return "规则"
+        case .classical: return String(localized: "规则")
         }
     }
 
     static func formatLabel(_ format: RoutingProfile.RuleSet.Format) -> String {
         switch format {
         case .yaml: return "YAML"
-        case .text: return "文本"
+        case .text: return String(localized: "文本")
         case .mrs: return "MRS"
-        case .list: return "小火箭 .list"
+        case .list: return String(localized: "小火箭 .list")
         }
     }
 
@@ -117,7 +117,7 @@ enum UserRuleSets {
             base = String(base.unicodeScalars.map { ", \t\r\n/".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) ? "-" : Character($0) })
             base = base.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
         }
-        if base.isEmpty { base = "规则集" }
+        if base.isEmpty { base = String(localized: "规则集|one", defaultValue: "规则集") }
         base = String(base.prefix(48))
         var name = base
         var counter = 2

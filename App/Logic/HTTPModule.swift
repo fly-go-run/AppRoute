@@ -55,13 +55,13 @@ struct HTTPModule: Codable, Equatable, Sendable {
 
     var scriptCount: Int { rules.filter { $0.action == "script" }.count }
     var summary: String {
-        var lines = rules.isEmpty ? [String]() : ["\(rules.count) 条 HTTP 操作，经本地代理端口"]
+        var lines = rules.isEmpty ? [String]() : [String(localized: "\(rules.count) 条 HTTP 操作，经本地代理端口")]
         if !http.isEmpty { lines.append("HTTP  \(http.joined(separator: ", "))") }
-        if !https.isEmpty { lines.append("HTTPS 调试  \(https.joined(separator: ", "))") }
-        if scriptCount > 0 { lines.append("\(scriptCount) 个脚本可读取并修改匹配的内容") }
-        if !networkHosts.isEmpty { lines.append("允许任务收发 HTTPS 数据  " + networkHosts.joined(separator: ", ")) }
-        if jobs.contains(where: \.webView) { lines.append("前台运行 WebView 脚本") }
-        if !jobs.isEmpty { lines.append("任务与面板  " + jobs.map(\.name).joined(separator: ", ")) }
+        if !https.isEmpty { lines.append(String(localized: "HTTPS 调试  \(https.joined(separator: ", "))")) }
+        if scriptCount > 0 { lines.append(String(localized: "\(scriptCount) 个脚本可读取并修改匹配的内容")) }
+        if !networkHosts.isEmpty { lines.append(String(localized: "允许任务收发 HTTPS 数据  \(networkHosts.joined(separator: ", "))")) }
+        if jobs.contains(where: \.webView) { lines.append(String(localized: "前台运行 WebView 脚本")) }
+        if !jobs.isEmpty { lines.append(String(localized: "任务与面板  \(jobs.map(\.name).joined(separator: ", "))")) }
         return lines.joined(separator: "\n")
     }
 

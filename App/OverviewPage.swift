@@ -166,12 +166,12 @@ private struct OverviewHealthSection: View {
     var body: some View {
         if check.isShown {
             let exit = OverviewProbeExit(controller: controller, nodes: nodes, isActive: isActive)
-            OverviewSection(title: "网络诊断") {
+            OverviewSection(title: String(localized: "网络诊断")) {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
                         Text("系统 DNS").help("通过 macOS 解析 captive.apple.com")
                         Spacer(minLength: 8)
-                        Text(check.dns?.text ?? "检查中").foregroundStyle(.secondary)
+                        Text(check.dns?.text ?? String(localized: "检查中")).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 12)
                     .frame(minHeight: 40)
@@ -398,7 +398,7 @@ private struct OverviewExitTile: View {
     var body: some View {
         TileLines {
             HStack(spacing: 4) {
-                Text(content.groupLabel ?? "出口")
+                Text(content.groupLabel ?? String(localized: "出口"))
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
         } value: {
@@ -414,7 +414,7 @@ private struct OverviewExitTile: View {
             }
         } footer: {
             if content.isStopped {
-                StatusBadge(word: "已停止", help: content.groupLabel == nil ? "开启后直连" : "开启后使用这个节点")
+                StatusBadge(word: String(localized: "已停止"), help: content.groupLabel == nil ? String(localized: "开启后直连") : String(localized: "开启后使用这个节点"))
             } else if let delay = content.delay, delay != .unknown {
                 DelayText(state: delay, outdatedAt: content.delayOutdatedAt)
             }
@@ -435,7 +435,7 @@ private struct OverviewNetworkTile: View {
         let rates = traffic.rates
         TileLines {
             Label {
-                Text(network?.name ?? "无网络")
+                Text(network?.name ?? String(localized: "无网络"))
             } icon: {
                 Image(systemName: network == nil ? "wifi.slash" : (network?.isWiFi == true ? "wifi" : "network"))
             }
@@ -549,9 +549,9 @@ private struct OverviewWeekCard: View {
 
     var body: some View {
         if let week = controller.trafficWeek {
-            OverviewSection(title: "最近 7 天代理", trailing: ByteText.format(week.proxy)) {
+            OverviewSection(title: String(localized: "最近 7 天代理"), trailing: ByteText.format(week.proxy)) {
                 HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(week.days) { day in column(day, share: week.share(of: day)) }
+                    ForEach(week.days) { day in column(day, share: week.share(of: day), isToday: day.id == week.days.last?.id) }
                 }
                 .padding(.horizontal, 4)
                 .padding(.vertical, 12)
@@ -559,13 +559,13 @@ private struct OverviewWeekCard: View {
         }
     }
 
-    private func column(_ day: TrafficWeek.Day, share: Double) -> some View {
+    private func column(_ day: TrafficWeek.Day, share: Double, isToday: Bool) -> some View {
         VStack(spacing: 4) {
             Text(day.proxy > 0 ? ByteText.format(day.proxy) : " ").monospacedDigit().foregroundStyle(.secondary)
             Capsule()
                 .fill(Color.accentColor)
                 .frame(width: 18, height: day.proxy > 0 ? max(6, Self.barHeight * share) : 0)
-            Text(day.label).foregroundStyle(day.label == "今天" ? .primary : .secondary)
+            Text(day.label).foregroundStyle(isToday ? .primary : .secondary)
         }
         .font(.system(size: 11))
         .lineLimit(1)
@@ -594,14 +594,14 @@ private struct OverviewServicesCard: View {
         let shown = visibleGroups(nodes, serving: controller.isCoreServing(visible: isActive))
         let rows = ServiceRouting.featured(from: ServiceRouting.rows(shown.groups, profile: controller.configuration.profile))
         if !rows.isEmpty {
-            OverviewSection(title: "常用分流") {
+            OverviewSection(title: String(localized: "常用分流")) {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { CalmDivider(inset: 12) }
                         ChevronRow(inset: 12, minHeight: 40, action: { nav.showServiceRouting(focus: row.name) }, trailing: {
                             Text(row.label).lineLimit(1).truncationMode(.middle)
                         }) {
-                            Text(row.name).lineLimit(1)
+                            Text(ProxyTypeLabel.displayName(row.name)).lineLimit(1)
                         }
                         .help(row.resolvedHelp ?? row.label)
                     }
@@ -691,7 +691,7 @@ private struct OverviewNowCard: View {
                 if case let .flowing(list) = traffic.flow {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(list.groups.enumerated()), id: \.element.id) { index, group in
-                            OverviewExitGroup(group: group, title: index == 0 ? "最近 1 分钟" : nil) { nav.showConnections(filter: $0) }
+                            OverviewExitGroup(group: group, title: index == 0 ? String(localized: "最近 1 分钟") : nil) { nav.showConnections(filter: $0) }
                         }
                         if let blocked = traffic.blocked {
                             blockedRow(blocked).surface()
@@ -701,9 +701,9 @@ private struct OverviewNowCard: View {
                     // Only what was blocked.
                     if let blocked = traffic.blocked { blockedRow(blocked).surface() }
                 } else {
-                    OverviewSection(title: "最近 1 分钟") {
+                    OverviewSection(title: String(localized: "最近 1 分钟")) {
                         VStack(spacing: 0) {
-                            word(traffic.flow == .unavailable ? "数据不可用" : "暂无流量")
+                            word(traffic.flow == .unavailable ? String(localized: "数据不可用") : String(localized: "暂无流量"))
                             if let blocked = traffic.blocked {
                                 CalmDivider(inset: 12)
                                 blockedRow(blocked)
@@ -816,7 +816,7 @@ private struct OverviewSubscriptions: View {
     let rows: [SubscriptionRow]
 
     var body: some View {
-        OverviewSection(title: "订阅") {
+        OverviewSection(title: String(localized: "订阅")) {
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { CalmDivider(inset: 12) }
@@ -846,7 +846,7 @@ private struct OverviewEventsCard: View {
         let events = controller.sessionEvents.records
         let rows = OverviewEvents.rows(problems: problems.problems, events: events, now: Date())
         if !rows.isEmpty {
-            OverviewSection(title: "最近动态") {
+            OverviewSection(title: String(localized: "最近动态")) {
                 VStack(spacing: 0) {
                     let timeWidth = rows.contains { $0.time.map { !Calendar.current.isDateInToday($0) } ?? false } ? 88.0 : 44.0
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -875,9 +875,9 @@ private struct OverviewEventsCard: View {
                 }
             }
             .frame(width: timeWidth, alignment: .leading)
-            Text(row.text)
+            Text(row.text.inAppLanguage)
                 .lineLimit(2)
-                .help(row.help ?? "")
+                .help(row.help?.inAppLanguage ?? "")
             Spacer(minLength: 8)
             if let action = row.action {
                 Button(action.title) { perform(action) }
@@ -893,7 +893,7 @@ private struct OverviewEventsCard: View {
     /// The time of day; `昨天` before it for an event of the last 24 hours that is not from today.
     private static func timeText(_ time: Date) -> String {
         let clock = time.formatted(.dateTime.hour().minute())
-        return Calendar.current.isDateInToday(time) ? clock : "昨天 " + clock
+        return Calendar.current.isDateInToday(time) ? clock : String(localized: "昨天 \(clock)")
     }
 
     private func perform(_ action: OverviewEventRow.Action) {

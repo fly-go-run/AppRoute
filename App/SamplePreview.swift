@@ -3,18 +3,24 @@ import Foundation
 /// The fixture's answer to a route preview (`--fixture sample`): the shapes the real extension returns for the sample policies, so
 /// the 连接 page can be reviewed without an extension. Not a model of the rules.
 enum SamplePreview {
+    /// A dry run (AG1): two of a dozen hosts would leave elsewhere.
+    static let candidate = CandidatePreview(sampled: 12, moves: [
+        .init(host: "api.openai.com", process: "codex", network: "tcp", from: "日本 Hysteria2", to: "香港 Reality"),
+        .init(host: "github.com", process: "git", network: "tcp", from: "日本 Hysteria2", to: "香港 Reality"),
+    ])
+
     static func result(for request: RoutePreviewRequest) -> RoutePreviewResult {
         if request.host.hasPrefix("192.168.") || request.host.hasPrefix("10."), request.network == "tcp" {
             return RoutePreviewResult(handling: .direct, reason: FlowReason.localNetwork)
         }
         if request.identity?.bundleIdentifier == "com.google.Chrome" {
             return RoutePreviewResult(handling: .core, rule: "InUser", rulePayload: "com.google.Chrome",
-                                      chain: ["流媒体 · 可回退", "流媒体", "日本 Hysteria2"], outcome: "proxy")
+                                      chain: ["流媒体 · 可回退", "流媒体", "日本 Hysteria2".sample], outcome: "proxy")
         }
         if request.host.hasSuffix(".cn") || request.host.hasSuffix("baidu.com") {
             return RoutePreviewResult(handling: .core, rule: "GeoIP", rulePayload: "CN", chain: ["DIRECT"], outcome: "direct")
         }
-        return RoutePreviewResult(handling: .core, rule: "Match", chain: ["节点选择", "香港 Reality"], outcome: "proxy")
+        return RoutePreviewResult(handling: .core, rule: "Match", chain: ["节点选择", "香港 Reality".sample], outcome: "proxy")
     }
 }
 

@@ -58,12 +58,12 @@ actor SampleController: ControllerAPI {
       "香港 01 · e5f6g7h8": {"name":"香港 01 · e5f6g7h8","type":"Vless","history":[]},
       "DIRECT": {"name":"DIRECT","type":"Direct","history":[]}
     }}
-    """
+    """.sample
 
     private static let testedDelays: [String: DelayResult] = [
-        "香港 Reality": .milliseconds(79), "香港 Hysteria2": .milliseconds(104), "日本 Hysteria2": .milliseconds(151),
-        "日本 Reality": .milliseconds(127), "新加坡 Reality": .milliseconds(742), "美国 Reality": .timeout,
-        "美国 Hysteria2": .milliseconds(238), "家宽 VLESS": .milliseconds(207), "美国 家宽": .milliseconds(259),
+        "香港 Reality".sample: .milliseconds(79), "香港 Hysteria2".sample: .milliseconds(104), "日本 Hysteria2".sample: .milliseconds(151),
+        "日本 Reality".sample: .milliseconds(127), "新加坡 Reality".sample: .milliseconds(742), "美国 Reality".sample: .timeout,
+        "美国 Hysteria2".sample: .milliseconds(238), "家宽 VLESS".sample: .milliseconds(207), "美国 家宽".sample: .milliseconds(259),
     ]
 
     init() {
@@ -80,10 +80,10 @@ actor SampleController: ControllerAPI {
         if LaunchOptions.showcase { keepWorkingNodes(in: &sample) }
         if LaunchOptions.legacyProfile { addLegacyRegionGroups(to: &sample) }
         if ProcessInfo.processInfo.arguments.contains("--unsupported-node") {
-            sample.proxies["香港 Reality"]?.unsupported = ["network", "tfo"]
-            sample.proxies["香港 Reality"]?.udp = false
-            sample.proxies["自动选择"]?.all?.removeAll { $0 == "香港 Reality" }
-            sample.proxies["自动选择"]?.now = "香港 Hysteria2"
+            sample.proxies["香港 Reality".sample]?.unsupported = ["network", "tfo"]
+            sample.proxies["香港 Reality".sample]?.udp = false
+            sample.proxies["自动选择"]?.all?.removeAll { $0 == "香港 Reality".sample }
+            sample.proxies["自动选择"]?.now = "香港 Hysteria2".sample
         }
         return sample
     }
@@ -93,9 +93,9 @@ actor SampleController: ControllerAPI {
         RememberedGroups(live: sampleResponse().policyGroups())
     }
 
-    private static let subscriptionNodes = ["香港 01 · a1b2c3d4", "香港 02 · a1b2c3d4", "日本 01 · a1b2c3d4", "日本 02 · a1b2c3d4",
-                                            "新加坡 01 · a1b2c3d4", "美国 01 · a1b2c3d4", "台北 01 · e5f6g7h8", "首尔 01 · e5f6g7h8",
-                                            "香港 01 · e5f6g7h8"]
+    private static let subscriptionNodes = ["香港 01 · a1b2c3d4".sample, "香港 02 · a1b2c3d4".sample, "日本 01 · a1b2c3d4".sample, "日本 02 · a1b2c3d4".sample,
+                                            "新加坡 01 · a1b2c3d4".sample, "美国 01 · a1b2c3d4".sample, "台北 01 · e5f6g7h8".sample, "首尔 01 · e5f6g7h8".sample,
+                                            "香港 01 · e5f6g7h8".sample]
 
     /// The core lists every node, the subscriptions' too, in 节点选择 and 自动选择 (the literal above has the stored nodes only), so
     /// the page has enough nodes to be split by region.
@@ -147,7 +147,7 @@ actor SampleController: ControllerAPI {
 
     /// `--showcase`: leaves out the nodes that show a problem and gives the slow ones an ordinary delay.
     private static func keepWorkingNodes(in response: inout ProxiesResponse) {
-        for name in response.proxies.keys where name.hasSuffix("e5f6g7h8") || name.hasPrefix("备用 家宽") || name.hasPrefix("美国 家宽") {
+        for name in response.proxies.keys where name.hasSuffix("e5f6g7h8") || name.hasPrefix("备用 家宽".sample) || name.hasPrefix("美国 家宽".sample) {
             response.proxies[name] = nil
         }
         for (name, entry) in response.proxies {
@@ -155,10 +155,10 @@ actor SampleController: ControllerAPI {
             let kept = members.filter { response.proxies[$0] != nil }
             response.proxies[name]?.all = kept
         }
-        for (name, delay) in ["新加坡 Reality": 118, "美国 Reality": 196, "美国 Hysteria2": 174] {
+        for (name, delay) in ["新加坡 Reality".sample: 118, "美国 Reality".sample: 196, "美国 Hysteria2".sample: 174] {
             response.proxies[name]?.history = [ProxyEntry.Sample(time: "2026-10-07T10:00:00Z", delay: delay)]
         }
-        response.proxies["Claude"]?.now = "美国 Hysteria2"
+        response.proxies["Claude"]?.now = "美国 Hysteria2".sample
     }
 
     /// `--single-source`: the same nodes without a subscription behind them, named as the user would name their own, so one source
@@ -166,7 +166,7 @@ actor SampleController: ControllerAPI {
     private static func addOwnNodes(to response: inout ProxiesResponse) {
         // The second subscription's 香港 01 would repeat the first's name.
         let own = subscriptionNodes.map { name in
-            (name, name == "香港 01 · e5f6g7h8" ? "香港 03" : name.components(separatedBy: " · ")[0])
+            (name, name == "香港 01 · e5f6g7h8".sample ? "香港 03".sample : name.components(separatedBy: " · ")[0])
         }
         for (old, new) in own {
             guard var entry = response.proxies[old] else { continue }
@@ -207,12 +207,12 @@ actor SampleController: ControllerAPI {
 
     /// What an older profile still has (`--legacy-profile`): the default's former region url-test groups.
     private static let legacyRegionGroups: [(String, [String])] = [
-        ("香港节点", ["香港 Reality", "香港 Hysteria2", "香港 01 · a1b2c3d4", "香港 02 · a1b2c3d4", "香港 01 · e5f6g7h8"]),
-        ("台湾节点", ["台北 01 · e5f6g7h8"]),
-        ("日本节点", ["日本 Hysteria2", "日本 Reality", "日本 01 · a1b2c3d4", "日本 02 · a1b2c3d4"]),
-        ("新加坡节点", ["新加坡 Reality", "新加坡 01 · a1b2c3d4"]),
-        ("韩国节点", ["首尔 01 · e5f6g7h8"]),
-        ("美国节点", ["美国 Reality", "美国 Hysteria2", "美国 01 · a1b2c3d4"]),
+        ("香港节点", ["香港 Reality".sample, "香港 Hysteria2".sample, "香港 01 · a1b2c3d4".sample, "香港 02 · a1b2c3d4".sample, "香港 01 · e5f6g7h8".sample]),
+        ("台湾节点", ["台北 01 · e5f6g7h8".sample]),
+        ("日本节点", ["日本 Hysteria2".sample, "日本 Reality".sample, "日本 01 · a1b2c3d4".sample, "日本 02 · a1b2c3d4".sample]),
+        ("新加坡节点", ["新加坡 Reality".sample, "新加坡 01 · a1b2c3d4".sample]),
+        ("韩国节点", ["首尔 01 · e5f6g7h8".sample]),
+        ("美国节点", ["美国 Reality".sample, "美国 Hysteria2".sample, "美国 01 · a1b2c3d4".sample]),
     ]
 
     private static func addLegacyRegionGroups(to response: inout ProxiesResponse) {
@@ -268,9 +268,9 @@ actor SampleController: ControllerAPI {
     static let sampleQualities: [String: NodeQuality] = {
         let launch = Int64(SampleFlows.launch.timeIntervalSince1970 * 1000) - 3 * 60_000
         return [
-            "香港 Reality": NodeQuality(attempts: 5, succeeded: 5, medianDelay: 79, minDelay: 74, maxDelay: 88, jitter: 5,
+            "香港 Reality".sample: NodeQuality(attempts: 5, succeeded: 5, medianDelay: 79, minDelay: 74, maxDelay: 88, jitter: 5,
                                         downloadBytes: 10_485_760, downloadDurationMs: 845, downloadBps: 12_409_183, measuredAt: launch),
-            "日本 Reality": NodeQuality(attempts: 5, succeeded: 4, medianDelay: 127, minDelay: 112, maxDelay: 168, jitter: 22,
+            "日本 Reality".sample: NodeQuality(attempts: 5, succeeded: 4, medianDelay: 127, minDelay: 112, maxDelay: 168, jitter: 22,
                                         downloadBytes: 5_242_880, downloadDurationMs: 2480, downloadBps: 2_114_064, measuredAt: launch),
         ]
     }()
@@ -281,23 +281,23 @@ actor SampleController: ControllerAPI {
         let home = NodeLine.Station(name: "本地网络", rtt: 8, hops: ["192.168.100.1", "192.168.1.1", "100.84.0.1"])
         func server(_ name: String, _ rtt: Int?, _ address: String) -> NodeLine.Station { .init(name: name, rtt: rtt, hops: [address]) }
         func cn2(_ host: String) -> NodeLine {
-            NodeLine(line: "CN2 GIA", isp: "电信", rtt: 159, stations: [
-                home, .init(name: "电信 CN2", rtt: 170, hops: ["59.43.46.82", "59.43.130.206", "59.43.246.118", "59.43.88.88"]),
+            NodeLine(line: "CN2 GIA", isp: "电信".sample, rtt: 159, stations: [
+                home, .init(name: "电信 CN2".sample, rtt: 170, hops: ["59.43.46.82", "59.43.130.206", "59.43.246.118", "59.43.88.88"]),
                 server(host, 159, "198.51.100.28")], measuredAt: launch)
         }
-        let telecom163 = NodeLine(line: "163", isp: "电信", rtt: 194, stations: [
-            home, .init(name: "电信 163", rtt: 180, hops: ["202.97.61.222", "202.97.89.146"]),
-            .init(name: "境外", rtt: 180, hops: ["4.15.125.53", "4.69.219.206"]), server("jp2.example.com", 194, "203.0.113.209")], measuredAt: launch)
-        let relay = NodeLine(line: "国内中转", isp: "电信", rtt: 31, stations: [
-            home, .init(name: "电信 163", rtt: 24, hops: ["202.97.12.34"]), server("sg.example.com", 31, "47.100.1.1")], measuredAt: launch)
-        let taken = NodeLine(line: NodeLine.takeover, isp: "电信", rtt: 157, stations: [
-            home, .init(name: "电信 CN2", rtt: 160, hops: ["59.43.246.118"]), server("us.example.com", 157, "203.0.113.7")], measuredAt: launch)
+        let telecom163 = NodeLine(line: "163", isp: "电信".sample, rtt: 194, stations: [
+            home, .init(name: "电信 163".sample, rtt: 180, hops: ["202.97.61.222", "202.97.89.146"]),
+            .init(name: "境外".sample, rtt: 180, hops: ["4.15.125.53", "4.69.219.206"]), server("jp2.example.com", 194, "203.0.113.209")], measuredAt: launch)
+        let relay = NodeLine(line: "国内中转".sample, isp: "电信".sample, rtt: 31, stations: [
+            home, .init(name: "电信 163".sample, rtt: 24, hops: ["202.97.12.34"]), server("sg.example.com", 31, "47.100.1.1")], measuredAt: launch)
+        let taken = NodeLine(line: NodeLine.takeover, isp: "电信".sample, rtt: 157, stations: [
+            home, .init(name: "电信 CN2".sample, rtt: 160, hops: ["59.43.246.118"]), server("us.example.com", 157, "203.0.113.7")], measuredAt: launch)
         let unknown = NodeLine(line: NodeLine.unknown, isp: nil, rtt: 238, stations: [home, server("us2.example.com", 238, "198.51.100.9")], measuredAt: launch)
         return [
-            "香港 Reality": cn2("hk.example.com"), "香港 Hysteria2": cn2("hk2.example.com"), "日本 Reality": telecom163, "新加坡 Reality": relay,
-            "美国 Reality": LaunchOptions.showcase ? unknown : taken, "美国 Hysteria2": unknown,
+            "香港 Reality".sample: cn2("hk.example.com"), "香港 Hysteria2".sample: cn2("hk2.example.com"), "日本 Reality".sample: telecom163, "新加坡 Reality".sample: relay,
+            "美国 Reality".sample: LaunchOptions.showcase ? unknown : taken, "美国 Hysteria2".sample: unknown,
             // A chained node's path is its entry's (香港 Reality): the same server, so the same stations.
-            "家宽 VLESS": cn2("hk.example.com"),
+            "家宽 VLESS".sample: cn2("hk.example.com"),
         ]
     }()
 

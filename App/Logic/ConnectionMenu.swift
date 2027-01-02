@@ -33,20 +33,20 @@ enum ConnectionMenu {
         let bundlePath = single.flatMap { Self.bundlePath(of: $0.app) }
 
         var items: [ConnectionMenuItem] = []
-        if let hosts { items.append(.action(title: "拷贝域名", .copy(hosts))) }
-        if let endpoints { items.append(.action(title: "拷贝远端地址", .copy(endpoints))) }
+        if let hosts { items.append(.action(title: String(localized: "拷贝域名"), .copy(hosts))) }
+        if let endpoints { items.append(.action(title: String(localized: "拷贝远端地址"), .copy(endpoints))) }
         if let single, match != nil || pathOffer != nil || canAddRule || canFilter {
             items.append(.separator)
             if let match {
-                items.append(.action(title: "更改「\(single.app.name)」的策略…", .showApp(id: AppList.id(for: match))))
+                items.append(.action(title: String(localized: "更改「\(single.app.name)」的策略…"), .showApp(id: AppList.id(for: match))))
             }
             if let pathOffer { items.append(.action(title: pathOffer.title, .setPath(pathOffer))) }
-            if canAddRule, let ruleHost { items.append(.action(title: "为此域名添加规则…", .addRule(host: ruleHost))) }
-            if canFilter { items.append(.action(title: "只看此应用", .filterApp(single.app))) }
+            if canAddRule, let ruleHost { items.append(.action(title: String(localized: "为此域名添加规则…"), .addRule(host: ruleHost))) }
+            if canFilter { items.append(.action(title: String(localized: "只看此应用"), .filterApp(single.app))) }
         }
         if let bundlePath {
             items.append(.separator)
-            items.append(.action(title: "在访达中显示应用", .revealInFinder(path: bundlePath)))
+            items.append(.action(title: String(localized: "在访达中显示应用"), .revealInFinder(path: bundlePath)))
         }
         return tidy(items)
     }

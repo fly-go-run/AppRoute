@@ -34,7 +34,13 @@ fn gateway_of(name: &str, yaml: &str) -> (Gateway, crate::Core, Arc<Policy>) {
     cfg.home_dir = std::env::temp_dir().join(format!("rabbo-agent-{name}-{}", std::process::id()));
     cfg.normalize().unwrap();
     let loaded = cfg.compile("rule").unwrap();
-    let gateway = Gateway::new("unused".into(), loaded.cfg, &loaded.policy).unwrap();
+    let gateway = Gateway::new(
+        "unused".into(),
+        loaded.cfg,
+        Default::default(),
+        &loaded.policy,
+    )
+    .unwrap();
     let core = crate::Core::start_policy(loaded.policy, None).unwrap();
     let p = core.state.policy.read().unwrap().clone();
     (gateway, core, p)
@@ -192,9 +198,9 @@ fn answers_hold_the_configuration_without_its_secrets() {
     assert_eq!(
         devices["data"]["items"],
         json!([
-            {"name":"tv","address":"192.0.2.5","policy":"direct","target":null,"strict":false},
-            {"name":"TV","address":"192.0.2.6","policy":"follow","target":null,"strict":false},
-            {"name":"lab","address":"192.0.2.0/24","policy":"proxy","target":"media","strict":true}
+            {"name":"tv","address":"192.0.2.5","policy":"direct","target":null,"strict":false,"managed":false},
+            {"name":"TV","address":"192.0.2.6","policy":"follow","target":null,"strict":false,"managed":false},
+            {"name":"lab","address":"192.0.2.0/24","policy":"proxy","target":"media","strict":true,"managed":false}
         ])
     );
     let twice = ask("connections", json!({"device":"tv"}));

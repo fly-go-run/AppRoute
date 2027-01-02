@@ -1,10 +1,17 @@
 //! What `rabbod ctl` asks the running daemon (AG1, docs/specs/
 //! AG1-agent-access.md): `POST /ctl` with the request line the macOS command
-//! sends its app, answered with the same object. Reads only. A field is
+//! sends its app, answered with the same object. What a write does is in
+//! `edits`, `effect` and `changes`. A field is
 //! written here by name or it is not in the output: servers, SNI, links,
 //! subscription addresses and the secret have no place to come from, and
 //! everything that is not a fixed token goes through `clean`.
-use super::{config::Entry, gateway::Gateway, monitor, Table};
+use super::{
+    changes::Options,
+    config::Entry,
+    edits::{word, Write},
+    gateway::{of, Gateway},
+    monitor, Table,
+};
 use crate::{
     engine::State,
     group::Target,
@@ -32,6 +39,8 @@ pub(super) struct Failure {
     hint: Option<String>,
     /// Only for `ambiguous`: each can be given back as the argument.
     candidates: Vec<String>,
+    /// The change it is about.
+    change: Option<String>,
 }
 
 impl Failure {
@@ -41,7 +50,12 @@ impl Failure {
             message: message.into(),
             hint: Some(hint.into()),
             candidates: Vec::new(),
+            change: None,
         }
+    }
+    pub fn about(mut self, change: &str) -> Self {
+        self.change = Some(change.into());
+        self
     }
     fn usage(message: &str, command: &Command) -> Self {
         Self::new("bad_request", message, &command.usage())
@@ -51,77 +65,262 @@ impl Failure {
         if !self.candidates.is_empty() {
             error["candidates"] = json!(self.candidates)
         }
+        if let Some(change) = &self.change {
+            error["change"] = json!(change)
+        }
         json!({"ok":false,"error":error})
+    }
+}
+
+/// The D4 answer: what only the owner may change on a router, where nobody
+/// can be asked.
+pub(super) fn confirm(message: &str, hint: &str) -> Failure {
+    Failure::new("needs_confirmation", message, hint)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Kind {
+    Text,
+    Switch,
+    /// A whole number in this range.
+    Number(u64, u64),
+    /// One of these.
+    OneOf(&'static [&'static str]),
+    /// May be given several times.
+    List,
+}
+
+/// An argument or an option: the same word names it on the wire.
+pub(super) struct Field {
+    pub name: &'static str,
+    label: &'static str,
+    pub kind: Kind,
+}
+const fn field(name: &'static str, label: &'static str, kind: Kind) -> Field {
+    Field { name, label, kind }
+}
+impl Field {
+    fn form(&self) -> String {
+        match self.kind {
+            Kind::Switch => String::new(),
+            Kind::OneOf(_) => self.label.into(),
+            _ => format!("<{}>", self.label),
+        }
     }
 }
 
 /// One command: what `help` prints and what both ends accept.
 pub(super) struct Command {
+    /// One word, or two: `rule add`.
     pub name: &'static str,
-    /// Its name on the wire and in the usage line.
-    pub argument: Option<(&'static str, &'static str)>,
-    /// The same, `None` for a switch.
-    pub options: &'static [(&'static str, Option<&'static str>)],
+    pub arguments: &'static [Field],
+    options: &'static [Field],
+    /// Takes `--dry-run` and `--window`.
+    writes: bool,
     pub summary: &'static str,
 }
 
-const DEVICE: (&str, Option<&str>) = ("device", Some("设备"));
-const LIMIT: (&str, Option<&str>) = ("limit", Some("条数"));
-const fn plain(name: &'static str, summary: &'static str) -> Command {
+const DEVICE: Field = field("device", "设备", Kind::Text);
+const LIMIT: Field = field("limit", "条数", Kind::Number(1, MAX_LIMIT as u64));
+const WINDOW: u64 = 180;
+const WRITE: &[Field] = &[
+    field("dry-run", "", Kind::Switch),
+    field("window", "秒", Kind::Number(30, 600)),
+];
+const RULE: Field = field("rule", "规则", Kind::Text);
+const AT: Field = field("at", "位置", Kind::Number(1, 100_000));
+const NAME: Field = field("name", "名称", Kind::Text);
+const CHANGE: Field = field("change", "改动", Kind::Text);
+const GROUP_TYPE: Field = field(
+    "type",
+    "select|url-test|fallback",
+    Kind::OneOf(&["select", "url-test", "fallback"]),
+);
+
+const fn ask(
+    name: &'static str,
+    arguments: &'static [Field],
+    options: &'static [Field],
+    summary: &'static str,
+) -> Command {
     Command {
         name,
-        argument: None,
-        options: &[],
+        arguments,
+        options,
+        writes: false,
+        summary,
+    }
+}
+const fn change(
+    name: &'static str,
+    arguments: &'static [Field],
+    options: &'static [Field],
+    summary: &'static str,
+) -> Command {
+    Command {
+        name,
+        arguments,
+        options,
+        writes: true,
         summary,
     }
 }
 pub(super) const COMMANDS: &[Command] = &[
-    plain("guide", "给 Agent 的完整说明"),
-    plain("help", "命令列表"),
-    plain("version", "版本"),
-    plain("status", "接管、内核、网络、默认出口和问题"),
-    plain("nodes", "节点和延迟"),
-    plain("groups", "策略组、当前选择和成员"),
-    plain("rules", "严格目标、自定义规则和规则集"),
-    plain("subs", "订阅"),
-    plain("devices", "局域网设备和它们的策略"),
-    Command {
-        name: "connections",
-        argument: None,
-        options: &[DEVICE, ("host", Some("主机")), LIMIT],
-        summary: "当前连接",
-    },
-    Command {
-        name: "test",
-        argument: Some(("name", "节点或组")),
-        options: &[],
-        summary: "测延迟",
-    },
-    Command {
-        name: "why",
-        argument: Some(("target", "主机[:端口]")),
-        options: &[DEVICE, ("udp", None)],
-        summary: "这个目标怎么走、哪一步失败",
-    },
+    ask("guide", &[], &[], "给 Agent 的完整说明"),
+    ask("help", &[], &[], "命令列表"),
+    ask("version", &[], &[], "版本"),
+    ask("status", &[], &[], "接管、内核、网络、默认出口和问题"),
+    ask("nodes", &[], &[], "节点和延迟"),
+    ask("groups", &[], &[], "策略组、当前选择和成员"),
+    ask("rules", &[], &[], "严格目标、自定义规则和规则集"),
+    ask("subs", &[], &[], "订阅"),
+    ask("devices", &[], &[], "局域网设备和它们的策略"),
+    ask(
+        "connections",
+        &[],
+        &[DEVICE, field("host", "主机", Kind::Text), LIMIT],
+        "当前连接",
+    ),
+    ask(
+        "test",
+        &[field("name", "节点或组", Kind::Text)],
+        &[],
+        "测延迟",
+    ),
+    ask(
+        "why",
+        &[field("target", "主机[:端口]", Kind::Text)],
+        &[DEVICE, field("udp", "", Kind::Switch)],
+        "这个目标怎么走、哪一步失败",
+    ),
+    change(
+        "use",
+        &[
+            field("group", "组", Kind::Text),
+            field("member", "节点或组", Kind::Text),
+        ],
+        &[],
+        "在策略组里选一个节点",
+    ),
+    change(
+        "mode",
+        &[field(
+            "mode",
+            "rule|global|direct",
+            Kind::OneOf(&["rule", "global", "direct"]),
+        )],
+        &[],
+        "出站模式",
+    ),
+    change("rule add", &[RULE], &[AT], "加一条自定义规则，默认放最前"),
+    change("rule remove", &[RULE], &[], "删一条自定义规则"),
+    change("rule move", &[RULE, AT], &[], "移动一条自定义规则"),
+    change(
+        "group add",
+        &[NAME],
+        &[GROUP_TYPE, field("member", "节点或组", Kind::List)],
+        "加策略组",
+    ),
+    change(
+        "group edit",
+        &[NAME],
+        &[
+            GROUP_TYPE,
+            field("add", "节点或组", Kind::List),
+            field("drop", "节点或组", Kind::List),
+        ],
+        "改策略组的成员或类型",
+    ),
+    change("group remove", &[NAME], &[], "删策略组"),
+    change(
+        "device set",
+        &[
+            DEVICE,
+            field(
+                "policy",
+                "follow|direct|proxy|block",
+                Kind::OneOf(&["follow", "direct", "proxy", "block"]),
+            ),
+        ],
+        &[
+            field("target", "节点或组", Kind::Text),
+            field("strict", "on|off", Kind::OneOf(&["on", "off"])),
+        ],
+        "设备策略",
+    ),
+    ask(
+        "sub refresh",
+        &[field("sub", "订阅", Kind::Text)],
+        &[],
+        "更新订阅",
+    ),
+    ask("ruleset refresh", &[NAME], &[], "更新规则集"),
+    ask(
+        "keep",
+        &[CHANGE],
+        &[field("verify", "主机[:端口]", Kind::List)],
+        "新连接检查通过后保留改动",
+    ),
+    ask("revert", &[CHANGE], &[], "撤回还没保留的改动"),
+    change("undo", &[CHANGE], &[], "撤销已保留的改动"),
+];
+
+/// The Mac's commands that need the owner's yes whatever they say. Nobody
+/// can give it here, so they are known only to be refused (D4).
+const OWNERS: &[&str] = &[
+    "node add",
+    "node rename",
+    "node remove",
+    "sub add",
+    "sub edit",
+    "sub remove",
+    "ruleset add",
+    "ruleset edit",
+    "ruleset remove",
 ];
 
 impl Command {
-    pub fn named(name: &str) -> Result<&'static Self, Failure> {
-        COMMANDS.iter().find(|c| c.name == name).ok_or_else(|| {
+    /// The command of a line's first words, or of a request's name.
+    pub fn find(words: &[&str]) -> Result<&'static Self, Failure> {
+        let first = words.first().copied().unwrap_or_default();
+        let pair = words.iter().take(2).copied().collect::<Vec<_>>().join(" ");
+        if OWNERS.contains(&pair.as_str()) {
+            return Err(confirm(
+                "路由器上不能用命令改节点、订阅和规则集地址",
+                "请用户自己改 /etc/rabbod/config.yaml",
+            ));
+        }
+        let named = |name: &str| COMMANDS.iter().find(|c| c.name == name);
+        named(&pair).or_else(|| named(first)).ok_or_else(|| {
+            let near = COMMANDS.iter().map(|c| c.name);
+            let near = near.filter(|n| n.split_once(' ').is_some_and(|(a, _)| a == first));
+            let near = near.collect::<Vec<_>>().join("、");
             Failure::new(
                 "unknown_command",
                 "没有这个命令",
-                "运行 rabbod ctl help 查看命令",
+                &if near.is_empty() {
+                    "运行 rabbod ctl help 查看命令".into()
+                } else {
+                    format!("可用：{near}")
+                },
             )
         })
     }
+    pub fn options(&self) -> impl Iterator<Item = &'static Field> {
+        let common = if self.writes { WRITE } else { &[] };
+        self.options.iter().chain(common)
+    }
     pub fn usage(&self) -> String {
         let mut out = format!("rabbod ctl {}", self.name);
-        if let Some((_, label)) = self.argument {
-            out += &format!(" <{label}>")
+        for a in self.arguments {
+            out += &format!(" {}", a.form())
         }
-        for (name, label) in self.options {
-            out += &label.map_or(format!(" [--{name}]"), |l| format!(" [--{name} <{l}>]"))
+        for o in self.options() {
+            let form = format!("--{} {}", o.name, o.form());
+            out += &format!(" [{}]", form.trim_end());
+            if matches!(o.kind, Kind::List) {
+                out += "…"
+            }
         }
         out
     }
@@ -149,59 +348,178 @@ pub(super) enum Query {
         device: Option<String>,
         udp: bool,
     },
+    Write(Write, Options),
+    Keep {
+        change: String,
+        verify: Vec<(String, u16)>,
+    },
+    Revert(String),
+    RefreshSub(String),
+    RefreshSet(String),
+}
+
+/// A command's arguments, each checked as its field says.
+struct Args<'a> {
+    command: &'static Command,
+    args: &'a Map<String, Value>,
+}
+impl Args<'_> {
+    fn bad(&self, message: &str) -> Failure {
+        Failure::usage(message, self.command)
+    }
+    fn kind(&self, key: &str) -> Kind {
+        let fields = self.command.arguments.iter().chain(self.command.options());
+        let found = fields.into_iter().find(|f| f.name == key);
+        found.map_or(Kind::Text, |f| f.kind)
+    }
+    fn text(&self, key: &str) -> Result<Option<String>, Failure> {
+        let Some(value) = self.args.get(key) else {
+            return Ok(None);
+        };
+        let text = value.as_str().map(str::trim).unwrap_or_default();
+        match self.kind(key) {
+            _ if text.is_empty() => Err(self.bad(&format!("{key} 不能为空"))),
+            Kind::OneOf(all) if !all.contains(&text) => {
+                Err(self.bad(&format!("{key} 应为 {}", all.join("、"))))
+            }
+            _ => Ok(Some(text.to_owned())),
+        }
+    }
+    fn required(&self, key: &str) -> Result<String, Failure> {
+        self.text(key)?.ok_or_else(|| self.bad("缺少参数"))
+    }
+    fn number(&self, key: &str) -> Result<Option<u64>, Failure> {
+        let Some(value) = self.args.get(key) else {
+            return Ok(None);
+        };
+        let Kind::Number(low, high) = self.kind(key) else {
+            unreachable!("a number is declared as one")
+        };
+        match value.as_u64() {
+            Some(n) if (low..=high).contains(&n) => Ok(Some(n)),
+            _ => Err(self.bad(&format!("{key} 应为 {low} 到 {high}"))),
+        }
+    }
+    fn list(&self, key: &str) -> Result<Vec<String>, Failure> {
+        let Some(value) = self.args.get(key) else {
+            return Ok(Vec::new());
+        };
+        let items = value.as_array().into_iter().flatten();
+        let items: Vec<_> = items
+            .map(|v| v.as_str().unwrap_or_default().trim().to_owned())
+            .collect();
+        if items.is_empty() || items.len() > 64 || items.iter().any(String::is_empty) {
+            return Err(self.bad(&format!("{key} 无效")));
+        }
+        Ok(items)
+    }
+    fn switch(&self, key: &str) -> Result<bool, Failure> {
+        match self.args.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(v)) => Ok(*v),
+            _ => Err(self.bad(&format!("{key} 应为 true 或 false"))),
+        }
+    }
+    fn place(&self) -> Result<Option<usize>, Failure> {
+        Ok(self.number("at")?.map(|n| n as usize))
+    }
 }
 
 impl Query {
     pub fn new(name: &str, args: &Map<String, Value>) -> Result<Self, Failure> {
-        let command = Command::named(name)?;
+        let words: Vec<_> = name.split(' ').collect();
+        let command = Command::find(&words)?;
+        let a = Args { command, args };
         // An argument this version does not know must not be dropped: the
         // answer would be to another question.
-        if args.keys().any(|k| {
-            command.argument.is_none_or(|a| a.0 != k) && command.options.iter().all(|o| o.0 != k)
-        }) {
-            return Err(Failure::usage("有不认识的参数", command));
-        }
-        let text = |key: &str| match args.get(key) {
-            None => Ok(None),
-            Some(v) => match v.as_str().map(str::trim) {
-                Some(s) if !s.is_empty() => Ok(Some(s.to_owned())),
-                _ => Err(Failure::usage(&format!("{key} 不能为空"), command)),
-            },
+        let known = |k: &str| {
+            let mut all = command.arguments.iter().chain(command.options());
+            all.any(|f| f.name == k)
         };
-        let required = |key: &str| text(key)?.ok_or_else(|| Failure::usage("缺少参数", command));
-        Ok(match name {
-            "status" => Self::Status,
-            "nodes" => Self::Nodes,
-            "groups" => Self::Groups,
-            "rules" => Self::Rules,
-            "subs" => Self::Subs,
-            "devices" => Self::Devices,
-            "connections" => Self::Connections {
-                device: text("device")?,
-                host: text("host")?,
-                limit: match args.get("limit").map(Value::as_u64) {
-                    None => DEFAULT_LIMIT,
-                    Some(Some(n)) if (1..=MAX_LIMIT as u64).contains(&n) => n as usize,
-                    _ => {
-                        let text = format!("--limit 应为 1 到 {MAX_LIMIT}");
-                        return Err(Failure::usage(&text, command));
-                    }
-                },
-            },
-            "test" => Self::Test(required("name")?),
+        if !args.keys().all(|k| known(k)) {
+            return Err(a.bad("有不认识的参数"));
+        }
+        let write = match command.name {
+            "status" => return Ok(Self::Status),
+            "nodes" => return Ok(Self::Nodes),
+            "groups" => return Ok(Self::Groups),
+            "rules" => return Ok(Self::Rules),
+            "subs" => return Ok(Self::Subs),
+            "devices" => return Ok(Self::Devices),
+            "connections" => {
+                return Ok(Self::Connections {
+                    device: a.text("device")?,
+                    host: a.text("host")?,
+                    limit: a.number("limit")?.map_or(DEFAULT_LIMIT, |n| n as usize),
+                })
+            }
+            "test" => return Ok(Self::Test(a.required("name")?)),
             "why" => {
-                let (host, port) = target(&required("target")?)?;
-                Self::Why {
+                let (host, port) = target(&a.required("target")?)?;
+                return Ok(Self::Why {
                     host,
                     port,
-                    device: text("device")?,
-                    udp: match args.get("udp") {
-                        None => false,
-                        Some(Value::Bool(v)) => *v,
-                        _ => return Err(Failure::usage("udp 应为 true 或 false", command)),
-                    },
+                    device: a.text("device")?,
+                    udp: a.switch("udp")?,
+                });
+            }
+            "sub refresh" => return Ok(Self::RefreshSub(a.required("sub")?)),
+            "ruleset refresh" => return Ok(Self::RefreshSet(a.required("name")?)),
+            "keep" => {
+                let hosts = a.list("verify")?;
+                return Ok(Self::Keep {
+                    change: a.required("change")?,
+                    verify: hosts.iter().map(|h| target(h)).collect::<Result<_, _>>()?,
+                });
+            }
+            "revert" => return Ok(Self::Revert(a.required("change")?)),
+            "use" => Write::Use {
+                group: a.required("group")?,
+                member: a.required("member")?,
+            },
+            "mode" => Write::Mode(a.required("mode")?),
+            "rule add" => Write::AddRule {
+                rule: a.required("rule")?,
+                at: a.place()?.unwrap_or(1),
+            },
+            "rule remove" => Write::RemoveRule(a.required("rule")?),
+            "rule move" => Write::MoveRule {
+                rule: a.required("rule")?,
+                at: a.place()?.ok_or_else(|| a.bad("缺少参数"))?,
+            },
+            "group add" => {
+                let (name, members) = (a.required("name")?, a.list("member")?);
+                if members.is_empty() {
+                    return Err(a.bad("至少要有一个 --member"));
+                }
+                Write::AddGroup {
+                    name,
+                    kind: a.text("type")?.unwrap_or_else(|| "select".into()),
+                    members,
                 }
             }
+            "group edit" => Write::EditGroup {
+                name: a.required("name")?,
+                kind: a.text("type")?,
+                add: a.list("add")?,
+                drop: a.list("drop")?,
+            },
+            "group remove" => Write::RemoveGroup(a.required("name")?),
+            "device set" => {
+                let (device, policy) = (a.required("device")?, a.required("policy")?);
+                let (target, strict) = (a.text("target")?, a.text("strict")?);
+                if policy != "proxy" && (target.is_some() || strict.is_some()) {
+                    return Err(a.bad("--target 和 --strict 只用于 proxy"));
+                }
+                Write::SetDevice {
+                    device,
+                    policy,
+                    target,
+                    strict: strict.map(|s| s == "on"),
+                }
+            }
+            "undo" => Write::Undo(a.required("change")?),
+            // `guide`, `help` and `version` are the command line's own.
             _ => {
                 return Err(Failure::new(
                     "unknown_command",
@@ -209,7 +527,12 @@ impl Query {
                     "运行 rabbod ctl help 查看命令",
                 ))
             }
-        })
+        };
+        let options = Options {
+            dry_run: a.switch("dry-run")?,
+            window: a.number("window")?.unwrap_or(WINDOW),
+        };
+        Ok(Self::Write(write, options))
     }
 }
 
@@ -278,7 +601,7 @@ pub(super) fn clean(text: &str) -> String {
 
 /// How the answers name nodes and groups, and how a name given back is
 /// found: the plain name, with its subscription only where two read alike.
-struct Names {
+pub(super) struct Names {
     labels: BTreeMap<String, String>,
     groups: HashSet<String>,
 }
@@ -322,7 +645,7 @@ impl Names {
         }
         Self { labels, groups }
     }
-    fn label(&self, name: &str) -> String {
+    pub fn label(&self, name: &str) -> String {
         self.labels
             .get(name)
             .cloned()
@@ -330,7 +653,7 @@ impl Names {
     }
     /// The core's name of what `query` names and whether it is a group. An
     /// exact spelling wins over a difference in case; never a partial match.
-    fn find(&self, query: &str) -> Result<(&str, bool), Failure> {
+    pub fn find(&self, query: &str) -> Result<(&str, bool), Failure> {
         let bare = |label: &str| {
             label
                 .split_once('（')
@@ -372,13 +695,13 @@ impl Names {
 }
 
 /// The LAN's devices: those of config.yaml, then the DHCP leases.
-struct Devices {
+pub(super) struct Devices {
     /// Address -> name.
-    names: BTreeMap<String, String>,
+    pub names: BTreeMap<String, String>,
 }
 
 impl Devices {
-    fn new(gateway: &Gateway, p: &Policy) -> Self {
+    pub fn new(gateway: &Gateway, p: &Policy) -> Self {
         let names = gateway.devices(p);
         let names = names.as_object().into_iter().flatten();
         Self {
@@ -389,7 +712,7 @@ impl Devices {
     }
     /// The name its own entry or its lease gives a device, else the one of
     /// the address range it is in.
-    fn name(&self, p: &Policy, ip: IpAddr) -> Option<String> {
+    pub fn name(&self, p: &Policy, ip: IpAddr) -> Option<String> {
         self.names
             .get(&ip.to_canonical().to_string())
             .cloned()
@@ -398,7 +721,7 @@ impl Devices {
                 Some(clean(&device.name)).filter(|n| !n.is_empty())
             })
     }
-    fn find(&self, query: &str) -> Result<IpAddr, Failure> {
+    pub fn find(&self, query: &str) -> Result<IpAddr, Failure> {
         if let Ok(ip) = query.parse::<IpAddr>() {
             return Ok(ip.to_canonical());
         }
@@ -432,7 +755,13 @@ impl Devices {
 fn list(items: Vec<Value>) -> Value {
     json!({"total":items.len(),"items":items})
 }
-fn iso(ms: u64) -> String {
+/// As `list`, at most 50 of them.
+pub(super) fn cut(mut items: Vec<Value>) -> Value {
+    let total = items.len();
+    items.truncate(DEFAULT_LIMIT);
+    json!({"total":total,"items":items})
+}
+pub(super) fn iso(ms: u64) -> String {
     chrono::DateTime::from_timestamp_millis(ms as i64)
         .unwrap_or_default()
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
@@ -501,17 +830,12 @@ async fn reply(
     body: &[u8],
 ) -> Result<Value, Failure> {
     let query = request(body)?;
-    let subs: HashMap<String, String> = {
-        let cfg = gateway.cfg.read().unwrap();
-        let list = cfg.source_list().into_iter();
-        list.map(|s| (s.id.clone(), if s.name.is_empty() { s.id } else { s.name }))
-            .collect()
-    };
+    let subs = subscriptions_by_id(gateway);
     let names = Names::new(p, &subs);
     Ok(match query {
         Query::Status => status(gateway, state, p, &names).await,
         Query::Nodes => nodes(p, &names, &subs, crate::control::now()),
-        Query::Groups => groups(p, &names),
+        Query::Groups => groups(gateway, p, &names),
         Query::Rules => rules(gateway, p, &names),
         Query::Subs => subscriptions(gateway, state, p),
         Query::Devices => devices(gateway, p, &names),
@@ -541,10 +865,107 @@ async fn reply(
             let source = device.map(|d| devices.find(&d)).transpose()?;
             why(state, p, &names, &devices, (&host, port, udp), source).await?
         }
+        write => {
+            // On its own task: a client that hangs up, or the controller's
+            // time limit, must not leave it half done.
+            let state = state.clone();
+            let task = tokio::spawn(async move { act(&state, write).await });
+            task.await.unwrap_or_else(|_| {
+                Err(Failure::new(
+                    "no_response",
+                    "rabbod 没有完成这个命令",
+                    "运行 rabbod ctl status 查看",
+                ))
+            })?
+        }
     })
 }
 
-fn permit(gateway: &Gateway) -> Result<tokio::sync::SemaphorePermit<'_>, Failure> {
+/// Everything that changes something.
+async fn act(state: &Arc<State>, query: Query) -> Result<Value, Failure> {
+    let gateway = of(state)
+        .ok_or_else(|| Failure::new("no_response", "rabbod 还没启动完", "稍后再试一次"))?;
+    match query {
+        Query::Write(write, options) => gateway.submit(state, write, options).await,
+        Query::Keep { change, verify } => gateway.keep(state, &change, &verify).await,
+        Query::Revert(change) => gateway.revert(state, &change).await,
+        Query::RefreshSub(name) => refresh_subscription(gateway, state, &name).await,
+        Query::RefreshSet(name) => {
+            let p = state.policy.read().unwrap().clone();
+            if !p.sources.contains_key(&name) {
+                return Err(Failure::new(
+                    "not_found",
+                    "没有这个规则集",
+                    "运行 rabbod ctl rules 查看",
+                ));
+            }
+            if p.refresh_rule(&name).await.is_err() {
+                return Err(Failure::new("no_response", "规则集没有更新", "稍后再试"));
+            }
+            state.reload.send_replace(());
+            Ok(json!({"name":clean(&name),"updated":true}))
+        }
+        _ => unreachable!("answered without changing anything"),
+    }
+}
+
+async fn refresh_subscription(
+    gateway: &Gateway,
+    state: &Arc<State>,
+    query: &str,
+) -> Result<Value, Failure> {
+    let all = gateway.cfg.read().unwrap().source_list();
+    let lower = query.to_lowercase();
+    let named: Vec<_> = all
+        .iter()
+        .filter(|s| clean(&s.name).to_lowercase() == lower)
+        .collect();
+    let found = match named.as_slice() {
+        [one] => Some(*one),
+        _ => all.iter().find(|s| s.id == query),
+    };
+    let Some(found) = found else {
+        if named.len() > 1 {
+            let mut failure = Failure::new(
+                "ambiguous",
+                "有多个订阅叫这个名字",
+                "用 candidates 里的编号再试",
+            );
+            failure.candidates = named.iter().map(|s| s.id.clone()).collect();
+            return Err(failure);
+        }
+        return Err(Failure::new(
+            "not_found",
+            "没有这个订阅",
+            "运行 rabbod ctl subs 查看",
+        ));
+    };
+    let silent = |message: &str| Failure::new("no_response", message, "稍后再试");
+    let driver = state.sources.get().cloned();
+    let driver = driver.ok_or_else(|| silent("订阅没有更新"))?;
+    let id = found.id.clone();
+    let done = driver.refresh(state.clone(), vec![id.clone()]).await;
+    let done = done.map_err(|e| Failure::new("no_response", "订阅没有更新", &clean(&e)))?;
+    if done["failed"].as_array().is_some_and(|f| !f.is_empty()) {
+        return Err(silent("订阅没有更新，原来的节点还在"));
+    }
+    let p = state.policy.read().unwrap().clone();
+    let mut answer = subscriptions(gateway, state, &p);
+    let place = all.iter().position(|s| s.id == id);
+    let row = place.map(|i| answer["items"][i].take()).unwrap_or_default();
+    Ok(list(vec![row]))
+}
+
+fn subscriptions_by_id(gateway: &Gateway) -> HashMap<String, String> {
+    let list = gateway.cfg.read().unwrap().source_list().into_iter();
+    list.map(|s| (s.id.clone(), if s.name.is_empty() { s.id } else { s.name }))
+        .collect()
+}
+pub(super) fn names(gateway: &Gateway, p: &Policy) -> Names {
+    Names::new(p, &subscriptions_by_id(gateway))
+}
+
+pub(super) fn permit(gateway: &Gateway) -> Result<tokio::sync::SemaphorePermit<'_>, Failure> {
     gateway
         .probes
         .try_acquire()
@@ -580,6 +1001,16 @@ async fn status(gateway: &Gateway, state: &State, p: &Policy, names: &Names) -> 
     {
         problem("conflict", text.into(), None);
     }
+    if let Some(fault) = &gateway.ledger.lock().unwrap().fault {
+        problem("managed", fault.text(), Some(fault.detail.clone()));
+    }
+    for address in gateway.overridden() {
+        problem(
+            "overridden",
+            format!("{address} 的策略以 config.yaml 为准，命令设的不生效"),
+            None,
+        );
+    }
     for name in &p.missing_targets {
         problem("missingTarget", format!("{name} 已失效"), None);
     }
@@ -606,9 +1037,10 @@ async fn status(gateway: &Gateway, state: &State, p: &Policy, names: &Names) -> 
         let today = &days["today"];
         json!({"day":today["date"],"proxyBytes":today["proxy"],"directBytes":today["direct"]})
     });
+    let change = gateway.ledger.lock().unwrap().waiting();
     json!({"on":on,"core":"running","coreError":null,"mode":mode,
         "network":if online{"online"}else{"offline"},"enhancedMode":fake,"exit":exit,
-        "problems":list(problems),"today":today})
+        "problems":list(problems),"today":today,"change":change})
 }
 
 /// Where traffic leaves now; `None` for an exit that is not a node's name.
@@ -656,7 +1088,9 @@ fn live(items: Vec<Value>) -> Value {
     out
 }
 
-fn groups(p: &Policy, names: &Names) -> Value {
+fn groups(gateway: &Gateway, p: &Policy, names: &Names) -> Value {
+    let cfg = gateway.cfg.read().unwrap();
+    let managed = |name: &str| cfg.managed.groups.iter().any(|g| g.name == name);
     let mut sorted: Vec<_> = p.groups.iter().collect();
     sorted.sort_by_key(|(name, _)| {
         let place = p.order.iter().position(|n| n == *name);
@@ -669,7 +1103,7 @@ fn groups(p: &Policy, names: &Names) -> Value {
             .filter_map(|m| m["name"].as_str())
             .map(|m| names.label(m));
         let empty = p.empty_groups.contains(name);
-        json!({"name":names.label(name),"type":v["type"],
+        json!({"name":names.label(name),"type":v["type"],"managed":managed(name),
             "now":v["selected"].as_str().filter(|_| !empty).map(|n| names.label(n)),
             "members":if empty{Vec::new()}else{members.collect::<Vec<_>>()}})
     });
@@ -684,9 +1118,10 @@ fn rules(gateway: &Gateway, p: &Policy, names: &Names) -> Value {
         .unwrap_or(crate::defaults::SELECT);
     let text = |list: &[String]| list.iter().map(|s| clean(s)).collect::<Vec<_>>();
     let providers = p.providers.read().unwrap();
-    // The owner's own RULE-SET lines first, as they match first.
+    // In the order they match: an agent's rules, the owner's, the defaults.
     let defaults = crate::defaults::GATEWAY.rules;
-    let lines = cfg.custom.iter().map(String::as_str);
+    let own = || cfg.managed.rules.iter().chain(&cfg.custom);
+    let lines = own().map(String::as_str);
     let mut targets = BTreeMap::new();
     for line in lines.chain(defaults.lines()) {
         let mut fields = line.split(',').map(str::trim);
@@ -708,7 +1143,8 @@ fn rules(gateway: &Gateway, p: &Policy, names: &Names) -> Value {
     });
     json!({"mode":cfg.mode,
         "strict":{"target":names.label(target),"domains":text(&strict.domains),"cidrs":text(&strict.cidrs)},
-        "custom":list(cfg.custom.iter().map(|r| json!(clean(r))).collect()),
+        "custom":list(own().map(|r| json!(clean(r))).collect()),
+        "managed":cfg.managed.rules.len(),
         "ruleSets":list(sets.collect())})
 }
 
@@ -752,16 +1188,31 @@ fn devices(gateway: &Gateway, p: &Policy, names: &Names) -> Value {
     let known = Devices::new(gateway, p);
     let cfg = gateway.cfg.read().unwrap();
     let row = |name: Option<String>, address: String, entry: Option<&Entry>| {
-        let policy = entry.map_or("", |e| e.policy.trim());
-        let (word, target) = match policy {
-            _ if entry.is_some_and(|e| e.direct) => ("direct", None),
-            "" => ("follow", None),
-            "DIRECT" => ("direct", None),
-            "REJECT" => ("block", None),
-            target => ("proxy", Some(names.label(target))),
+        // A device's own policy from a command, unless config.yaml has one.
+        let ip = address.split('/').next().and_then(|a| a.parse().ok());
+        let own = ip.filter(|ip: &IpAddr| {
+            let single = address.parse::<ipnet::IpNet>();
+            single.is_err() || single == Ok((*ip).into())
+        });
+        let own = own.filter(|ip| cfg.covering(*ip).is_none());
+        let own = own.and_then(|ip| cfg.managed.devices.iter().find(|d| d.address == ip));
+        let (policy, strict) = match own {
+            Some(d) => (d.policy.as_str(), d.strict),
+            None => (
+                entry.map_or("", |e| if e.direct { "DIRECT" } else { e.policy.trim() }),
+                entry.is_some_and(|e| e.strict),
+            ),
         };
-        json!({"name":name,"address":address,"policy":word,"target":target,
-            "strict":entry.is_some_and(|e| e.strict)})
+        let word = word(policy);
+        json!({"name":name,"address":address,"policy":word,
+            "target":(word == "proxy").then(|| names.label(policy)),
+            "strict":strict,"managed":own.is_some()})
+    };
+    // The first entry whose range has the address, as the rules match.
+    let range = |ip: IpAddr| {
+        let table = Table::of(p)?;
+        let mut written = table.devices.iter().filter(|d| !d.managed);
+        cfg.devices.get(written.position(|d| d.cidr.contains(&ip))?)
     };
     let mut items = Vec::new();
     let mut seen = HashSet::new();
@@ -778,13 +1229,15 @@ fn devices(gateway: &Gateway, p: &Policy, names: &Names) -> Value {
         if seen.contains(ip) {
             continue;
         }
-        // The first entry whose range has the address, as the rules match.
-        let place = ip.parse().ok().and_then(|ip: IpAddr| {
-            let table = Table::of(p)?;
-            table.devices.iter().position(|d| d.cidr.contains(&ip))
-        });
-        let entry = place.and_then(|i| cfg.devices.get(i));
+        seen.insert(ip.clone());
+        let entry = ip.parse().ok().and_then(range);
         items.push(row(Some(name.clone()), ip.clone(), entry));
+    }
+    for d in &cfg.managed.devices {
+        let address = d.address.to_string();
+        if !seen.contains(&address) {
+            items.push(row(known.name(p, d.address), address, range(d.address)));
+        }
     }
     list(items)
 }
@@ -870,24 +1323,7 @@ async fn test(state: &State, p: &Policy, names: &Names, query: &str) -> Result<V
     // A group on DIRECT, or without a member, has no node to measure.
     let (word, ms) = match node {
         None => ("unknown", None),
-        Some(node) => {
-            let target =
-                Target::parse("https://www.gstatic.com/generate_204").expect("a valid address");
-            let path = state.probe_path.load(std::sync::atomic::Ordering::Acquire);
-            let wait = Duration::from_secs(5);
-            let done = tokio::time::timeout(wait, target.check(node, Some(&p.dns))).await;
-            let ms = match &done {
-                Ok(Ok(ms)) => Some(*ms),
-                _ => None,
-            };
-            node.record_probe(ms, path);
-            match done {
-                Err(_) => ("timeout", None),
-                Ok(Err(e)) if e.kind() == std::io::ErrorKind::TimedOut => ("timeout", None),
-                Ok(Err(_)) => ("failed", None),
-                Ok(Ok(_)) => ("ok", ms),
-            }
-        }
+        Some(node) => measure(state, p, node).await,
     };
     let mut out = json!({"name":names.label(name),"delay":word,"delayMs":ms});
     if is_group {
@@ -896,7 +1332,42 @@ async fn test(state: &State, p: &Policy, names: &Names, query: &str) -> Result<V
     Ok(out)
 }
 
-async fn why(
+/// Whether new connections through a node or group get out: its node answers
+/// a probe, or it is direct. One that is closed or gone does not.
+pub(super) async fn works(state: &State, p: &Policy, name: &str) -> bool {
+    let exit = p.groups.get(name).map(|g| g.exit().selected());
+    let node = match exit {
+        Some(Exit::Direct) => return true,
+        Some(Exit::Proxy(n)) => n,
+        Some(_) => return false,
+        None => match p.nodes.get(name) {
+            Some(n) => n,
+            None => return false,
+        },
+    };
+    measure(state, p, node).await.0 == "ok"
+}
+
+/// One probe of a node over a new connection.
+async fn measure(state: &State, p: &Policy, node: &Arc<Node>) -> (&'static str, Option<u64>) {
+    let target = Target::parse("https://www.gstatic.com/generate_204").expect("a valid address");
+    let path = state.probe_path.load(std::sync::atomic::Ordering::Acquire);
+    let wait = Duration::from_secs(5);
+    let done = tokio::time::timeout(wait, target.check(node, Some(&p.dns))).await;
+    let ms = match &done {
+        Ok(Ok(ms)) => Some(*ms),
+        _ => None,
+    };
+    node.record_probe(ms, path);
+    match done {
+        Err(_) => ("timeout", None),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::TimedOut => ("timeout", None),
+        Ok(Err(_)) => ("failed", None),
+        Ok(Ok(_)) => ("ok", ms),
+    }
+}
+
+pub(super) async fn why(
     state: &Arc<State>,
     p: &Policy,
     names: &Names,

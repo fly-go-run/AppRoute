@@ -100,6 +100,8 @@ enum DelayState: Equatable, Sendable {
     case milliseconds(Int)
     case timeout
     case failed
+
+    var isUnsupported: Bool { if case .unsupported = self { true } else { false } }
 }
 
 /// Result of `GET /proxies/{name}/delay`.
@@ -123,20 +125,35 @@ struct ManualDelays: Equatable, Sendable {
     private(set) var states: [String: DelayState] = [:]
     /// When each was measured; a test still running has none.
     private(set) var times: [String: Date] = [:]
+    /// The running test of each node. Two can overlap (one node, then the whole group): the later one is waited for.
+    private var requests: [String: UUID] = [:]
 
-    mutating func begin(_ name: String) {
+    /// The request `finish` needs to hand in its result.
+    @discardableResult
+    mutating func begin(_ name: String) -> UUID {
+        let request = UUID()
         states[name] = .testing
         times.removeValue(forKey: name)
+        requests[name] = request
+        return request
+    }
+
+    /// Records the result of a test, unless a later test of the node began or its delay was dropped meanwhile.
+    mutating func finish(_ request: UUID, with state: DelayState, for name: String, at date: Date = Date()) {
+        guard requests[name] == request else { return }
+        record(state, for: name, at: date)
     }
 
     mutating func record(_ state: DelayState, for name: String, at date: Date = Date()) {
         states[name] = state
         times[name] = date
+        requests.removeValue(forKey: name)
     }
 
     mutating func remove(_ name: String) {
         states.removeValue(forKey: name)
         times.removeValue(forKey: name)
+        requests.removeValue(forKey: name)
     }
 
     mutating func dropSuperseded(by response: ProxiesResponse, replacing previous: ProxiesResponse? = nil) {
@@ -197,7 +214,7 @@ struct NodeRow: Identifiable, Equatable, Sendable {
     /// Empty for built-ins, whose name already says it, and for a group member (its own type would repeat its name).
     var protocolText: String { ProxyTypeLabel.builtinName(name) == nil && !isGroup ? type : "" }
     /// The group member's cell says nothing; the tooltip says what it is.
-    var protocolHelp: String? { isGroup ? "策略组" : nil }
+    var protocolHelp: String? { isGroup ? String(localized: "策略组|one", defaultValue: "策略组") : nil }
 }
 
 /// The group types the app shows. Only a selector lets the user pick; the others choose by themselves.
@@ -227,9 +244,9 @@ enum PolicyGroupKind: String, Codable, Equatable, Sendable {
 
     var label: String {
         switch self {
-        case .selector: return "手动选择"
-        case .urlTest: return "自动选择"
-        case .fallback: return "故障转移"
+        case .selector: return String(localized: "手动选择")
+        case .urlTest: return String(localized: "自动选择")
+        case .fallback: return String(localized: "故障转移")
         }
     }
 
@@ -242,10 +259,10 @@ enum PolicyGroupKind: String, Codable, Equatable, Sendable {
         case .urlTest:
             let seconds = interval.flatMap { $0 > 0 ? $0 : nil } ?? 300
             let milliseconds = tolerance.flatMap { $0 > 0 ? $0 : nil } ?? 100
-            return "每 \(seconds) 秒测速，快 \(milliseconds) ms 以上才切换"
+            return String(localized: "每 \(seconds) 秒测速，快 \(String(milliseconds)) ms 以上才切换")
         case .fallback:
             let seconds = interval.flatMap { $0 > 0 ? $0 : nil } ?? 30
-            return "每 \(seconds) 秒测速，按顺序用第一个可用节点"
+            return String(localized: "每 \(seconds) 秒测速，按顺序用第一个可用节点")
         }
     }
 }
@@ -296,8 +313,8 @@ struct GroupSnapshot: Identifiable, Equatable, Sendable {
     /// The current member as the list and the header say it: through a nested group down to the node that carries traffic
     /// (`节点选择 → 香港 Reality`), `—` while the group has none.
     var currentText: String {
-        if availability == .empty { return "没有可用节点" }
-        if availability == .notLoaded { return "尚未加载" }
+        if availability == .empty { return String(localized: "没有可用节点") }
+        if availability == .notLoaded { return String(localized: "尚未加载") }
         guard let current else { return "—" }
         let shown = ProxyTypeLabel.displayName(current)
         guard let node = currentNode, node != current else { return shown }
@@ -318,12 +335,12 @@ enum ProxyTypeLabel {
         case "anytls": return "AnyTLS"
         case "socks5": return "SOCKS5"
         case "http": return "HTTP"
-        case "direct": return "直连"
-        case "reject": return "拦截"
-        case "selector": return "选择"
-        case "urltest": return "自动选择"
-        case "fallback": return "故障转移"
-        case "loadbalance": return "负载均衡"
+        case "direct": return String(localized: "直连")
+        case "reject": return String(localized: "拦截")
+        case "selector": return String(localized: "选择")
+        case "urltest": return String(localized: "自动选择")
+        case "fallback": return String(localized: "故障转移")
+        case "loadbalance": return String(localized: "负载均衡")
         default: return type
         }
     }
@@ -331,14 +348,21 @@ enum ProxyTypeLabel {
     /// Built-in outbounds are shown by their Chinese name, so DIRECT is not repeated as its own protocol.
     static func builtinName(_ name: String) -> String? {
         switch name {
-        case "DIRECT": return "直连"
-        case "REJECT", "REJECT-DROP": return "拦截"
+        case "DIRECT": return String(localized: "直连")
+        case "REJECT", "REJECT-DROP": return String(localized: "拦截")
         default: return nil
         }
     }
 
     /// A subscription node is shown without the subscription id the core appends (`SubscriptionNodeNames`).
-    static func displayName(_ name: String) -> String { builtinName(name) ?? SubscriptionNodeNames.displayName(name) }
+    static func displayName(_ name: String) -> String {
+        builtinName(name) ?? (builtinGroups.contains(name) ? name.inAppLanguage : SubscriptionNodeNames.displayName(name))
+    }
+
+    /// The groups Rabbo itself makes. Their names are stored and compared as they are and shown in the interface's language; a group the
+    /// owner made or renamed is shown as written.
+    private static let builtinGroups = Set([CoreDefaults.selectGroup, CoreDefaults.autoGroup, DefaultProfile.legacyForeignAI]
+        + DefaultProfile.serviceGroups + DefaultProfile.regions.map(\.name))
 
     static func isGroupOrBuiltin(_ type: String) -> Bool {
         ["selector", "urltest", "fallback", "loadbalance", "relay", "direct", "reject", "rejectdrop", "pass", "compatible"]
@@ -373,9 +397,9 @@ extension DelayState {
         case .unknown: return "—"
         case .testing: return nil
         case .milliseconds(let ms): return "\(ms) ms"
-        case .timeout: return "超时"
-        case .failed: return "失败"
-        case .unsupported: return "不支持"
+        case .timeout: return String(localized: "超时")
+        case .failed: return String(localized: "失败")
+        case .unsupported: return String(localized: "不支持")
         }
     }
 }

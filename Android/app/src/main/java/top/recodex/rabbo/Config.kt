@@ -1,6 +1,8 @@
 package top.recodex.rabbo
 
 import androidx.activity.compose.BackHandler
+import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -15,6 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,31 +39,40 @@ private fun Fact(name: String, value: String) {
 @Composable
 internal fun ImportDialog(summary: Summary, changes: ImportChanges, replacing: Boolean, confirm: () -> Unit, dismiss: () -> Unit) {
     // Nodes join the configuration (replacing only nodes imported the same way); a configuration file replaces it.
-    val verb = if (replacing && summary.config) "替换" else "导入"
-    val title = if (summary.config) "${verb}配置？" else "导入 ${summary.nodes} 个节点？"
+    val verb = stringResource(if (replacing && summary.config) R.string.replace_action else R.string.import_action)
+    val title = when {
+        !summary.config -> pluralStringResource(R.plurals.import_nodes_title, summary.nodes, summary.nodes)
+        replacing -> stringResource(R.string.replace_configuration_title)
+        else -> stringResource(R.string.import_configuration_title)
+    }
     val plain = !summary.recovery && !summary.config && summary.reasons.isEmpty() && summary.replaced == 0
     Dialog(title, dismiss,
         text = if (plain) null else { {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (summary.recovery) {
-                    Text("原配置无法解密。继续导入将替换原配置，保留加密备份，并停用无法解密的模块。")
+                    Text(stringResource(R.string.import_recovery))
                 }
                 if (summary.config) {
                     if (summary.secrets) {
-                        Text("替换当前配置会覆盖已编辑的节点。")
+                        Text(stringResource(R.string.import_overwrites))
                         // A subscription's nodes are known only once it is downloaded.
-                        if (summary.nodes > 0) Fact("节点", "${summary.nodes} 个")
-                        if (summary.subscriptions > 0) Fact("订阅", "${summary.subscriptions} 个")
-                    } else Fact("节点和订阅地址", "不包含")
-                    if (summary.groups > 0) Fact("策略组", "${summary.groups} 个")
-                    changes.policyChange?.let { Fact("应用策略", it) }
-                    changes.modeChange?.let { Fact("出站模式", it) }
+                        if (summary.nodes > 0) Fact(stringResource(R.string.nodes), stringResource(R.string.count_items, summary.nodes))
+                        if (summary.subscriptions > 0) Fact(stringResource(R.string.subscriptions), stringResource(R.string.count_items, summary.subscriptions))
+                    } else Fact(stringResource(R.string.nodes_and_addresses), stringResource(R.string.not_included))
+                    if (summary.groups > 0) Fact(stringResource(R.string.groups), stringResource(R.string.count_items, summary.groups))
+                    changes.policyChange?.let {
+                        Fact(stringResource(R.string.app_policies), if (it.from != it.to) stringResource(R.string.policies_count_change, it.from, it.to)
+                            else stringResource(R.string.policies_changed, it.changed))
+                    }
+                    changes.modeChange?.let { (from, to) ->
+                        Fact(stringResource(R.string.outbound_mode), "${stringResource(from.label)} → ${stringResource(to.label)}")
+                    }
                 } else {
-                    if (summary.replaced > 0) Text("替换之前导入的 ${summary.replaced} 个节点，覆盖对这些节点的本地修改。")
+                    if (summary.replaced > 0) Text(pluralStringResource(R.plurals.import_replaces_nodes, summary.replaced, summary.replaced))
                     if (summary.reasons.isNotEmpty()) {
-                        Text("跳过 ${summary.skipped} 个")
-                        summary.reasons.forEach {
-                            Text(it, style = MaterialTheme.typography.bodyMedium,
+                        Text(stringResource(R.string.skipped, summary.skipped))
+                        summary.reasons.forEach { (reason, count) ->
+                            Text(stringResource(reason, count), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -67,23 +80,23 @@ internal fun ImportDialog(summary: Summary, changes: ImportChanges, replacing: B
             }
         } },
         confirm = { TextButton(onClick = confirm) { Text(verb) } },
-        cancel = { TextButton(onClick = dismiss) { Text("取消") } })
+        cancel = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable
 internal fun PasswordDialog(wrong: Boolean, busy: Boolean, unlock: (String) -> Unit, edited: () -> Unit, cancel: () -> Unit) {
     var password by remember { mutableStateOf("") }
     val submit = { if (password.isNotEmpty() && !busy) unlock(password) }
-    Dialog("输入密码", cancel,
+    Dialog(stringResource(R.string.enter_password), cancel,
         text = {
             OutlinedTextField(password, { password = it; edited() }, singleLine = true, shape = FieldShape,
                 visualTransformation = PasswordVisualTransformation(), isError = wrong,
-                supportingText = if (wrong) { { Text("密码不对") } } else null,
+                supportingText = if (wrong) { { Text(stringResource(R.string.wrong_password)) } } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }))
         },
-        confirm = { TextButton(onClick = submit, enabled = password.isNotEmpty() && !busy) { Text("打开") } },
-        cancel = { TextButton(onClick = cancel) { Text("取消") } })
+        confirm = { TextButton(onClick = submit, enabled = password.isNotEmpty() && !busy) { Text(stringResource(R.string.open)) } },
+        cancel = { TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) } })
 }
 
 /** Like the Mac's export panel: with nodes and addresses the file is encrypted, so it asks for a password twice. */
@@ -92,27 +105,27 @@ internal fun ExportDialog(vm: HomeViewModel, close: () -> Unit) {
     var secrets by rememberSaveable { mutableStateOf(true) }
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<Int?>(null) }
     val submit = {
         problem = vm.export(if (secrets) password else null, confirmation) { close() }
     }
     val dismiss = { if (!vm.exporting) close() }
-    Dialog("导出配置", dismiss,
+    Dialog(stringResource(R.string.export_configuration), dismiss,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().clickable(!vm.exporting, role = Role.Switch) { secrets = !secrets; problem = null },
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("包含节点和订阅地址", Modifier.weight(1f))
+                    Text(stringResource(R.string.export_include_nodes), Modifier.weight(1f))
                     Toggle(secrets, null, enabled = !vm.exporting)
                 }
                 if (secrets) {
-                    OutlinedTextField(password, { password = it; problem = null }, singleLine = true, label = { Text("密码") }, shape = FieldShape,
+                    OutlinedTextField(password, { password = it; problem = null }, singleLine = true, label = { Text(stringResource(R.string.password)) }, shape = FieldShape,
                         enabled = !vm.exporting, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next))
                     OutlinedTextField(confirmation, { confirmation = it; problem = null }, singleLine = true, shape = FieldShape,
-                        label = { Text("确认密码") }, enabled = !vm.exporting, isError = problem != null,
+                        label = { Text(stringResource(R.string.confirm_password)) }, enabled = !vm.exporting, isError = problem != null,
                         visualTransformation = PasswordVisualTransformation(),
-                        supportingText = { Text(problem ?: "忘记密码将无法打开此文件") },
+                        supportingText = { Text(stringResource(problem ?: R.string.export_password_hint)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { submit() }))
                 }
@@ -120,10 +133,10 @@ internal fun ExportDialog(vm: HomeViewModel, close: () -> Unit) {
         },
         confirm = {
             TextButton(onClick = submit, enabled = !vm.exporting) {
-                if (vm.exporting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("导出…")
+                if (vm.exporting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.export_more))
             }
         },
-        cancel = { TextButton(onClick = dismiss, enabled = !vm.exporting) { Text("取消") } })
+        cancel = { TextButton(onClick = dismiss, enabled = !vm.exporting) { Text(stringResource(R.string.cancel)) } })
 }
 
 /** A row whose ⋮ opens a menu of actions; the row's state is the trailing word. */
@@ -156,28 +169,29 @@ private fun MenuRow(name: String, value: String, enabled: Boolean, options: List
 @Composable
 internal fun SubscriptionsPage(vm: HomeViewModel, bottom: Dp, imports: Imports, back: () -> Unit) {
     BackHandler(onBack = back)
+    val texts = texts()
     val subs = vm.snapshot?.subscriptions.orEmpty()
     var removing by remember { mutableStateOf<Subscription?>(null) }
     val now = System.currentTimeMillis()
-    Screen("订阅", bottom, back = back) {
+    Screen(stringResource(R.string.subscriptions), bottom, back = back) {
         items(subs, key = { it.id }) { s ->
             Panel {
-                MenuRow(s.name, s.standing(now) ?: "${s.nodes} 个节点", !vm.busy && !vm.editing,
-                    listOf("refresh" to "更新", "edit" to "编辑…", "remove" to "删除…")) {
+                MenuRow(s.name, texts.standing(s, now) ?: texts.getQuantityString(R.plurals.node_count, s.nodes, s.nodes), !vm.busy && !vm.editing,
+                    listOf("refresh" to stringResource(R.string.update), "edit" to stringResource(R.string.edit_more), "remove" to stringResource(R.string.delete_more))) {
                     when (it) {
                         "refresh" -> vm.refreshSubscription(s.id)
                         "edit" -> imports.editSubscription(s.id)
                         else -> removing = s
                     }
                 }
-                s.usage()?.let { CardRow("流量", it) }
-                if (s.expire > 0) CardRow("到期",
-                    java.time.Instant.ofEpochSecond(s.expire).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())
-                CardRow("上次更新", if (s.updatedAt > 0) age(now - s.updatedAt) else "未更新")
+                s.usage()?.let { CardRow(stringResource(R.string.data_usage), it) }
+                if (s.expire > 0) CardRow(stringResource(R.string.expires),
+                    texts.date(java.time.Instant.ofEpochSecond(s.expire).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))
+                CardRow(stringResource(R.string.last_updated), if (s.updatedAt > 0) texts.age(now - s.updatedAt) else stringResource(R.string.never_updated))
             }
         }
         item("add") {
-            Box(Modifier.padding(top = CardGap)) { PillButton("添加订阅…", !vm.busy) { imports.subscribe() } }
+            Box(Modifier.padding(top = CardGap)) { PillButton(stringResource(R.string.add_subscription_more), !vm.busy) { imports.subscribe() } }
         }
     }
     removing?.let { s -> RemoveSubscriptionDialog(vm, s.id, s.name, s.nodes) { removing = null } }
@@ -185,13 +199,13 @@ internal fun SubscriptionsPage(vm: HomeViewModel, bottom: Dp, imports: Imports, 
 
 /** The one word a subscription's row says instead of its node count, as on the Mac (App/Logic/Subscriptions.swift): expired
  *  wins over used up, which wins over a failed update, which wins over expiring within a week. */
-internal fun Subscription.standing(now: Long): String? {
-    val left = expire * 1000 - now
+internal fun Resources.standing(sub: Subscription, now: Long): String? {
+    val left = sub.expire * 1000 - now
     return when {
-        expire > 0 && left <= 0 -> "已到期"
-        total > 0 && used >= total -> "流量已用完"
-        error != null && error != "duplicate-name" -> if (nodes > 0) "无法更新" else "没有节点"
-        expire > 0 && left < 7 * DAY -> "${(left + DAY - 1) / DAY} 天后到期"
+        sub.expire > 0 && left <= 0 -> getString(R.string.expired)
+        sub.total > 0 && sub.used >= sub.total -> getString(R.string.data_used_up)
+        sub.error != null && sub.error != "duplicate-name" -> getString(if (sub.nodes > 0) R.string.standing_update_failed else R.string.no_nodes)
+        sub.expire > 0 && left < 7 * DAY -> ((left + DAY - 1) / DAY).toInt().let { getQuantityString(R.plurals.expires_in_days, it, it) }
         else -> null
     }
 }
@@ -207,12 +221,13 @@ internal fun Subscription.usage(): String? {
 
 private const val DAY = 86_400_000L
 
-private fun age(ms: Long): String {
+private fun Resources.age(ms: Long): String {
     val s = maxOf(0L, ms / 1000)
+    fun ago(@PluralsRes id: Int, count: Int) = getQuantityString(id, count, count)
     return when {
-        s < 60 -> "刚刚"
-        s < 3600 -> "${s / 60} 分钟前"
-        s < 86400 -> "${s / 3600} 小时前"
-        else -> "${s / 86400} 天前"
+        s < 60 -> getString(R.string.just_now)
+        s < 3600 -> ago(R.plurals.minutes_ago, (s / 60).toInt())
+        s < 86400 -> ago(R.plurals.hours_ago, (s / 3600).toInt())
+        else -> ago(R.plurals.days_ago, (s / 86400).toInt())
     }
 }

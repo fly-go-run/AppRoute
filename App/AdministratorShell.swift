@@ -49,5 +49,5 @@ enum AdministratorShell {
         if status != errAuthorizationSuccess { throw failure(status) }
     }
 
-    private static func failure(_ status: OSStatus) -> Error { AgentLinks.Failure.system("无法取得管理员权限（\(status)）") }
+    private static func failure(_ status: OSStatus) -> Error { AgentLinks.Failure.system(String(localized: "无法取得管理员权限（\(status)）")) }
 }

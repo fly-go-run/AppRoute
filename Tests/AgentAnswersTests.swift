@@ -161,20 +161,61 @@ final class AgentAnswersTests: XCTestCase {
 
     func testStatusJSON() {
         var status = AgentAnswers.Status(isOn: true, phase: .running, coreRunning: true, mode: .rule, network: .online, enhancedMode: false,
-                                         exitNode: "香港 01 · ab12", problems: [Problem(id: "x", kind: .network, text: "没有网络", help: "a\nb")],
+                                         exit: .group("节点选择", node: "香港 01 · ab12"), problems: [Problem(id: "x", kind: .network, text: "没有网络", help: "a\nb")],
                                          today: TrafficToday(day: "2027-01-15", proxy: 5, direct: 7))
         XCTAssertEqual(AgentAnswers.status(status, names: none).encoded,
                        #"{"on":true,"core":"running","coreError":null,"mode":"rule","network":"online","enhancedMode":false,"#
                            + #""exit":{"group":"节点选择","node":"香港 01"},"problems":{"items":[{"kind":"network","text":"没有网络","detail":"a b"}],"total":1},"#
                            + #""today":{"day":"2027-01-15","proxyBytes":5,"directBytes":7}}"#)
-        status.mode = .direct
-        XCTAssertEqual(AgentAnswers.status(status, names: none)["exit"], ["group": .null, "node": "DIRECT"])
+        status.exit = .unknown
+        XCTAssertEqual(AgentAnswers.status(status, names: none)["exit"], ["group": .null, "node": .null])
+    }
+
+    /// 其他流量 may point anywhere, and 节点选择 then says nothing about where the traffic leaves.
+    func testStatusExitFollowsTheFinalRule() {
+        let names = AgentNames(nodes: ["香港 01 · ab12", "家宽"], groups: ["节点选择", "流媒体"])
+        func group(_ name: String, _ node: String) -> GroupSnapshot {
+            GroupSnapshot(name: name, kind: .selector, current: node, currentNode: node, currentDelay: .unknown, rows: [])
+        }
+        func exit(_ rules: String, mode: OutboundMode = .rule, isLive: Bool = true) -> AgentJSON? {
+            let live = [group("节点选择", "香港 01 · ab12"), group("流媒体", "家宽")]
+            let exit = DefaultExit.resolve(mode: mode, rules: rules, names: names, live: isLive ? live : nil)
+            return AgentAnswers.status(.init(isOn: true, phase: .running, mode: mode, enhancedMode: false, exit: exit), names: names)["exit"]
+        }
+        let stock = "RULE-SET,geoip-cn,DIRECT\n# MATCH,流媒体\nMATCH,节点选择"
+        XCTAssertEqual(exit(stock), ["group": "节点选择", "node": "香港 01"])
+        XCTAssertEqual(exit("DOMAIN,a.com,节点选择\nMATCH,DIRECT"), ["group": .null, "node": "DIRECT"])
+        XCTAssertEqual(exit("MATCH,REJECT"), ["group": .null, "node": "REJECT"])
+        XCTAssertEqual(exit("MATCH,流媒体"), ["group": "流媒体", "node": "家宽"])
+        XCTAssertEqual(exit("MATCH,香港 01 · ab12"), ["group": .null, "node": "香港 01"])
+        XCTAssertEqual(exit(" match , DIRECT \r\nMATCH,流媒体"), ["group": .null, "node": "DIRECT"], "the first one ends the rules")
+
+        XCTAssertEqual(exit("MATCH,DIRECT", mode: .global), ["group": "节点选择", "node": "香港 01"], "the mode replaces the rules")
+        XCTAssertEqual(exit("MATCH,流媒体", mode: .direct), ["group": .null, "node": "DIRECT"])
+
+        // The core is not running: what the rule says is known, which node a group uses is not.
+        XCTAssertEqual(exit("MATCH,流媒体", isLive: false), ["group": "流媒体", "node": .null])
+        XCTAssertEqual(exit(stock, mode: .global, isLive: false), ["group": "节点选择", "node": .null])
+        XCTAssertEqual(exit("MATCH,家宽", isLive: false), ["group": .null, "node": "家宽"])
+        XCTAssertEqual(exit("MATCH,DIRECT", isLive: false), ["group": .null, "node": "DIRECT"])
+
+        XCTAssertEqual(exit("MATCH,不见了"), ["group": .null, "node": .null], "never a guess")
+        XCTAssertEqual(exit("DOMAIN,a.com,DIRECT"), ["group": .null, "node": "REJECT"], "the core closes what no rule matches")
+    }
+
+    /// A module that cannot be used makes the core block everything; the stored rules are then not the ones in effect.
+    func testStatusExitReadsTheRulesTheCoreGets() {
+        var configuration = ProxyConfiguration(providerConfiguration: nil)
+        configuration.rules = "MATCH,DIRECT"
+        configuration.modules = [RouteModule(enabled: true, text: "不是模块")]
+        XCTAssertNotNil(configuration.moduleProjection.problem)
+        XCTAssertEqual(DefaultExit.resolve(mode: .rule, rules: configuration.runtimeCopy.rules, names: none, live: []), .builtin("REJECT"))
     }
 
     func testStatusCoreWordsAndUnknowns() {
         func core(_ phase: RunPhase, running: Bool? = nil, starting: Bool = false, error: String? = nil) -> AgentJSON {
             AgentAnswers.status(.init(isOn: true, phase: phase, coreRunning: running, coreStarting: starting, coreError: error, mode: .rule,
-                                      network: nil, enhancedMode: false, exitNode: nil), names: none)
+                                      network: nil, enhancedMode: false, exit: .unknown), names: none)
         }
         XCTAssertEqual(core(.stopped, running: true)["core"], "stopped")
         XCTAssertEqual(core(.stopping)["core"], "stopped")
@@ -360,7 +401,7 @@ final class AgentAnswersTests: XCTestCase {
         let route = RoutePreviewResult(handling: .core, rule: "Domain", rulePayload: address, chain: [group.name, nodes[1].name], outcome: "proxy")
         let answers: [AgentJSON] = [
             AgentAnswers.status(.init(isOn: true, phase: .running, coreRunning: false, coreError: "failed \(link)", mode: .rule, network: nil, enhancedMode: false,
-                                      exitNode: nodes[1].name, problems: [Problem(id: "x", kind: .subscription, text: "无法更新 \(address)", help: link)]), names: names),
+                                      exit: .group(group.name, node: nodes[1].name), problems: [Problem(id: "x", kind: .subscription, text: "无法更新 \(address)", help: link)]), names: names),
             AgentAnswers.nodes(nodes, isLive: true, names: names),
             AgentAnswers.groups([group], isLive: true, names: names),
             AgentAnswers.test(name: group.name, leaf: nodes[1].name, isGroup: true, delay: .failed, names: names),
@@ -426,11 +467,12 @@ final class AgentAnswersTests: XCTestCase {
         XCTAssertGreaterThan(lines.count, 10)
         var shown: Set<String> = []
         for line in lines {
-            let words = split(line)
-            shown.insert(words[0])
+            let words = split(line.components(separatedBy: " < ")[0])
+            let command = try XCTUnwrap(AgentCommand.named(words.prefix(2).joined(separator: " ")) ?? AgentCommand.named(words[0]), line)
+            shown.insert(command.name)
             // A bare mention of a command that needs an argument (用 `rabbo test` 测一下) names it; the rest are full lines.
-            if words.count == 1, AgentCommand.named(words[0])?.argument != nil { continue }
-            XCTAssertNoThrow(try AgentCommandLine(words), line)
+            if words.joined(separator: " ") == command.name, !command.arguments.isEmpty { continue }
+            XCTAssertNoThrow(try AgentCommandLine(words, input: { () throws(AgentFailure) in "https://example.com/x" }), line)
         }
         XCTAssertEqual(shown, Set(AgentCommand.all.map(\.name)))
     }

@@ -33,6 +33,9 @@ final class CoreStartSequence: @unchecked Sendable {
 
     struct SubscriptionUnavailable: Error {}
 
+    /// Every node the user stored was skipped (a link the core refuses) and nothing else has one.
+    struct NoUsableNode: Error {}
+
     struct InvalidHTTPModule: LocalizedError {
         var errorDescription: String? { HTTPModuleFailure.invalid }
     }
@@ -48,7 +51,8 @@ final class CoreStartSequence: @unchecked Sendable {
         case is TimedOut: timedOutMessage
         case is InvalidHTTPModule: HTTPModuleFailure.invalid
         case is InvalidConfiguration: invalidConfigurationMessage
-        case is SubscriptionUnavailable: "订阅下载失败，暂无可用节点"
+        case is SubscriptionUnavailable: ExtensionRuntimeStatus.subscriptionUnavailable
+        case is NoUsableNode: ExtensionRuntimeStatus.noUsableNode
         default: failedMessage
         }
     }

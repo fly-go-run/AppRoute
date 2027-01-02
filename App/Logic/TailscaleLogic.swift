@@ -25,8 +25,8 @@ enum TailscaleHostname {
 enum TailscaleText {
     /// The state row's value, one line. `coreRunning` false: the node cannot run without Rabbo's core.
     static func stateLine(_ status: TailscaleStatus?, coreRunning: Bool) -> String {
-        guard coreRunning else { return "已停止" }
-        guard let status else { return "正在读取状态" }
+        guard coreRunning else { return String(localized: "已停止") }
+        guard let status else { return String(localized: "正在读取状态") }
         return status.line
     }
 
@@ -36,24 +36,24 @@ enum TailscaleText {
     /// The menu bar panel's one line: only while the switch is on, the core runs and the node is not up.
     static func menuBarLine(enabled: Bool, status: TailscaleStatus?, coreRunning: Bool) -> String? {
         guard enabled, coreRunning, let status, status.enabled, status.state != .running else { return nil }
-        if status.problem == "start-failed" { return "Tailscale 无法启动" }
-        if status.problem == "tailnet-lock" { return "Tailnet Lock 验证未通过" }
+        if status.problem == "start-failed" { return String(localized: "Tailscale 无法启动") }
+        if status.problem == "tailnet-lock" { return String(localized: "Tailnet Lock 验证未通过") }
         switch status.state {
         case .running: return nil
-        case .needsLogin: return "Tailscale 需要登录"
-        case .expired: return "Tailscale 登录已过期"
-        case .needsApproval: return "Tailscale 等待管理员批准"
-        case .starting: return "Tailscale 正在连接"
-        case .stopped: return "Tailscale 已停止"
+        case .needsLogin: return String(localized: "Tailscale 需要登录")
+        case .expired: return String(localized: "Tailscale 登录已过期")
+        case .needsApproval: return String(localized: "Tailscale 等待管理员批准")
+        case .starting: return String(localized: "Tailscale 正在连接")
+        case .stopped: return String(localized: "Tailscale 已停止")
         }
     }
 
     /// The footer under the switch.
-    static let help = "直连应用不能访问 tailnet"
+    static let help = String(localized: "直连应用不能访问 tailnet")
     /// The toggle's tooltip: what is not covered.
-    static let limits = "其他设备只能访问下面开放的端口，不支持 ping"
+    static let limits = String(localized: "其他设备只能访问下面开放的端口，不支持 ping")
     /// 关闭 Rabbo 时保持在线 (TS5): the toggle's tooltip.
-    static let keepHelp = "Rabbo 关闭时，Tailscale 和入站转发继续运行，其他流量不受影响"
+    static let keepHelp = String(localized: "Rabbo 关闭时，Tailscale 和入站转发继续运行，其他流量不受影响")
 }
 
 /// The built-in rules the 连接 inspector names `Tailscale（内置）`: the two tailnet ranges the core puts above every other rule.
@@ -90,7 +90,7 @@ enum TailscaleLoginFlow {
         case noLink
     }
 
-    static let noLinkText = "没有拿到登录链接，稍后再试"
+    static let noLinkText = String(localized: "没有拿到登录链接，稍后再试")
 
     /// - Parameters:
     ///   - start: sends the login message; returns the failure text or nil.
@@ -142,11 +142,11 @@ enum TailscaleForwardForm {
 
         var text: String {
             switch self {
-            case .port: "端口需要是 1 到 65535 的数字"
-            case .localPort: "本机端口需要是 1 到 65535 的数字"
-            case .allow: "来源只能是 tag:名称 或 tailnet 地址"
-            case .duplicate: "这个端口已经有转发"
-            case .limit: "最多 16 条转发"
+            case .port: String(localized: "端口需要是 1 到 65535 的数字")
+            case .localPort: String(localized: "本机端口需要是 1 到 65535 的数字")
+            case .allow: String(localized: "来源只能是 tag:名称 或 tailnet 地址")
+            case .duplicate: String(localized: "这个端口已经有转发")
+            case .limit: String(localized: "最多 16 条转发")
             }
         }
     }
@@ -198,12 +198,12 @@ enum TailscaleForwardForm {
     /// The row's trailing word: whether the port is open. `listening` nil: the node does not answer (not running).
     static func statusWord(listening: Bool?, sleeping: Bool) -> String? {
         guard let listening else { return nil }
-        if !listening { return "未开放" }
-        return sleeping ? "睡眠中暂停" : "已开放"
+        if !listening { return String(localized: "未开放") }
+        return sleeping ? String(localized: "睡眠中暂停") : String(localized: "已开放")
     }
 
     /// The row's tooltip: who may connect.
     static func allowHelp(_ forward: RoutingProfile.Tailscale.Forward) -> String {
-        forward.allow.isEmpty ? "按 tailnet 策略" : "仅 " + forward.allow.joined(separator: "、")
+        forward.allow.isEmpty ? String(localized: "按 tailnet 策略") : String(localized: "仅 \(forward.allow.listed)")
     }
 }

@@ -18,16 +18,16 @@ struct DiagnosisSection: View {
         case .idle:
             EmptyView()
         case .running:
-            InspectorBlock("诊断") {
+            InspectorBlock(String(localized: "诊断")) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)
                     .accessibilityLabel("正在诊断")
             }
         case let .done(rows):
-            InspectorBlock("诊断") {
+            InspectorBlock(String(localized: "诊断")) {
                 ForEach(rows) { DiagnosisRowView(row: $0) }
             }
         case .failed:
-            InspectorBlock("诊断") {
+            InspectorBlock(String(localized: "诊断")) {
                 Text("无法诊断").foregroundStyle(.secondary).padding(.vertical, 4)
             }
         }

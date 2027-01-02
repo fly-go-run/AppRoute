@@ -7,15 +7,15 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,13 +26,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,8 +44,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -120,7 +125,7 @@ internal fun Screen(title: String, bottom: Dp, list: LazyListState = rememberLaz
                     .graphicsLayer { if (back == null) alpha = progress() }.background(page)
                     .padding(start = if (back != null) 4.dp else 24.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (back != null) IconButton(onClick = back) { Icon(painterResource(R.drawable.back), "返回") }
+                    if (back != null) IconButton(onClick = back) { Icon(painterResource(R.drawable.back), stringResource(R.string.back)) }
                     Text(title, Modifier.weight(1f).padding(start = if (back != null) 4.dp else 0.dp)
                         .graphicsLayer { alpha = progress() }, style = BarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (back == null) actions()
@@ -160,11 +165,25 @@ internal fun CardRow(name: String, value: String?, onClick: (() -> Unit)? = null
     Box(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .heightIn(min = RowHeight).padding(horizontal = CardInset, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart) {
-        // On one baseline: a Latin name and a Chinese value have different heights, so centring each sets them apart.
-        Row {
-            Text(name, Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (value != null) Text(value, Modifier.padding(start = 16.dp).alignByBaseline(), style = MaterialTheme.typography.bodyLarge.merge(Numbers),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        // The value takes what it needs, short of breaking a word of the name. On one baseline: a Latin name and a
+        // Chinese value have different heights, so centring each sets them apart.
+        Layout({
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyLarge.merge(Numbers), textAlign = TextAlign.End,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }) { texts, limits ->
+            val width = limits.maxWidth
+            val gap = 16.dp.roundToPx()
+            val word = minOf(texts[0].minIntrinsicWidth(Constraints.Infinity), width / 2)
+            val trailing = texts.getOrNull(1)?.measure(Constraints(maxWidth = (width - word - gap).coerceAtLeast(0)))
+            val leading = texts[0].measure(Constraints(maxWidth = (width - (trailing?.let { it.width + gap } ?: 0)).coerceAtLeast(0)))
+            val baseline = maxOf(leading[FirstBaseline], trailing?.get(FirstBaseline) ?: 0)
+            val top = baseline - leading[FirstBaseline]
+            val end = trailing?.let { baseline - it[FirstBaseline] } ?: 0
+            layout(width, maxOf(top + leading.height, end + (trailing?.height ?: 0))) {
+                leading.placeRelative(0, top)
+                trailing?.placeRelative(width - trailing.width, end)
+            }
         }
     }
 }
@@ -214,10 +233,11 @@ internal fun amount(text: String, arrow: String? = null, arrowStyle: SpanStyle, 
 }
 
 /** A probe result: -2 unsupported, -1 timed out, 0 failed, else milliseconds. */
+@Composable
 internal fun delayLabel(ms: Int) = when (ms) {
-    -2 -> "不支持"
-    -1 -> "超时"
-    0 -> "失败"
+    -2 -> stringResource(R.string.unsupported)
+    -1 -> stringResource(R.string.timed_out)
+    0 -> stringResource(R.string.failed)
     else -> "$ms ms"
 }
 

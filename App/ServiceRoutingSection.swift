@@ -97,8 +97,8 @@ struct ServiceRoutingSection: View {
     var body: some View {
         let shown = shown
         let allRows = ServiceRouting.rows(shown.groups, profile: controller.configuration.profile)
-        let rows = allRows.filter { matches($0.name, $0.label, scopes[$0.name]) }
-        let showFallback = matchMenuContent != nil && matchLabel != nil && matches("其他流量", matchLabel)
+        let rows = allRows.filter { matches($0.name, ProxyTypeLabel.displayName($0.name), $0.label, scopes[$0.name]) }
+        let showFallback = matchMenuContent != nil && matchLabel != nil && matches(String(localized: "其他流量"), matchLabel)
 
         if !rows.isEmpty || showFallback {
             VStack(alignment: .leading, spacing: 12) {
@@ -130,7 +130,7 @@ struct ServiceRoutingSection: View {
                 }
 
                 if pageIsActive, let error = nodes.actionError {
-                    Text(error)
+                    Text(error.inAppLanguage)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -161,7 +161,7 @@ private struct ServiceRow: View {
             chooseMember(member, in: row.name, isLive: isLive, nodes: nodes, controller: controller)
         })
         Menu {
-            Picker(row.name, selection: choice) {
+            Picker(ProxyTypeLabel.displayName(row.name), selection: choice) {
                 ForEach(row.menu.specials) { Text($0.label).tag($0.id) }
                 ForEach(row.menu.regions) { region in
                     Section(region.title) { ForEach(region.options) { Text($0.label).tag($0.id) } }
@@ -175,10 +175,10 @@ private struct ServiceRow: View {
             .labelsHidden()
         } label: {
             HStack(spacing: 12) {
-                Text(row.name).fixedSize()
+                Text(ProxyTypeLabel.displayName(row.name)).fixedSize()
                 Spacer(minLength: 0)
                 if row.targetIsGone {
-                    StatusBadge(word: "已失效", help: "「\(row.label)」已不在这个策略组里")
+                    StatusBadge(word: String(localized: "已失效"), help: String(localized: "「\(row.label)」已不在这个策略组里"))
                 }
                 ServiceSelection(label: row.label)
             }
@@ -195,8 +195,8 @@ private struct ServiceRow: View {
         .onHover { hovering = $0 }
         .disabled(!controller.canEditPolicies)
         .help([row.resolvedHelp ?? row.label, scope].compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityLabel("\(row.name) 的出口")
-        .accessibilityValue(row.targetIsGone ? "\(row.label)，已失效" : row.label)
+        .accessibilityLabel("\(ProxyTypeLabel.displayName(row.name)) 的出口")
+        .accessibilityValue(row.targetIsGone ? String(localized: "\(row.label)，已失效") : row.label)
     }
 }
 
@@ -233,7 +233,7 @@ private struct FallbackServiceRow: View {
                     .foregroundStyle(.primary)
                 Spacer(minLength: 10)
                 if let problem {
-                    StatusBadge(word: "无效", help: problem)
+                    StatusBadge(word: String(localized: "无效"), help: problem)
                 }
                 ServiceSelection(label: targetLabel)
             }

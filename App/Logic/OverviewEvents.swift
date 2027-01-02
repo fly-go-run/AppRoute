@@ -139,7 +139,7 @@ struct BlockedSummary: Equatable, Sendable {
         return BlockedSummary(total: recent.count, apps: apps)
     }
 
-    var countText: String { "\(total) 次" }
+    var countText: String { String(localized: "\(total) 次") }
     /// The apps and their counts, one per line.
-    var help: String { apps.map { "\($0.name) \($0.count) 次" }.joined(separator: "\n") }
+    var help: String { apps.map { String(localized: "\($0.name) \($0.count) 次") }.joined(separator: "\n") }
 }

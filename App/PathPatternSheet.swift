@@ -48,9 +48,9 @@ struct PathPatternSheet: View {
                     if form.offersScope {
                         LabeledContent("匹配") {
                             NeutralSegmentedControl<PathPatternForm.Scope?>(
-                                segments: [.init(value: .exact, label: "完整路径"), .init(value: .pattern, label: "通配路径")],
+                                segments: [.init(value: .exact, label: String(localized: "完整路径")), .init(value: .pattern, label: String(localized: "通配路径"))],
                                 selection: Binding(get: { form.scope }, set: { if let scope = $0 { form.use(scope) } }),
-                                accessibilityLabel: "匹配", fillsWidth: false)
+                                accessibilityLabel: String(localized: "匹配"), fillsWidth: false)
                         }
                     }
                     TextField("名称", text: Binding(get: { form.name }, set: { form.setName($0) }),
@@ -58,7 +58,7 @@ struct PathPatternSheet: View {
                 } header: {
                     Text(editing == nil ? "按路径添加" : "编辑路径").font(.headline).foregroundStyle(.primary)
                 } footer: {
-                    if let problem = form.problem { Text(problem.message).foregroundStyle(.red) }
+                    if let problem = form.problem { Text(problem.message.inAppLanguage).foregroundStyle(.red) }
                 }
                 if let preview = form.preview(records: recentRecords, policies: controller.configuration.policies) {
                     Section {
@@ -74,7 +74,7 @@ struct PathPatternSheet: View {
                             }
                             if preview.hasMore { Text("等 \(preview.total) 个").foregroundStyle(.secondary) }
                         }
-                    } header: { SectionHeader("进程") }
+                    } header: { SectionHeader(String(localized: "进程|many", defaultValue: "进程")) }
                 }
                 if let editing {
                     Section {

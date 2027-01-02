@@ -36,9 +36,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -150,7 +152,7 @@ internal fun Navigation(current: Section, modifier: Modifier, select: (Section) 
         transformOrigin = TransformOrigin(if (pull > 0) 0f else 1f, 0.5f)
         scaleX = if (size.width > 0) 1 + abs(pull) / size.width else 1f
     }, shape = RoundedCornerShape(50), color = raisedFill, shadowElevation = 6.dp, border = raisedBorder) {
-        Box(Modifier.padding(horizontal = Inset).pointerInput(slide, rtl) {
+        BoxWithConstraints(Modifier.padding(horizontal = Inset).pointerInput(slide, rtl) {
             fun sections(x: Float) = x / size.width * Section.entries.size
             fun section(x: Float) = sections(if (rtl) size.width - x else x) - 0.5f
             fun pull(x: Float): Float {
@@ -207,8 +209,14 @@ internal fun Navigation(current: Section, modifier: Modifier, select: (Section) 
             }
         }.padding(vertical = Inset)) {
             Block(slide, Modifier.matchParentSize())
+            // The longest name fits its section, and every name has the same size.
+            val style = labelStyle(1f, FontWeight.Bold)
+            val measurer = rememberTextMeasurer()
+            val names = Section.entries.map { stringResource(it.title) }
+            val widest = remember(names, style) { names.maxOf { measurer.measure(it, style, maxLines = 1).size.width } }
+            val fit = minOf(1f, (constraints.maxWidth / names.size - with(LocalDensity.current) { 10.dp.toPx() }) / widest)
             Row(Modifier.heightIn(min = NavHeight - Inset * 2).height(IntrinsicSize.Min).selectableGroup()) {
-                for (s in Section.entries) Tab(s, s == current, slide, Modifier.weight(1f).fillMaxHeight()) { select(s) }
+                for (s in Section.entries) Tab(s, s == current, slide, fit, Modifier.weight(1f).fillMaxHeight()) { select(s) }
             }
         }
     }
@@ -231,13 +239,18 @@ private fun Block(slide: Slide, modifier: Modifier) {
     }
 }
 
+/** Labels grow with the system's font only so far: never past the icons. */
 @Composable
-private fun Tab(s: Section, on: Boolean, slide: Slide, modifier: Modifier, select: () -> Unit) {
+private fun labelStyle(fit: Float, weight: FontWeight): TextStyle {
+    val scale = LocalDensity.current.fontScale
+    val cap = minOf(scale, 1.3f) / scale * fit
+    return TextStyle(fontFamily = SystemFont, fontSize = 12.sp * cap, lineHeight = 16.sp * cap, fontWeight = weight)
+}
+
+@Composable
+private fun Tab(s: Section, on: Boolean, slide: Slide, fit: Float, modifier: Modifier, select: () -> Unit) {
     val plain = MaterialTheme.colorScheme.onSurfaceVariant
     val selected = MaterialTheme.colorScheme.onSurface
-    // Labels grow with the system's font only so far: never past the icons.
-    val scale = LocalDensity.current.fontScale
-    val cap = minOf(scale, 1.3f) / scale
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val icon = painterResource(s.icon)
@@ -249,8 +262,8 @@ private fun Tab(s: Section, on: Boolean, slide: Slide, modifier: Modifier, selec
         .selectable(on, interactionSource = source, indication = null, role = Role.Tab, onClick = select),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(24.dp).drawBehind { with(icon) { draw(size, colorFilter = ColorFilter.tint(tint())) } })
-        BasicText(s.title, Modifier.padding(top = 5.dp), maxLines = 1,
-            style = TextStyle(fontFamily = SystemFont, fontSize = 12.sp * cap, lineHeight = 16.sp * cap, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium),
+        BasicText(stringResource(s.title), Modifier.padding(top = 5.dp), maxLines = 1,
+            style = labelStyle(fit, if (bold) FontWeight.Bold else FontWeight.Medium),
             color = tint)
     }
 }

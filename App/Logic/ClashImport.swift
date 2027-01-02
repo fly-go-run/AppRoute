@@ -122,9 +122,9 @@ struct ClashImportPreview: Equatable, Sendable {
 
         var typeLabel: String {
             switch type {
-            case .select: return "手动选择"
-            case .urlTest: return "自动选择"
-            case .fallback: return "故障转移"
+            case .select: return String(localized: "手动选择")
+            case .urlTest: return String(localized: "自动选择")
+            case .fallback: return String(localized: "故障转移")
             }
         }
     }
@@ -141,11 +141,11 @@ struct ClashImportPreview: Equatable, Sendable {
 
         var title: String {
             switch kind {
-            case .nodes: return "节点"
-            case .subscriptions: return "订阅"
-            case .groups: return "策略组"
-            case .ruleSets: return "规则集"
-            case .rules: return "规则"
+            case .nodes: return String(localized: "节点")
+            case .subscriptions: return String(localized: "订阅")
+            case .groups: return String(localized: "策略组")
+            case .ruleSets: return String(localized: "规则集")
+            case .rules: return String(localized: "规则")
             }
         }
     }
@@ -185,7 +185,7 @@ struct ClashImportPreview: Equatable, Sendable {
 
     /// Why a blocked app is listed: the group it used is deleted. The section title says it will be 拦截.
     static func blockedReason(of policy: AppPolicy) -> String? {
-        if case let .proxy(target) = policy.action { return "\(target) 已删除" }
+        if case let .proxy(target) = policy.action { return String(localized: "\(target) 已删除") }
         return nil
     }
 }
@@ -229,7 +229,7 @@ enum ClashImport {
             previousGroups = Set(previous.groups)
             config = ClashImportEdit.removingArtifacts(of: previous, from: config)
             profile = config.profile ?? RoutingProfile()
-            preview.replaced.append(.init(fileName, "上次导入"))
+            preview.replaced.append(.init(fileName, String(localized: "上次导入")))
         }
 
         // Groups. A name the profile already has (the default's, or another import's) is redefined in place; the import then
@@ -319,18 +319,18 @@ enum ClashImport {
         }
         preview.groups = analysis.groups.map { group in
             .init(name: group.name, type: group.type, members: group.members.map(memberName),
-                  sources: group.sources.map { sourceNames[$0] ?? "未知来源" },
+                  sources: group.sources.map { sourceNames[$0] ?? String(localized: "未知来源") },
                   filter: group.filter, excludeFilter: group.excludeFilter)
         }
         count(.ruleSets, analysis.ruleSets.map(\.name))
         count(.rules, importedLines.map { ruleSummary($0, localID: sourceID) })
 
-        if rulesAreaReplaced, hadDefault { preview.replaced.append(.init("内置默认规则")) }
-        for name in redefinedGroups.prefix(Self.shownLimit) { preview.replaced.append(.init(name, "策略组")) }
-        if redefinedGroups.count > Self.shownLimit { preview.replaced.append(.init("另有 \(redefinedGroups.count - Self.shownLimit) 个策略组")) }
-        for name in replacedSets.prefix(Self.shownLimit) { preview.replaced.append(.init(name, "规则集")) }
+        if rulesAreaReplaced, hadDefault { preview.replaced.append(.init(String(localized: "内置默认规则"))) }
+        for name in redefinedGroups.prefix(Self.shownLimit) { preview.replaced.append(.init(name, String(localized: "策略组|one", defaultValue: "策略组"))) }
+        if redefinedGroups.count > Self.shownLimit { preview.replaced.append(.init(String(localized: "另有 \(redefinedGroups.count - Self.shownLimit) 个策略组"))) }
+        for name in replacedSets.prefix(Self.shownLimit) { preview.replaced.append(.init(name, String(localized: "规则集|one", defaultValue: "规则集"))) }
         for (from, to) in analysis.renamed.sorted(by: { $0.key < $1.key }) { preview.replaced.append(.init(from, "→ \(to)")) }
-        if !analysis.hasMatch, !analysis.rules.isEmpty { preview.replaced.append(.init("其余流量", "走 \(CoreDefaults.selectGroup)")) }
+        if !analysis.hasMatch, !analysis.rules.isEmpty { preview.replaced.append(.init(String(localized: "其余流量"), String(localized: "走 \(ProxyTypeLabel.displayName(CoreDefaults.selectGroup))"))) }
 
         // Existing things that point at a group that changes or goes.
         let changing = Set(redefinedGroups).union(removedGroups)
@@ -342,21 +342,21 @@ enum ClashImport {
             }
             let redefinedApps = found.apps.filter { !blocked.contains($0) }
             preview.blockedApps = blocked
-            for policy in redefinedApps.prefix(Self.shownLimit) { preview.replaced.append(.init(policy.displayName, "用的策略组有新定义")) }
+            for policy in redefinedApps.prefix(Self.shownLimit) { preview.replaced.append(.init(policy.displayName, String(localized: "用的策略组有新定义"))) }
             let stuckRules = found.rules.filter { removedGroups.contains($0.node) }
-            if !stuckRules.isEmpty { preview.blockers.append("改掉规则 \(names(stuckRules.map(Self.ruleName))) 的目标后再导入") }
+            if !stuckRules.isEmpty { preview.blockers.append(String(localized: "改掉规则 \(names(stuckRules.map(Self.ruleName))) 的目标后再导入")) }
             let stuckChains = found.chains.filter { $0.role == .entry && removedGroups.contains($0.node) }
-            if !stuckChains.isEmpty { preview.blockers.append("取消 \(names(stuckChains.map(\.chain.node))) 的链路后再导入") }
+            if !stuckChains.isEmpty { preview.blockers.append(String(localized: "取消 \(names(stuckChains.map(\.chain.node))) 的链路后再导入")) }
             preview.removedGroups = Array(removedGroups.sorted().prefix(Self.shownLimit))
-            if removedGroups.count > Self.shownLimit { preview.removedGroups.append("另有 \(removedGroups.count - Self.shownLimit) 个") }
+            if removedGroups.count > Self.shownLimit { preview.removedGroups.append(String(localized: "另有 \(removedGroups.count - Self.shownLimit) 个")) }
         }
-        if !config.hasNodeSource { preview.blockers.append("加一个节点或订阅后再导入") }
+        if !config.hasNodeSource { preview.blockers.append(String(localized: "加一个节点或订阅后再导入")) }
 
         let text = ClashImportText(analysis: analysis)
         preview.blockingGroups = text.blockingGroupLines
         preview.notImported = text.unsupportedLines
-        if let line = text.notImportedLine { preview.notImported.append(.init(line, "不适用")) }
-        if analysis.probeOptions { preview.notImported.append(.init("测速地址和超时", "用默认值")) }
+        if let line = text.notImportedLine { preview.notImported.append(.init(line, String(localized: "不适用"))) }
+        if analysis.probeOptions { preview.notImported.append(.init(String(localized: "测速地址和超时"), String(localized: "用默认值"))) }
 
         return ClashImportDraft(sourceID: sourceID, fileName: fileName, preview: preview, candidate: config, base: configuration,
                                 downloadsSets: downloadsSets)
@@ -366,8 +366,8 @@ enum ClashImport {
         switch use.place {
         case .custom(let text): return text
         case .ruleSet(let name): return DefaultProfile.ruleSetTitles[name] ?? name
-        case .final: return "其他流量"
-        case .imported: return "导入的规则"
+        case .final: return String(localized: "其他流量")
+        case .imported: return String(localized: "导入的规则")
         }
     }
 
@@ -388,7 +388,7 @@ enum ClashImport {
         let fields = line.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let type = fields.first?.uppercased() ?? ""
         let target = ImportedRules.target(of: line).map { shownTarget($0, localID: localID) } ?? ""
-        if type == "MATCH" { return "其他 → \(target)" }
+        if type == "MATCH" { return String(localized: "其他 → \(target)") }
         let payload = fields.count > 1 ? fields[1] : ""
         switch type {
         case "AND", "OR", "NOT": return "\(type) → \(target)"
@@ -398,9 +398,9 @@ enum ClashImport {
 
     private static func shownTarget(_ target: String, localID: String) -> String {
         switch target {
-        case RoutingRules.direct: return "直连"
-        case RoutingRules.reject, "REJECT-DROP": return "拦截"
-        default: return target.hasSuffix(" · " + localID) ? String(target.dropLast(3 + localID.count)) : target
+        case RoutingRules.direct: return String(localized: "直连")
+        case RoutingRules.reject, "REJECT-DROP": return String(localized: "拦截")
+        default: return target.hasSuffix(" · " + localID) ? String(target.dropLast(3 + localID.count)) : ProxyTypeLabel.displayName(target)
         }
     }
 }
@@ -410,14 +410,14 @@ struct ClashImportText {
     let analysis: ClashAnalysis
 
     private static let sectionNames: [String: String] = [
-        "dns": "DNS", "tun": "TUN", "sniffer": "嗅探", "listeners": "监听端口", "hosts": "hosts", "script": "脚本",
+        "dns": "DNS", "tun": "TUN", "sniffer": String(localized: "嗅探"), "listeners": String(localized: "监听端口"), "hosts": "hosts", "script": String(localized: "脚本"),
         "sub-rules": "sub-rules", "tunnel": "tunnel", "ntp": "NTP",
     ]
 
     /// `DNS、TUN、监听端口`, or nil when the file has none of them.
     var notImportedLine: String? {
         guard !analysis.ignored.isEmpty else { return nil }
-        return analysis.ignored.map { Self.sectionNames[$0] ?? $0 }.joined(separator: "、")
+        return analysis.ignored.map { Self.sectionNames[$0] ?? $0 }.listed
     }
 
     /// Groups the core imports empty (so they act as 拦截); the group is imported, hence not among the unsupported lines.
@@ -444,7 +444,7 @@ struct ClashImportText {
             }
         }
         lines += rules.prefix(5)
-        if rules.count > 5 { lines.append(.init("另有 \(rules.count - 5) 条规则")) }
+        if rules.count > 5 { lines.append(.init(String(localized: "另有 \(rules.count - 5) 条规则"))) }
         return lines
     }
 
@@ -454,35 +454,35 @@ struct ClashImportText {
         let item = issue.item ?? "", detail = issue.detail ?? ""
         let count = issue.count ?? 0
         switch (issue.kind, issue.reason) {
-        case ("node", "dialer-proxy"): return Line("\(count) 个节点", "不支持前置代理", help: "dialer-proxy")
-        case ("node", "unusable"): return Line("\(count) 个节点", "类型或参数不支持")
-        case ("node", "duplicate"): return Line("\(count) 个节点", "重名，只留第一个")
-        case ("node", "none-usable"): return Line("proxies", "没有可用的节点")
-        case ("provider", "type"): return Line(item, "不支持类型 \(detail)")
+        case ("node", "dialer-proxy"): return Line(String(localized: "\(count) 个节点"), String(localized: "不支持前置代理"), help: "dialer-proxy")
+        case ("node", "unusable"): return Line(String(localized: "\(count) 个节点"), String(localized: "类型或参数不支持"))
+        case ("node", "duplicate"): return Line(String(localized: "\(count) 个节点"), String(localized: "重名，只留第一个"))
+        case ("node", "none-usable"): return Line("proxies", String(localized: "没有可用的节点"))
+        case ("provider", "type"): return Line(item, String(localized: "不支持类型 \(detail)"))
         case ("provider", "option") where detail == "filter" || detail == "exclude-filter":
-            return Line(item, detail == "filter" ? "不支持名称过滤" : "不支持名称排除", help: "不支持 \(detail)")
-        case ("provider", "option"): return Line(item, "不支持 \(detail)")
-        case ("provider", "url"): return Line(item, "订阅地址无效")
-        case ("provider", _): return Line(item, "订阅无法读取")
+            return Line(item, detail == "filter" ? String(localized: "不支持名称过滤") : String(localized: "不支持名称排除"), help: String(localized: "不支持 \(detail)"))
+        case ("provider", "option"): return Line(item, String(localized: "不支持 \(detail)"))
+        case ("provider", "url"): return Line(item, String(localized: "订阅地址无效"))
+        case ("provider", _): return Line(item, String(localized: "订阅无法读取"))
         // The Clash terms for what the app has a word for stay in the tooltip; other option names stay bare.
-        case ("group", "type") where detail == "relay": return Line(item, "不支持链式", help: "不支持 relay")
-        case ("group", "option") where detail == "dialer-proxy": return Line(item, "不支持前置代理", help: "不支持 dialer-proxy")
-        case ("group", "type"), ("group", "option"): return Line(item, "不支持 \(detail)")
-        case ("group", "member"): return Line(item, "去掉不存在的成员 \(detail)")
-        case ("group", "provider"): return Line(item, "去掉不存在的订阅 \(detail)")
-        case ("group", "bad-filter"): return Line(item, detail == "filter" ? "名称过滤无效" : "名称排除无效", help: "\(detail) 无效")
-        case ("group", "no-members"): return Line(item, "没有成员")
-        case ("group", "cycle"): return Line(item, "互相包含")
-        case ("group", "name"): return Line(item, "名称含逗号或换行")
-        case ("group", "duplicate"): return Line(item, "重名，只留第一个")
-        case ("group", _): return Line("策略组", "无法读取")
-        case ("ruleSet", "type"): return Line(item, "不支持类型 \(detail)")
-        case ("ruleSet", "option"): return Line(item, "不支持 \(detail)")
-        case ("ruleSet", "behavior"): return Line(item, "behavior 无效")
-        case ("ruleSet", "format"): return Line(item, "不支持格式 \(detail)")
-        case ("ruleSet", "url"): return Line(item, "规则集地址无效")
-        case ("ruleSet", "name"): return Line(item, "名称含空格或逗号")
-        case ("ruleSet", _): return Line(item, "规则集无法读取")
+        case ("group", "type") where detail == "relay": return Line(item, String(localized: "不支持链式"), help: String(localized: "不支持 relay"))
+        case ("group", "option") where detail == "dialer-proxy": return Line(item, String(localized: "不支持前置代理"), help: String(localized: "不支持 dialer-proxy"))
+        case ("group", "type"), ("group", "option"): return Line(item, String(localized: "不支持 \(detail)"))
+        case ("group", "member"): return Line(item, String(localized: "去掉不存在的成员 \(detail)"))
+        case ("group", "provider"): return Line(item, String(localized: "去掉不存在的订阅 \(detail)"))
+        case ("group", "bad-filter"): return Line(item, detail == "filter" ? String(localized: "名称过滤无效") : String(localized: "名称排除无效"), help: String(localized: "\(detail) 无效"))
+        case ("group", "no-members"): return Line(item, String(localized: "没有成员"))
+        case ("group", "cycle"): return Line(item, String(localized: "互相包含"))
+        case ("group", "name"): return Line(item, String(localized: "名称含逗号或换行"))
+        case ("group", "duplicate"): return Line(item, String(localized: "重名，只留第一个"))
+        case ("group", _): return Line(String(localized: "策略组|one", defaultValue: "策略组"), String(localized: "无法读取"))
+        case ("ruleSet", "type"): return Line(item, String(localized: "不支持类型 \(detail)"))
+        case ("ruleSet", "option"): return Line(item, String(localized: "不支持 \(detail)"))
+        case ("ruleSet", "behavior"): return Line(item, String(localized: "behavior 无效"))
+        case ("ruleSet", "format"): return Line(item, String(localized: "不支持格式 \(detail)"))
+        case ("ruleSet", "url"): return Line(item, String(localized: "规则集地址无效"))
+        case ("ruleSet", "name"): return Line(item, String(localized: "名称含空格或逗号"))
+        case ("ruleSet", _): return Line(item, String(localized: "规则集无法读取"))
         default: return nil
         }
     }
@@ -490,11 +490,11 @@ struct ClashImportText {
     private func rule(_ issue: ClashAnalysis.Issue) -> Line? {
         let number = issue.item ?? "", detail = issue.detail ?? ""
         switch issue.reason {
-        case "too-many": return Line("\(issue.count ?? 0) 条规则", "超过 30000 条")
-        case "type", "geo": return Line("第 \(number) 条", "不支持 \(detail)")
-        case "target": return Line("第 \(number) 条", "目标「\(detail)」不存在")
-        case "rule-set": return Line("第 \(number) 条", "规则集「\(detail)」不可用")
-        default: return Line("第 \(number) 条", "无效")
+        case "too-many": return Line(String(localized: "\(issue.count ?? 0) 条规则", locale: AppLanguage.numbers), String(localized: "超过 30000 条"))
+        case "type", "geo": return Line(String(localized: "第 \(number) 条"), String(localized: "不支持 \(detail)"))
+        case "target": return Line(String(localized: "第 \(number) 条"), String(localized: "目标「\(detail)」不存在"))
+        case "rule-set": return Line(String(localized: "第 \(number) 条"), String(localized: "规则集「\(detail)」不可用"))
+        default: return Line(String(localized: "第 \(number) 条"), String(localized: "无效"))
         }
     }
 }

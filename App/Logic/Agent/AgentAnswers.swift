@@ -16,8 +16,7 @@ enum AgentAnswers {
         var mode: OutboundMode
         var network: ExtensionNetworkState?
         var enhancedMode: Bool
-        /// 节点选择's node by its core name; nil while the core does not serve.
-        var exitNode: String?
+        var exit: DefaultExit
         var problems: [Problem] = []
         var today: TrafficToday?
     }
@@ -29,10 +28,11 @@ enum AgentAnswers {
         case .running:
             if status.coreStarting { "starting" } else { status.coreRunning.map { $0 ? "running" : "failed" } }
         }
-        // 直连 replaces the final rule: the group is not where the traffic leaves.
-        let exit: AgentJSON = status.mode == .direct
-            ? ["group": .null, "node": .string(ChainReading.directName)]
-            : ["group": .string(CoreDefaults.selectGroup), "node": .text(status.exitNode.map(names.label))]
+        let exit: (group: String?, node: String?) = switch status.exit {
+        case let .builtin(name), let .node(name): (nil, name)
+        case let .group(name, node): (name, node)
+        case .unknown: (nil, nil)
+        }
         return [
             "on": .bool(status.isOn),
             "core": .text(core),
@@ -40,7 +40,7 @@ enum AgentAnswers {
             "mode": .string(status.mode.rawValue),
             "network": .text(status.network?.rawValue),
             "enhancedMode": .bool(status.enhancedMode),
-            "exit": exit,
+            "exit": ["group": .text(exit.group.map(names.label)), "node": .text(exit.node.map(names.label))],
             "problems": .list(status.problems.map { problem in
                 ["kind": .string(String(describing: problem.kind)), "text": .string(AgentText.clean(problem.text)),
                  "detail": .text(AgentText.clean(problem.help))]
@@ -232,8 +232,12 @@ enum AgentAnswers {
     /// Newest first.
     static func log(_ records: [EventRecord], limit: Int) -> AgentJSON {
         .list(records.sorted { $0.at > $1.at }.map { record in
-            ["at": .date(record.at), "kind": .string(record.kind.rawValue), "text": .string(AgentText.clean(record.text)),
-             "detail": .text(AgentText.clean(record.detail))]
+            var members: [AgentJSON.Member] = [
+                .init(key: "at", value: .date(record.at)), .init(key: "kind", value: .string(record.kind.rawValue)),
+                .init(key: "text", value: .string(AgentText.clean(record.text))), .init(key: "detail", value: .text(AgentText.clean(record.detail))),
+            ]
+            if let change = AgentChangeAnswers.changeID(of: record) { members.append(.init(key: "change", value: .string(change))) }
+            return .object(members)
         }, limit: limit)
     }
 

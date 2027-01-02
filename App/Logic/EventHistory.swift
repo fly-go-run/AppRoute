@@ -89,9 +89,9 @@ struct ProblemEventTracker: Sendable {
         let name = subject.map { $0.name.last?.isASCII == true ? $0.name + " " : $0.name } ?? "应用"
         switch problem.kind {
         case .strictBlocked:
-            return "严格模式：\(name)\(cleared ? "已恢复" : "已断网")"
+            return cleared ? "严格模式：\(name)已恢复" : "严格模式：\(name)已断网"
         case .targetGone:
-            if subject?.blocksTraffic ?? problem.blocksTraffic { return "严格模式：\(name)\(cleared ? "已恢复" : "已断网")" }
+            if subject?.blocksTraffic ?? problem.blocksTraffic { return cleared ? "严格模式：\(name)已恢复" : "严格模式：\(name)已断网" }
             return cleared ? "\(name)的目标已恢复" : "\(name)已改用自动选择"
         case .needsLogin:
             return cleared ? "不再需要登录 Wi-Fi" : problem.text
@@ -115,9 +115,9 @@ enum EventList {
     static func filtered(_ records: [EventRecord], category: EventCategory, search: String) -> [EventRecord] {
         let needle = search.trimmingCharacters(in: .whitespaces)
         return records.filter { record in
-            (category == .all || record.category == category)
-                && (needle.isEmpty || record.text.localizedCaseInsensitiveContains(needle)
-                    || (record.detail?.localizedCaseInsensitiveContains(needle) ?? false))
+            let texts = [record.text, record.detail].compactMap { $0 }
+            return (category == .all || record.category == category)
+                && (needle.isEmpty || texts.contains { $0.localizedCaseInsensitiveContains(needle) || $0.inAppLanguage.localizedCaseInsensitiveContains(needle) })
         }
     }
 
@@ -130,9 +130,9 @@ enum EventList {
 
     /// `今天`, `昨天`, else `10月7日`.
     static func title(of day: Date, now: Date, calendar: Calendar = .current) -> String {
-        if calendar.isDate(day, inSameDayAs: now) { return "今天" }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return "昨天" }
-        return day.formatted(.dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+        if calendar.isDate(day, inSameDayAs: now) { return String(localized: "今天") }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return String(localized: "昨天") }
+        return day.formatted(.dateTime.month().day().locale(AppLanguage.locale))
     }
 
     /// What 拷贝 puts on the pasteboard: the date and time, then the line.
@@ -140,6 +140,6 @@ enum EventList {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return "\(formatter.string(from: record.at))  \(record.text)"
+        return "\(formatter.string(from: record.at))  \(record.text.inAppLanguage)"
     }
 }

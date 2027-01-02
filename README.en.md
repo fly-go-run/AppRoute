@@ -7,9 +7,9 @@
 <p align="center">An open-source proxy client that routes by app, for Mac, Android, iPhone and OpenWrt.</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-0.2.1-arm64.dmg"><b>Download for Mac</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-0.3.0-arm64.dmg"><b>Download for Mac</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk"><b>Download for Android</b></a>
+  <a href="https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-Android-0.5.0-arm64.apk"><b>Download for Android</b></a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://rabbo.recodex.top/en/">Website</a>
   &nbsp;&nbsp;&nbsp;
@@ -22,8 +22,6 @@
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/overview-dark.png">
   <img src="docs/images/en/overview-light.png" alt="Rabbo overview with app traffic grouped by exit node" width="100%">
 </picture>
-
-Screenshots are translated. The app itself is in Simplified Chinese, see [button names](https://rabbo.recodex.top/en/docs/start/#s5).
 
 ## Features
 
@@ -38,7 +36,7 @@ Send your browser through Hong Kong and git through Japan, and keep chat direct.
 
 ### Where each connection went
 
-Select a connection to see the app that opened it, the rule it matched, the policy group and the node. Type a domain to preview a route before you visit it.
+Select a connection to see the app that opened it, the rule it matched, the group and the node. Type a domain to preview a route before you visit it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/connections-dark.png">
@@ -54,15 +52,16 @@ When the node you picked for an app goes down, the app moves to another working 
 - Clash subscriptions and share links
 - Encrypted `.rabbo` files to move nodes and rules between devices
 - Built-in [Tailscale](rust-tailnet/README.md)
+- Commands to check and change settings on [Mac](https://rabbo.recodex.top/en/docs/mac/#s5) and [routers](https://rabbo.recodex.top/en/docs/router/#s5), agents included
 - [Custom modules](docs/route-modules.md) for routing rules, HTTP rewrites, schedules and panels
 
 ## Install
 
 | Platform | Requirements | Get it |
 | --- | --- | --- |
-| Mac | macOS 15 or later, Apple silicon | [DMG 0.2.1](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-0.2.1-arm64.dmg) |
-| Android | Android 10 or later, ARM64 | [APK 0.4.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/Rabbo-Android-0.4.0-arm64.apk), [guide](https://rabbo.recodex.top/en/docs/android/) |
-| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.2.1/rabbod-rs-linux-amd64), [setup guide](https://rabbo.recodex.top/en/docs/router/) |
+| Mac | macOS 15 or later, Apple silicon | [DMG 0.3.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-0.3.0-arm64.dmg) |
+| Android | Android 10 or later, ARM64 | [APK 0.5.0](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/Rabbo-Android-0.5.0-arm64.apk), [guide](https://rabbo.recodex.top/en/docs/android/) |
+| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/rabbod-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/Rabbo/releases/download/v0.3.0/rabbod-rs-linux-amd64), [setup guide](https://rabbo.recodex.top/en/docs/router/) |
 | iPhone | iOS 18 or later | [Build and sign it yourself](https://rabbo.recodex.top/en/docs/ios/) |
 
 You can also install the Mac app with Homebrew:
@@ -71,7 +70,7 @@ You can also install the Mac app with Homebrew:
 brew install --cask fly-go-run/tap/rabbo
 ```
 
-On first launch, click **Activate**, then allow Rabbo in System Settings → General → Login Items & Extensions → Network Extensions. You need your own node or subscription. See the [quick start](https://rabbo.recodex.top/en/docs/start/) for every step.
+On first launch, click **Activate…**, then allow Rabbo in System Settings → General → Login Items & Extensions → Network Extensions. You need your own node or subscription. See the [quick start](https://rabbo.recodex.top/en/docs/start/) for every step.
 
 ## Protocols
 

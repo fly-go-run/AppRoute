@@ -49,6 +49,25 @@ fn saved_manual_exceptions_do_not_apply_to_changed_or_remote_links() {
     assert!(Core::validate(&cfg.to_string()).is_err());
 }
 
+// Skipping the only manual link does not take the other sources down with it.
+// The link stays refused, and with no node left at all nothing starts.
+#[test]
+fn a_skipped_manual_link_leaves_the_sources_running() {
+    let link = "anytls://fixture@127.0.0.1:443?insecure=1#a";
+    let mut cfg = json!({"version":1, "rules":"MATCH,REJECT", "allowPartialSources":true, "shareLinks":link,
+        "appProfile":{"version":1,"subscriptions":[{"id":"s","name":"Test"}]},
+        "sourceBodies":{"s":"ss://YWVzLTEyOC1nY206dGVzdA@127.0.0.1:1234#Example"}});
+    let core = Core::start(&cfg.to_string()).unwrap();
+    let s: Value = serde_json::from_str(&core.status().unwrap()).unwrap();
+    assert_eq!(s["skippedNodes"], 1);
+    cfg["sourceBodies"] = json!({});
+    cfg["appProfile"]["subscriptions"] = json!([]);
+    assert_eq!(
+        Core::validate(&cfg.to_string()).unwrap_err(),
+        "no usable node"
+    );
+}
+
 #[test]
 fn reality_hints_are_not_tls_exceptions() {
     use base64::Engine;

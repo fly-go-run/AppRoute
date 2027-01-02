@@ -36,7 +36,7 @@ struct OutboundModePicker: View {
     var body: some View {
         NeutralSegmentedControl(segments: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
                                 selection: Binding(get: { controller.outboundMode }, set: { set($0) }),
-                                accessibilityLabel: "出站模式")
+                                accessibilityLabel: String(localized: "出站模式"))
             .disabled(!controller.canSwitchMode)
             .help(OutboundMode.controlHelp)
     }
@@ -94,7 +94,7 @@ struct NodesPage: View {
                                               set: { if !$0 && isActive { nav.subscriptionUpdateFailure = nil } })) {
             Button("好") {}
         } message: {
-            Text(nav.subscriptionUpdateFailure ?? "")
+            Text(nav.subscriptionUpdateFailure?.inAppLanguage ?? "")
         }
     }
 
@@ -263,7 +263,8 @@ struct NodeTilesDetail: View {
         let list = controller.nodeList
         let subSections = controller.subscriptionSections
         let protocols = NodeProtocolIndex(manual: list, subscriptions: subSections)
-        let shown = group.map { protocols.filter($0.rows, query: query) } ?? []
+        let rows = group.map { $0.rows + (role == .home ? list.skippedRows(besides: $0.rows) : []) } ?? []
+        let shown = protocols.filter(rows, query: query)
         let inspectedManual = nav.inspectedNode.flatMap(list.entry(named:))
         let inspectedSubscribed = nav.inspectedNode.flatMap { id in subSections.flatMap(\.nodes).first { $0.id == id } }
         let hasInspected = inspectedManual != nil || inspectedSubscribed != nil
@@ -273,7 +274,7 @@ struct NodeTilesDetail: View {
                 header(group)
             } else if role == .home, let error = nodes.actionError {
                 // A switch the core did not take: next to the tiles it was made on, in grey (the selection is back on what the core uses).
-                Text(error).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(error.inAppLanguage).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8)
             }
             if let group, group.availability != .available || group.rows.isEmpty {
@@ -282,7 +283,7 @@ struct NodeTilesDetail: View {
                 NodesSearchEmptyState(query: query) { query = "" }
             } else {
                 // Without a group the grid stays, empty: it is the kept one, ready for the next group.
-                NodeTileGrid(sections: tileSections(for: group, shown: shown, protocols: protocols, isLive: isLive),
+                NodeTileGrid(sections: tileSections(all: rows, shown: shown, protocols: protocols, isLive: isLive),
                              context: NodeTileContext(group: group?.name ?? "", isChoosable: group?.kind.isManual == true, isLive: isLive),
                              actions: tileActions(in: group, isLive: isLive), topPadding: role == .home ? 20 : 2, query: query,
                              sourceAccessory: { sourceAccessory(for: $0) }, scrollRequest: $scrollRequest)
@@ -324,7 +325,7 @@ struct NodeTilesDetail: View {
         .alert("操作未完成", isPresented: Binding(get: { isActive && deleteProblem != nil }, set: { if !$0 { deleteProblem = nil } })) {
             Button("好") {}
         } message: {
-            Text(deleteProblem ?? "")
+            Text(deleteProblem?.inAppLanguage ?? "")
         }
         .task(id: isActive) {
             guard isActive else { scrollRequest = nil; return }
@@ -366,7 +367,7 @@ struct NodeTilesDetail: View {
                 .foregroundStyle(Color.accentColor)
                 .help("回到节点")
                 .accessibilityLabel("回到节点")
-                Text(group.name).font(.title3).fontWeight(.semibold).textSelection(.enabled)
+                Text(ProxyTypeLabel.displayName(group.name)).font(.title3).fontWeight(.semibold).textSelection(.enabled)
                     .help([group.kind.label, typeHelp(group)].compactMap { $0 }.joined(separator: "\n"))
                 if let summary = groupSummary(group) {
                     Text(summary)
@@ -380,7 +381,7 @@ struct NodeTilesDetail: View {
             }
             if let error = nodes.actionError {
                 // Next to the button that failed, in grey.
-                Text(error).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(error.inAppLanguage).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -396,9 +397,9 @@ struct NodeTilesDetail: View {
             return nil
         case .urlTest:
             let seconds = settings?.interval.flatMap { $0 > 0 ? $0 : nil } ?? 300
-            return "每 \(seconds) 秒测速"
+            return String(localized: "每 \(seconds) 秒测速")
         case .fallback:
-            return "故障转移"
+            return String(localized: "故障转移")
         }
     }
 
@@ -407,9 +408,9 @@ struct NodeTilesDetail: View {
         let settings = controller.configuration.profile?.groups.first { $0.name == group.name }
         var lines = [group.kind.typeHelp(interval: settings?.interval, tolerance: settings?.tolerance)].compactMap { $0 }
         if group.availability != .available, let settings {
-            if let filter = settings.filter { lines.append("按名称筛选：\(filter)") }
-            if let exclude = settings.excludeFilter { lines.append("排除名称：\(exclude)") }
-            if !settings.sources.isEmpty { lines.append("来源：\(sourceNames(settings.sources).joined(separator: "、"))") }
+            if let filter = settings.filter { lines.append(String(localized: "按名称筛选：\(filter)")) }
+            if let exclude = settings.excludeFilter { lines.append(String(localized: "排除名称：\(exclude)")) }
+            if !settings.sources.isEmpty { lines.append(String(localized: "来源：\(sourceNames(settings.sources).listed)")) }
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
@@ -428,7 +429,7 @@ struct NodeTilesDetail: View {
     /// The facts and actions of a source section's header: a subscription's, or only the node count for 手动添加 and an imported file.
     private func sourceAccessory(for section: NodeTileSections.Section) -> SourceHeaderAccessory {
         guard let row = controller.subscriptionRows.first(where: { $0.id == section.key }) else {
-            return SourceHeaderAccessory(help: "\(section.tiles.count) 个节点")
+            return SourceHeaderAccessory(help: String(localized: "\(section.tiles.count) 个节点"))
         }
         let refreshing = controller.refreshingSubscriptions.contains(row.id)
         let actions = { SubscriptionActionButtons(row: row, refreshing: refreshing, state: $subscriptionActions) }
@@ -453,7 +454,7 @@ struct NodeTilesDetail: View {
     private func sourceNames(_ ids: [String]) -> [String] {
         ids.map { id in
             controller.subscriptions.first { $0.id == id }?.name ??
-                controller.localSources.first { $0.id == id }?.name ?? "已移除的来源"
+                controller.localSources.first { $0.id == id }?.shownName ?? String(localized: "已移除的来源")
         }
     }
 
@@ -466,19 +467,21 @@ struct NodeTilesDetail: View {
 
     /// The tiles of the group: the specials first, the nodes split by source when there are several, else by region when there are many (UX11, UX13). Delays are shown only for
     /// the running core's.
-    private func tileSections(for group: GroupSnapshot?, shown: [NodeRow], protocols: NodeProtocolIndex, isLive: Bool) -> [NodeTileSections.Section] {
-        guard let group else { return [] }
+    private func tileSections(all: [NodeRow], shown: [NodeRow], protocols: NodeProtocolIndex, isLive: Bool) -> [NodeTileSections.Section] {
         let groups = shownGroups.groups
         let make = { (rows: [NodeRow]) in rows.map { NodeTile.make($0, groups: groups, protocols: protocols, showsDelay: isLive) } }
         // The 全部节点 table's order: the user's own nodes, then the subscriptions as configured.
         let sourceOrder = [NodeTileSections.manualSourceID] + controller.subscriptionSections.map(\.id)
-        return NodeTileSections.make(all: make(group.rows), shown: make(shown), sourceOrder: sourceOrder)
+        return NodeTileSections.make(all: make(all), shown: make(shown), sourceOrder: sourceOrder)
     }
 
     private func tileActions(in group: GroupSnapshot?, isLive: Bool) -> NodeTileActions {
         NodeTileActions(
             choose: { name in
-                if let group, group.kind.isManual { chooseMember(name, in: group.name, isLive: isLive, nodes: nodes, controller: controller) }
+                if controller.nodeList.entry(named: name)?.unsupported != nil {
+                    // Not a member the core can use: its details say why.
+                    nav.showsNodeInspector = true
+                } else if let group, group.kind.isManual { chooseMember(name, in: group.name, isLive: isLive, nodes: nodes, controller: controller) }
                 if nav.showsNodeInspector, canInspect(name, list: controller.nodeList, sections: controller.subscriptionSections) {
                     nav.inspectedNode = name
                     nav.selectedNodes = [name]
@@ -661,7 +664,7 @@ struct PolicyGroupsSheet: View {
                         HStack(spacing: 8) {
                             Button { open(row) } label: {
                                 HStack(spacing: 8) {
-                                    Text(row.name).lineLimit(1).layoutPriority(1)
+                                    Text(ProxyTypeLabel.displayName(row.name)).lineLimit(1).layoutPriority(1)
                                     Spacer(minLength: 8)
                                     Text(row.kind).foregroundStyle(.secondary)
                                     Text(row.current.map(NodeFlag.prefixed) ?? "—").foregroundStyle(.secondary).lineLimit(1)
@@ -681,7 +684,7 @@ struct PolicyGroupsSheet: View {
                         }
                     }
                 } header: {
-                    SectionHeader("策略组")
+                    SectionHeader(String(localized: "策略组"))
                 }
             }
             .formStyle(.grouped)
@@ -695,14 +698,14 @@ struct PolicyGroupsSheet: View {
         .alert(problem?.title ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } }), presenting: problem) { _ in
             Button("好") {}
         } message: { problem in
-            Text(problem.message)
+            Text(problem.message.inAppLanguage)
         }
         .alert("删除 \(deleting ?? "")？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                presenting: deleting) { name in
             Button("删除", role: .destructive) { delete(name) }
             Button("取消", role: .cancel) {}
         } message: { name in
-            Text(references(to: name).deletionSentences(multiple: false, noun: "策略组").joined(separator: "\n"))
+            Text(references(to: name).deletionSentences(multiple: false, ofGroup: true).joined(separator: "\n"))
         }
     }
 
@@ -720,7 +723,7 @@ struct PolicyGroupsSheet: View {
     private func requestDelete(_ name: String) {
         guard controller.canEditPolicies else { return }
         if let message = ProfileGroupEdit.refusal(deleting: name, from: controller.configuration) {
-            problem = Problem(title: "无法删除策略组", message: message)
+            problem = Problem(title: String(localized: "无法删除策略组"), message: message)
         } else {
             deleting = name
         }
@@ -730,7 +733,7 @@ struct PolicyGroupsSheet: View {
         guard let edited = ProfileGroupEdit.deleting(name, from: controller.configuration), let profile = edited.profile else { return }
         Task {
             if let message = await controller.saveRules(controller.configuration.rules, profile: profile) {
-                problem = Problem(title: "无法删除策略组", message: message)
+                problem = Problem(title: String(localized: "无法删除策略组"), message: message)
             }
         }
     }

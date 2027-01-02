@@ -18,7 +18,7 @@ struct DiagnosisRow: Equatable, Identifiable {
 enum DiagnosisPresentation {
     /// What the node row says when the real connection would not stop at the node: a non-strict app's route goes through its hidden
     /// fallback group, which turns to 自动选择 and then DIRECT. The diagnosis dials the selected node only.
-    static let fallbackHelp = "实际连接会改用自动选择或直连"
+    static let fallbackHelp = String(localized: "实际连接会改用自动选择或直连")
 
     static func rows(for result: DiagnosisResult, blockedHelp: String? = nil) -> [DiagnosisRow] {
         var rows: [DiagnosisRow] = []
@@ -39,7 +39,7 @@ enum DiagnosisPresentation {
     static func networkRow(_ state: ExtensionNetworkState?) -> DiagnosisRow? {
         guard let text = Problems.networkProblemText(state) else { return nil }
         // The row's name is 网络: its word does not repeat it.
-        return DiagnosisRow(id: "network", name: "网络", word: text == Problems.networkDownText ? "不可用" : text, time: nil, help: nil,
+        return DiagnosisRow(id: "network", name: String(localized: "网络"), word: text == Problems.networkDownText ? String(localized: "不可用") : text, time: nil, help: nil,
                             isAnswer: true)
     }
 
@@ -52,40 +52,40 @@ enum DiagnosisPresentation {
             DiagnosisRow(id: step.step, name: name(of: step.step), word: word, time: nil, help: help, isAnswer: true)
         }
         switch (step.step, step.outcome) {
-        case (DiagnosisStep.Name.policy, DiagnosisStep.Outcome.ok): return passed("允许")
-        case (DiagnosisStep.Name.policy, DiagnosisStep.Outcome.blocked): return failed("已拦截", help: blockedHelp)
+        case (DiagnosisStep.Name.policy, DiagnosisStep.Outcome.ok): return passed(String(localized: "允许"))
+        case (DiagnosisStep.Name.policy, DiagnosisStep.Outcome.blocked): return failed(String(localized: "已拦截"), help: blockedHelp)
 
-        case (DiagnosisStep.Name.dns, DiagnosisStep.Outcome.ok): return passed(ms ?? "已解析")
-        case (DiagnosisStep.Name.dns, DiagnosisStep.Outcome.byNode): return passed("由节点解析")
+        case (DiagnosisStep.Name.dns, DiagnosisStep.Outcome.ok): return passed(ms ?? String(localized: "已解析"))
+        case (DiagnosisStep.Name.dns, DiagnosisStep.Outcome.byNode): return passed(String(localized: "由节点解析"))
         case (DiagnosisStep.Name.dns, DiagnosisStep.Outcome.failed), (DiagnosisStep.Name.dns, DiagnosisStep.Outcome.timeout):
-            return failed("解析失败")
+            return failed(String(localized: "解析失败"))
 
-        case (DiagnosisStep.Name.node, DiagnosisStep.Outcome.ok): return passed(ms ?? "已连接")
-        case (DiagnosisStep.Name.node, DiagnosisStep.Outcome.timeout): return failed("超时")
-        case (DiagnosisStep.Name.node, DiagnosisStep.Outcome.handshake): return failed("握手失败")
-        case (DiagnosisStep.Name.node, _): return failed("无法连接")
+        case (DiagnosisStep.Name.node, DiagnosisStep.Outcome.ok): return passed(ms ?? String(localized: "已连接"))
+        case (DiagnosisStep.Name.node, DiagnosisStep.Outcome.timeout): return failed(String(localized: "超时"))
+        case (DiagnosisStep.Name.node, DiagnosisStep.Outcome.handshake): return failed(String(localized: "握手失败"))
+        case (DiagnosisStep.Name.node, _): return failed(String(localized: "无法连接"))
 
         case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.ok):
             // Any HTTP answer is reachable, 4xx included; the status is the detail of the word.
-            return passed("可以访问", time: ms, help: step.detail.map { "HTTP \($0)" }, isAnswer: true)
-        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.refused): return failed("连接被拒绝")
-        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.timeout): return failed("超时")
-        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.tls): return failed("TLS 失败")
-        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.http5xx): return failed("目标返回 \(step.detail ?? "5xx")")
-        case (DiagnosisStep.Name.target, _): return failed("连接失败")
+            return passed(String(localized: "可以访问"), time: ms, help: step.detail.map { "HTTP \($0)" }, isAnswer: true)
+        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.refused): return failed(String(localized: "连接被拒绝"))
+        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.timeout): return failed(String(localized: "超时"))
+        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.tls): return failed(String(localized: "TLS 失败"))
+        case (DiagnosisStep.Name.target, DiagnosisStep.Outcome.http5xx): return failed(String(localized: "目标返回 \(step.detail ?? "5xx")"))
+        case (DiagnosisStep.Name.target, _): return failed(String(localized: "连接失败"))
 
         // A step this app does not know: the diagnosis still says something failed there.
-        default: return failed("失败")
+        default: return failed(String(localized: "失败"))
         }
     }
 
     static func name(of step: String) -> String {
         switch step {
-        case DiagnosisStep.Name.policy: return "策略"
-        case DiagnosisStep.Name.dns: return "域名解析"
-        case DiagnosisStep.Name.node: return "节点"
-        case DiagnosisStep.Name.target: return "目标"
-        default: return "其他"
+        case DiagnosisStep.Name.policy: return String(localized: "策略")
+        case DiagnosisStep.Name.dns: return String(localized: "域名解析")
+        case DiagnosisStep.Name.node: return String(localized: "节点|one", defaultValue: "节点")
+        case DiagnosisStep.Name.target: return String(localized: "目标|host", defaultValue: "目标")
+        default: return String(localized: "其他")
         }
     }
 

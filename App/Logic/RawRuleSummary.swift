@@ -6,7 +6,7 @@ import Foundation
 /// Only shapes that are fully understood get a summary; a nested or unfamiliar logic rule reads `复合条件` rather than a
 /// summary that could say the opposite. A line of an unknown type has no summary at all (the row shows it as written).
 struct RawRuleSummary: Equatable, Sendable {
-    static let compound = "复合条件"
+    static let compound = String(localized: "复合条件")
 
     let match: String
     /// The stored target (`REJECT`, `DIRECT`, a group); the view names it.
@@ -23,8 +23,8 @@ struct RawRuleSummary: Equatable, Sendable {
         case "AND", "OR", "NOT":
             let fields = Self.topLevelFields(text)
             match = fields.count >= 3 ? Self.logic(kind, fields[1]) : Self.compound
-        case "DOMAIN-REGEX": match = "域名正则"
-        case "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX": match = "进程正则"
+        case "DOMAIN-REGEX": match = String(localized: "域名正则")
+        case "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX": match = String(localized: "进程正则")
         default:
             guard items.count >= 3, let condition = Self.condition(kind, items[1], alone: true) else { return nil }
             match = condition
@@ -50,18 +50,18 @@ struct RawRuleSummary: Equatable, Sendable {
             texts.append(text)
         }
         guard !texts.isEmpty else { return compound }
-        return texts.joined(separator: kind == "OR" ? " 或 " : " ")
+        return texts.joined(separator: kind == "OR" ? String(localized: " 或 ") : " ")
     }
 
     /// nil for a type this does not know.
     private static func condition(_ type: String, _ value: String, alone: Bool) -> String? {
         switch type {
         case "NETWORK": return value.uppercased()
-        case "DST-PORT": return alone ? "端口 \(value)" : value
-        case "SRC-PORT": return "源端口 \(value)"
-        case "GEOIP": return "地区 \(value)"
-        case "GEOSITE": return "站点 \(value)"
-        case "RULE-SET": return "规则集 \(value)"
+        case "DST-PORT": return alone ? String(localized: "端口 \(value)") : value
+        case "SRC-PORT": return String(localized: "源端口 \(value)")
+        case "GEOIP": return String(localized: "地区 \(value)")
+        case "GEOSITE": return String(localized: "站点 \(value)")
+        case "RULE-SET": return String(localized: "规则集 \(value)")
         case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "PROCESS-NAME", "PROCESS-PATH", "PROCESS-PATH-WILDCARD":
             return RulesDocument.Rule(line: "\(type),\(value),X")?.matchText ?? value
         default: return nil

@@ -140,15 +140,7 @@ pub(crate) fn without_sources(json: &str) -> Result<String, String> {
     let rules = plan
         .rules
         .iter()
-        .map(|r| {
-            let nothing = match r.behavior.as_str() {
-                "domain" => "rabbo.invalid",
-                "ipcidr" => "192.0.2.255/32",
-                _ => "DOMAIN,rabbo.invalid",
-            };
-            let def = json!({"behavior": r.behavior, "payload": [nothing]});
-            (r.name.clone(), def)
-        })
+        .map(|r| (r.name.clone(), nothing(&r.behavior)))
         .collect();
     let g = Gathered {
         bodies: serde_json::Map::new(),
@@ -162,6 +154,17 @@ pub(crate) fn without_sources(json: &str) -> Result<String, String> {
         },
     };
     plan.compose(&g)
+}
+
+/// A rule set of that behavior that matches nothing (the core refuses an
+/// empty one).
+fn nothing(behavior: &str) -> Value {
+    let entry = match behavior {
+        "domain" => "rabbo.invalid",
+        "ipcidr" => "192.0.2.255/32",
+        _ => "DOMAIN,rabbo.invalid",
+    };
+    json!({"behavior": behavior, "payload": [entry]})
 }
 
 /// A subscription left out must not leave the core without any node.
@@ -459,6 +462,62 @@ impl Host {
             Ok(())
         })
         .unwrap_or_else(|| Err("core stopping".into()))
+    }
+
+    /// The policy `json` would give, from the caches alone: nothing is
+    /// downloaded, saved or published (src/candidate.rs). Answers the names
+    /// of the subscriptions and rule sets that have no cache yet: the first
+    /// are left out, the second match nothing.
+    pub(crate) async fn candidate(
+        &self,
+        json: &str,
+        previous: &Arc<Policy>,
+    ) -> Result<(Policy, Vec<String>), String> {
+        let Some(mut plan) = plan(json)? else {
+            return Ok((Policy::compile_update(json, Some(previous))?, Vec::new()));
+        };
+        let store = self.store();
+        let (subs, absent): (Vec<_>, Vec<_>) = plan.subs.into_iter().partition(|s| {
+            store
+                .read(&s.file())
+                .and_then(|b| String::from_utf8(b).ok())
+                .is_some_and(|b| crate::subscription::valid_nodes(&b))
+        });
+        let (rules, bare): (Vec<_>, Vec<_>) = plan.rules.into_iter().partition(|r| {
+            let path = crate::rules::Remote::cache_path(
+                store.dir(),
+                &r.name,
+                &r.url,
+                &r.behavior,
+                &r.format,
+            );
+            crate::store::read_checked(&path).is_some()
+        });
+        plan.subs = subs;
+        plan.rules = rules;
+        let mut g = self
+            .manager
+            .attempt()
+            .gather(
+                &plan.subs,
+                &plan.rules,
+                Pass::Load,
+                true,
+                &Via(Some(previous)),
+                Instant::now(),
+            )
+            .await?;
+        g.left_out.extend(absent.iter().map(|s| s.id.clone()));
+        for r in &bare {
+            g.rules.insert(r.name.clone(), nothing(&r.behavior));
+        }
+        let policy = compile(&plan, &g, previous).await?;
+        usable(&policy, &g)?;
+        let missing = absent.into_iter().map(|s| s.name);
+        Ok((
+            policy,
+            missing.chain(bare.into_iter().map(|r| r.name)).collect(),
+        ))
     }
 
     async fn run(self: Arc<Self>, state: Weak<State>) {

@@ -1,4 +1,8 @@
-use super::{config::Config, monitor::Monitor};
+use super::{
+    config::{Config, Loaded},
+    managed::Ledger,
+    monitor::Monitor,
+};
 use crate::{
     desktop, engine::State, gateway::Response, policy::Policy, rest::refused, sources::Pass,
 };
@@ -7,16 +11,24 @@ use serde_json::{json, Value};
 use std::{
     net::Ipv4Addr,
     path::PathBuf,
-    sync::{Arc, OnceLock, RwLock},
+    sync::{Arc, Mutex, OnceLock, RwLock},
     time::Instant,
 };
+
+/// The outbound mode in the state directory.
+pub(super) const MODE_FILE: &str = "outbound-mode";
 
 pub(crate) struct Gateway {
     pub(super) cfg: RwLock<Config>,
     path: PathBuf,
     pub base: String,
     pub monitor: Monitor,
-    updates: tokio::sync::Mutex<()>,
+    /// Held by whatever replaces the policy or its settings.
+    pub(super) updates: tokio::sync::Mutex<()>,
+    /// The changes an agent made (AG1).
+    pub(super) ledger: Mutex<Ledger>,
+    /// How many undos want `updates` now.
+    pub(super) urgent: tokio::sync::watch::Sender<u32>,
     /// How many of an agent's tests and diagnoses run at once (AG1).
     pub(super) probes: tokio::sync::Semaphore,
     start: Instant,
@@ -31,7 +43,12 @@ pub(crate) fn of(state: &State) -> Option<&Gateway> {
 }
 
 impl Gateway {
-    pub(super) fn new(path: PathBuf, cfg: Config, p: &Policy) -> Result<Self, String> {
+    pub(super) fn new(
+        path: PathBuf,
+        cfg: Config,
+        ledger: Ledger,
+        p: &Policy,
+    ) -> Result<Self, String> {
         let home = cfg.home();
         // The Go daemon's choices, by label, into the Rust daemon's first
         // file; the selections component reads that once (PL2-M1).
@@ -79,6 +96,8 @@ impl Gateway {
             monitor: Monitor::new(&cfg),
             cfg: RwLock::new(cfg),
             updates: Default::default(),
+            ledger: Mutex::new(ledger),
+            urgent: tokio::sync::watch::Sender::new(0),
             probes: tokio::sync::Semaphore::new(4),
             start: Instant::now(),
             tproxy: OnceLock::new(),
@@ -100,12 +119,57 @@ impl Gateway {
         mode: Option<&str>,
         pass: Pass<'_>,
     ) -> Result<(), String> {
+        loop {
+            // An undo that is due goes first; the reload then starts over.
+            if let Some(result) = self.reload_once(state, mode, pass).await {
+                return result;
+            }
+        }
+    }
+    async fn reload_once(
+        &self,
+        state: &Arc<State>,
+        mode: Option<&str>,
+        pass: Pass<'_>,
+    ) -> Option<Result<(), String>> {
         let _lock = self.updates.lock().await;
+        let mut urgent = self.urgent.subscribe();
+        tokio::select! {
+            result = self.reload_now(state, mode, pass) => Some(result),
+            _ = urgent.wait_for(|n| *n > 0) => None,
+        }
+    }
+    async fn reload_now(
+        &self,
+        state: &Arc<State>,
+        mode: Option<&str>,
+        pass: Pass<'_>,
+    ) -> Result<(), String> {
         let shadow = {
             let current = self.cfg.read().unwrap();
             current.shadow.then(|| current.home_dir.clone())
         };
         let mut cfg = Config::read(&self.path, shadow.as_deref())?;
+        // A start that went on without managed.json: a reload the owner asks
+        // for needs the file, the rest go on as they are.
+        let faulty = self.ledger.lock().unwrap().fault.is_some();
+        let mut repaired = None;
+        let mut edited = None;
+        cfg.managed = self.cfg.read().unwrap().managed.clone();
+        if faulty && mode.is_none() && matches!(pass, Pass::Load) {
+            let (ledger, managed) = Ledger::open(&self.path, shadow.as_deref());
+            if let Some(fault) = ledger.fault {
+                return Err(fault.detail);
+            }
+            cfg.managed = managed;
+            repaired = Some(ledger);
+        } else if !faulty {
+            // Edited by hand as well, or as the daemon last wrote it.
+            edited = self.ledger.lock().unwrap().edited()?;
+            if let Some((managed, _)) = &edited {
+                cfg.managed = managed.clone();
+            }
+        }
         {
             let old = self.cfg.read().unwrap();
             if cfg.home_dir != old.home_dir {
@@ -119,36 +183,57 @@ impl Gateway {
                 cfg.mode = mode.into();
             }
         }
+        if let Some(ledger) = &mut repaired {
+            ledger.resume(&self.ledger.lock().unwrap());
+            ledger.recover(&mut cfg);
+        }
         // Compiled after the policy in effect, so a renamed node keeps what
         // pointed at it (R1), as on every other target (PL2-M1).
         let previous = state.policy.read().map_err(|_| "lock unavailable")?.clone();
         let (loaded, cache) = cfg.stage(pass, false, Some(previous)).await?;
         loaded.policy.refresh_bypass().await;
-        let path = loaded.cfg.home().join("outbound-mode");
-        {
-            let mut current = self.cfg.write().unwrap();
-            let persist = |value: &str| {
-                desktop::write(&path, format!("{value}\n").as_bytes())
-                    .map_err(|_| "cannot save mode")
-            };
-            if mode.is_some() {
-                persist(&loaded.cfg.mode)?;
-            }
-            if let Err(e) = state.publish(loaded.policy, &tokio::runtime::Handle::current()) {
-                if mode.is_some() {
-                    persist(&current.mode)?;
-                }
-                return Err(e);
-            }
-            *current = loaded.cfg;
+        self.publish(state, loaded, mode.is_some())?;
+        if let Some((_, seen)) = edited {
+            self.ledger.lock().unwrap().adopt(seen);
         }
-        self.monitor.sync.notify_one();
+        if let Some(ledger) = repaired {
+            *self.ledger.lock().unwrap() = ledger;
+            self.settle_now(state);
+        }
         // Publication succeeded. A cache write failure cannot roll the live policy back.
         if cache.commit().await.is_err() {
             eprintln!("rabbod: policy active, source cache write failed");
         }
         Ok(())
     }
+
+    /// Puts a compiled configuration into effect, and its mode on disk.
+    pub(super) fn publish(
+        &self,
+        state: &Arc<State>,
+        loaded: Loaded,
+        save_mode: bool,
+    ) -> Result<(), String> {
+        let path = loaded.cfg.home().join(MODE_FILE);
+        let mut current = self.cfg.write().unwrap();
+        let persist = |value: &str| {
+            desktop::write(&path, format!("{value}\n").as_bytes()).map_err(|_| "cannot save mode")
+        };
+        if save_mode {
+            persist(&loaded.cfg.mode)?;
+        }
+        if let Err(e) = state.publish(loaded.policy, &tokio::runtime::Handle::current()) {
+            if save_mode {
+                persist(&current.mode)?;
+            }
+            return Err(e);
+        }
+        *current = loaded.cfg;
+        drop(current);
+        self.monitor.sync.notify_one();
+        Ok(())
+    }
+
     pub fn config(&self) -> Value {
         self.cfg.read().unwrap().redacted()
     }
@@ -167,7 +252,7 @@ impl Gateway {
             }
         }
         if let Some(table) = super::Table::of(p) {
-            for d in &table.devices {
+            for d in table.devices.iter().filter(|d| !d.managed) {
                 if d.cidr.prefix_len() == d.cidr.max_prefix_len() && !d.name.is_empty() {
                     names[d.cidr.addr().to_string()] = json!(d.name)
                 }

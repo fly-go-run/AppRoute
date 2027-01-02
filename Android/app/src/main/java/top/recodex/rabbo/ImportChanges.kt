@@ -7,12 +7,11 @@ internal class ImportChanges(
 ) {
     val mode = importedMode ?: currentMode
     val policies = imported?.takeIf { it != current }
-    val modeChange = if (mode == currentMode) null else "${currentMode.label} → ${mode.label}"
+    val modeChange = if (mode == currentMode) null else currentMode to mode
     val policyChange = policies?.let { next ->
-        if (current.size != next.size) "${current.size} 条 → ${next.size} 条"
-        else {
-            val changed = next.count { (name, policy) -> current[name] != policy }
-            "变更 $changed 条"
-        }
+        PolicyChange(current.size, next.size, next.count { (name, policy) -> current[name] != policy })
     }
 }
+
+/** How many apps have a policy before and after, and how many of the new ones differ. */
+internal data class PolicyChange(val from: Int, val to: Int, val changed: Int)

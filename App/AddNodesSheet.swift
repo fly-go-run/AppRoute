@@ -63,7 +63,7 @@ struct AddNodesSheet: View {
                 preview(rows)
             }
             if let failure {
-                Text(failure).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(failure.inAppLanguage).foregroundStyle(.secondary).textSelection(.enabled)
             }
             footer(rows, count: count)
         }
@@ -197,7 +197,7 @@ struct AddNodesSheet: View {
                 .width(min: 120, ideal: 140)
                 if showsStatus {
                     TableColumn("状态") { row in
-                        Text(row.status.text ?? "").foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.status.text?.inAppLanguage ?? "").foregroundStyle(.secondary).lineLimit(1)
                     }
                     .width(min: 70, ideal: 80, max: 100)
                 }
@@ -206,7 +206,7 @@ struct AddNodesSheet: View {
                     TableColumn("延迟") { row in
                         if let state = tests.state(of: row.linkForTesting) {
                             DelayText(state: state.delayState)
-                                .help(state.help ?? "")
+                                .help(state.help?.inAppLanguage ?? "")
                                 .accessibilityLabel(state.accessibilityLabel ?? state.delayState.text ?? "")
                         }
                     }
@@ -233,9 +233,9 @@ struct AddNodesSheet: View {
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             // Scheme and host only: userinfo, path and query hold credentials.
-                            Text(pasted.excerpt(at: row.id) ?? "第 \(row.id + 1) 行").font(.callout)
+                            Text(pasted.excerpt(at: row.id) ?? String(localized: "第 \(row.id + 1) 行")).font(.callout)
                                 .lineLimit(1).truncationMode(.middle)
-                            Text(pasted.subscriptionAddress(at: row.id) == nil ? (row.status.text ?? "无法解析") : "订阅地址")
+                            Text(pasted.subscriptionAddress(at: row.id) == nil ? (row.status.text?.inAppLanguage ?? String(localized: "无法解析")) : String(localized: "订阅地址"))
                                 .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

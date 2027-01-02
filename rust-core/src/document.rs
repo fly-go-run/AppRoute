@@ -378,6 +378,8 @@ pub(crate) fn source_nodes(raw: &str, local: bool) -> Result<(Vec<V>, V)> {
     parse_nodes(raw, local, None)
 }
 
+/// The manual links the core runs. None of them may be usable: what is skipped
+/// is counted, and the sources can still bring nodes (`import::config`).
 pub(crate) fn manual_links(raw: &str, saved: &HashSet<String>) -> Result<(Vec<V>, V)> {
     parse_nodes(raw, false, Some(saved))
 }
@@ -465,7 +467,9 @@ fn parse_nodes(raw: &str, local: bool, saved: Option<&HashSet<String>>) -> Resul
             push(crate::import::normalize_node(node), legacy_hy2);
         }
     }
-    if accepted.is_empty() || accepted.len() + invalid + unsupported + duplicates > 8192 {
+    if (accepted.is_empty() && saved.is_none())
+        || accepted.len() + invalid + unsupported + duplicates > 8192
+    {
         return Err("nodes");
     }
     let info = json!({"kind":"nodes","nodes":accepted.len(),"invalid":invalid,"unsupported":unsupported,"duplicates":duplicates,"skipped":invalid+unsupported+duplicates});

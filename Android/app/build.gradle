@@ -13,8 +13,8 @@ android {
         buildConfigField "boolean", "MODULE_DEVICE_TEST", project.hasProperty("moduleDeviceTest").toString()
         minSdk 29
         targetSdk 36
-        versionCode 20
-        versionName '0.4.0'
+        versionCode 21
+        versionName '0.5.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildFeatures {
@@ -37,6 +37,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
     sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('rust/libs')
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('snapshot')
+    sourceSets.main.res.srcDir layout.buildDirectory.dir('traditional')
 }
 dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.9.1'
@@ -53,9 +54,14 @@ tasks.register('bundleAssets', Sync) {
     from(rootProject.file('../App')) { include 'HTTPModuleLicenses.txt' }
     into layout.buildDirectory.dir('snapshot')
 }
+// Android never falls back from a Traditional phone to values-zh, whose script is Simplified: the same texts again for it.
+tasks.register('traditionalStrings', Sync) {
+    from('src/main/res/values-zh')
+    into layout.buildDirectory.dir('traditional/values-b+zh+Hant')
+}
 tasks.register('buildRustTunnel', Exec) {
     workingDir rootProject.file('..')
     environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
     commandLine 'bash', 'scripts/build-rust-android.sh'
 }
-tasks.named('preBuild').configure { dependsOn 'bundleAssets', 'buildRustTunnel' }
+tasks.named('preBuild').configure { dependsOn 'bundleAssets', 'traditionalStrings', 'buildRustTunnel' }

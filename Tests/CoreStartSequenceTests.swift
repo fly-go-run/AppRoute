@@ -185,5 +185,6 @@ final class CoreStartSequenceTests: XCTestCase {
         XCTAssertEqual(CoreStartSequence.message(for: CoreStartSequence.TimedOut()), "准备时间较长，仍在继续…")
         XCTAssertEqual(CoreStartSequence.message(for: CoreStartSequence.InvalidConfiguration()), "内核配置无效")
         XCTAssertEqual(CoreStartSequence.message(for: Harness.Boom()), "内核未能启动")
+        XCTAssertEqual(CoreStartSequence.message(for: CoreStartSequence.NoUsableNode()), "没有可用的节点")
     }
 }

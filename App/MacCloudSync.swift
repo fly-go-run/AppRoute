@@ -5,9 +5,10 @@ final class MacCloudSync: ObservableObject {
     private let service = IOSCloudSyncService()
     @Published private(set) var enabled = UserDefaults.standard.bool(forKey: "cloud.automatic")
     @Published private(set) var busy = false
-    @Published private(set) var status = "首次同步请在来源设备上传，另一台设备下载。"
+    @Published private(set) var status = String(localized: "首次同步请在来源设备上传，另一台设备下载。")
     private var poll: Task<Void, Never>?
     private var debounce: Task<Void, Never>?
+    private var pause = SyncHold<CloudAction>()
 
     func configure(_ on: Bool, controller: ProxyController) {
         guard !controller.isFixture else { return }
@@ -33,7 +34,22 @@ final class MacCloudSync: ObservableObject {
         }
     }
 
+    /// A change made by command waits to be kept (AG1): nothing goes up or comes down until it is kept or taken back.
+    func hold(_ held: Bool, controller: ProxyController) {
+        guard !held else { return pause.hold() }
+        guard pause.isHeld else { return }
+        if let action = pause.release() {
+            Task { await run(action, controller: controller) }
+        } else {
+            edited(controller)
+        }
+    }
+
     func run(_ action: CloudAction, controller: ProxyController) async {
+        guard pause.admits(action, isManual: action != .automatic) else {
+            if action != .automatic { status = "改动保留后同步" }
+            return
+        }
         guard !busy, !controller.isFixture, controller.canEditPolicies,
               action != .automatic || enabled else { return }
         busy = true
@@ -62,7 +78,7 @@ final class MacCloudSync: ObservableObject {
                 }
             }
             CloudCheckpoint.saved = result.checkpoint
-            status = warning ?? "已同步 · " + Date().formatted(date: .omitted, time: .shortened)
+            status = warning ?? String(localized: "已同步 · \(Date().formatted(date: .omitted, time: .shortened))")
         } catch {
             status = error.localizedDescription
         }
@@ -77,7 +93,7 @@ struct MacCloudSettings: View {
         SettingsForm {
             Section {
                 Toggle("自动同步", isOn: Binding(get: { cloud.enabled }, set: { cloud.configure($0, controller: controller) }))
-                LabeledContent("状态", value: cloud.busy ? "正在同步…" : cloud.status)
+                LabeledContent("状态", value: cloud.busy ? String(localized: "正在同步…") : cloud.status.inAppLanguage)
                 HStack {
                     Button("上传到 iCloud…") { confirm = .upload }
                     Button("从 iCloud 下载…") { confirm = .download }

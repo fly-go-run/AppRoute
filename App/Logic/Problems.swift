@@ -17,13 +17,13 @@ enum ProblemAction: Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .openSystemSettings: return "打开系统设置"
-        case .openLoginPage: return "打开登录页"
-        case .switchNode: return "切换节点"
-        case .openSubscriptions: return "打开订阅"
-        case .openRules: return "打开规则"
-        case .openNetworkSettings: return "打开网络设置"
-        case .openWindow: return "查看"
+        case .openSystemSettings: return String(localized: "打开系统设置")
+        case .openLoginPage: return String(localized: "打开登录页")
+        case .switchNode: return String(localized: "切换节点")
+        case .openSubscriptions: return String(localized: "打开订阅")
+        case .openRules: return String(localized: "打开规则")
+        case .openNetworkSettings: return String(localized: "打开网络设置")
+        case .openWindow: return String(localized: "查看")
         }
     }
 

@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -32,9 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal enum class Section(val title: String, val icon: Int) {
-    OVERVIEW("概览", R.drawable.nav_overview), NODES("节点", R.drawable.nav_nodes),
-    APPS("应用", R.drawable.nav_apps), CONNECTIONS("连接", R.drawable.nav_connections)
+internal enum class Section(@param:StringRes val title: Int, val icon: Int) {
+    OVERVIEW(R.string.overview, R.drawable.nav_overview), NODES(R.string.nodes, R.drawable.nav_nodes),
+    APPS(R.string.apps, R.drawable.nav_apps), CONNECTIONS(R.string.connections, R.drawable.nav_connections)
 }
 
 internal enum class Detail { SUBSCRIPTIONS, SETTINGS, MODULES, TAILNET }
@@ -45,6 +47,11 @@ private val NavGap = 10.dp
 
 class MainActivity : ComponentActivity() {
     private val model by lazy { ViewModelProvider(this)[HomeViewModel::class.java] }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        englishFallback(base)?.let(::applyOverrideConfiguration)
+    }
 
     override fun onStart() {
         super.onStart()
@@ -84,7 +91,7 @@ class MainActivity : ComponentActivity() {
             vm.saveExport(it)
         }
         LaunchedEffect(vm.exported) {
-            if (vm.exported != null) saver.launch("Rabbo 配置 ${java.time.LocalDate.now()}.rabbo")
+            if (vm.exported != null) saver.launch(getString(R.string.export_file_name, java.time.LocalDate.now().toString()))
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
             if (it != null) vm.inspect(it)
@@ -95,11 +102,11 @@ class MainActivity : ComponentActivity() {
                 startForegroundService(Intent(this, TunnelService::class.java))
             } catch (e: Exception) {
                 report("startService", e)
-                vm.message = "启动失败"
+                vm.message = R.string.start_failed
             }
         }
         val vpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == Activity.RESULT_OK) start() else vm.message = "VPN 未授权"
+            if (it.resultCode == Activity.RESULT_OK) start() else vm.message = R.string.vpn_not_allowed
         }
         fun prepare() {
             val consent = VpnService.prepare(this)
@@ -126,7 +133,7 @@ class MainActivity : ComponentActivity() {
             state.error?.let { vm.message = it }
         }
         LaunchedEffect(vm.message) {
-            vm.message?.let { snack.showSnackbar(it); vm.message = null }
+            vm.message?.let { snack.showSnackbar(getString(it)); vm.message = null }
         }
 
         // Without a configuration there is only the overview, with its import buttons.

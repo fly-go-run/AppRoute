@@ -33,14 +33,14 @@ struct TailscaleForwardSheet: View {
                     TextField("tailnet 端口", text: $draft.port, prompt: Text("7656"))
                         .focused($portFocused)
                     TextField("本机端口", text: $draft.localPort, prompt: Text("7656"))
-                    Picker("本机地址", selection: $draft.ipv6) {
+                    Picker(String(localized: "本机地址|local", defaultValue: "本机地址"), selection: $draft.ipv6) {
                         Text("127.0.0.1").tag(false)
                         Text("::1").tag(true)
                     }
                     TextField("来源", text: $draft.allow, prompt: Text("tag:relay, 100.64.0.5"))
                         .help("留空时按 tailnet 策略；填写后只有这些来源能连接，其他连接会被断开并记入日志")
                 } footer: {
-                    if let problem { Text(problem.text).foregroundStyle(.red) }
+                    if let problem { Text(problem.text.inAppLanguage).foregroundStyle(.red) }
                 }
                 if editing != nil {
                     Section {
@@ -67,7 +67,7 @@ struct TailscaleForwardSheet: View {
         .alert("无法保存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("好") {}
         } message: {
-            Text(failure ?? "")
+            Text(failure?.inAppLanguage ?? "")
         }
     }
 

@@ -23,11 +23,11 @@ struct RulesDocument: Equatable, Sendable {
 
         var label: String {
             switch self {
-            case .domain: return "域名"
-            case .domainSuffix: return "域名后缀"
-            case .keyword: return "域名关键字"
-            case .ipCIDR: return "IP 段"
-            case .process: return "进程"
+            case .domain: return String(localized: "域名")
+            case .domainSuffix: return String(localized: "域名后缀")
+            case .keyword: return String(localized: "域名关键字")
+            case .ipCIDR: return String(localized: "IP 段")
+            case .process: return String(localized: "进程")
             }
         }
 
@@ -37,7 +37,7 @@ struct RulesDocument: Equatable, Sendable {
             case .domainSuffix: return "example.com"
             case .keyword: return "example"
             case .ipCIDR: return "10.0.0.0/8"
-            case .process: return "curl 或 /usr/bin/curl"
+            case .process: return String(localized: "curl 或 /usr/bin/curl")
             }
         }
     }
@@ -108,10 +108,10 @@ struct RulesDocument: Equatable, Sendable {
         var matchText: String {
             switch type {
             case "DOMAIN-SUFFIX": return "*." + value
-            case "DOMAIN-KEYWORD": return "包含 \(value)"
+            case "DOMAIN-KEYWORD": return String(localized: "包含 \(value)")
             case "IP-CIDR", "IP-CIDR6": return "IP " + value
-            case "PROCESS-NAME": return "进程 " + value
-            case "PROCESS-PATH", "PROCESS-PATH-WILDCARD": return "路径 " + value
+            case "PROCESS-NAME": return String(localized: "进程 \(value)")
+            case "PROCESS-PATH", "PROCESS-PATH-WILDCARD": return String(localized: "路径 \(value)")
             default: return value
             }
         }
@@ -127,22 +127,22 @@ struct RulesDocument: Equatable, Sendable {
 
         /// Explains the same checks as the sheet's rule constructor, without echoing potentially sensitive input.
         static func validationMessage(kind: Kind, value: String, target: String, note: String = "") -> String? {
-            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "填写\(kind.label)" }
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(localized: "填写\(kind.label)") }
             if normalised(kind: kind, value: value) == nil {
                 switch kind {
                 case .domain, .domainSuffix:
                     // A URL contains a colon too; only an address parsed as IP/CIDR should suggest the IP type.
-                    let formatMessage = "域名不含协议、端口和路径，如 example.com"
+                    let formatMessage = String(localized: "域名不含协议、端口和路径，如 example.com")
                     if value.contains("://") { return formatMessage }
-                    return normalised(kind: .ipCIDR, value: value) != nil ? "IP 地址应选「IP 段」类型" : formatMessage
-                case .keyword: return "关键字格式无效，只能使用字母、数字、点、短横线和下划线，最多 63 个字符"
-                case .ipCIDR: return "IP 段格式无效，如 10.0.0.0/8；IPv4 前缀为 0–32，IPv6 为 0–128"
-                case .process: return "进程名或以 / 开头的绝对路径，不含逗号或换行"
+                    return normalised(kind: .ipCIDR, value: value) != nil ? String(localized: "IP 地址应选「IP 段」类型") : formatMessage
+                case .keyword: return String(localized: "关键字格式无效，只能使用字母、数字、点、短横线和下划线，最多 63 个字符")
+                case .ipCIDR: return String(localized: "IP 段格式无效，如 10.0.0.0/8；IPv4 前缀为 0–32，IPv6 为 0–128")
+                case .process: return String(localized: "进程名或以 / 开头的绝对路径，不含逗号或换行")
                 }
             }
-            if !isSafe(target: target) { return "目标名称无法用于规则" }
+            if !isSafe(target: target) { return String(localized: "目标名称无法用于规则") }
             let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-            if note.contains("\n") || note.contains("\r") { return "备注只能填写一行" }
+            if note.contains("\n") || note.contains("\r") { return String(localized: "备注只能填写一行") }
             return nil
         }
 
@@ -457,7 +457,7 @@ struct RulesDocument: Equatable, Sendable {
             var stripped = self
             stripped.importedPart = nil
             let reset = stripped.resetting()
-            return (reset.document, ["导入的规则（\(imported.count) 条）"] + reset.removed, reset.changes)
+            return (reset.document, [String(localized: "导入的规则（\(imported.count) 条）", locale: AppLanguage.numbers)] + reset.removed, reset.changes)
         }
         let fresh = DefaultProfile.make().rules.components(separatedBy: "\n")
         guard let part = DefaultPart.parse(header: fresh[0], lines: Array(fresh.dropFirst())) else { return (self, [], []) }
@@ -498,34 +498,34 @@ struct RulesDocument: Equatable, Sendable {
     private func targetChanges(to fresh: DefaultPart) -> [String] {
         func shown(_ target: String) -> String {
             switch target {
-            case RoutingRules.direct: return "直连"
-            case RoutingRules.reject: return "拦截"
-            default: return target
+            case RoutingRules.direct: return String(localized: "直连")
+            case RoutingRules.reject: return String(localized: "拦截")
+            default: return ProxyTypeLabel.displayName(target)
             }
         }
         var changes: [String] = []
         let freshSets = Dictionary(fresh.lines.compactMap { Self.ruleSet(in: $0) }.map { ($0.name, $0.target) }, uniquingKeysWith: { first, _ in first })
         for set in ruleSets {
             if let wanted = freshSets[set.name], wanted != set.target {
-                changes.append("\(DefaultProfile.ruleSetTitles[set.name] ?? set.name)：\(shown(set.target)) → \(shown(wanted))")
+                changes.append(String(localized: "\(DefaultProfile.ruleSetTitles[set.name] ?? set.name)：\(shown(set.target)) → \(shown(wanted))"))
             }
         }
         if let current = matchTarget, let wanted = fresh.lines.lazy.compactMap({ Self.matchTarget(in: $0) }).first, current != wanted {
-            changes.append("其他流量：\(shown(current)) → \(shown(wanted))")
+            changes.append(String(localized: "其他流量：\(shown(current)) → \(shown(wanted))"))
         }
         return changes
     }
 
     /// The confirmation text for 恢复默认规则, with the same cap on both lists.
     static func resetMessage(removed: [String], changes: [String]) -> String {
-        var text = "内置规则集和策略组会换回默认，你自己添加的规则会保留。"
+        var text = String(localized: "内置规则集和策略组会换回默认，你自己添加的规则会保留。")
         func list(_ title: String, _ items: [String]) {
             guard !items.isEmpty else { return }
             text += "\n\n\(title)\n" + items.prefix(8).joined(separator: "\n")
-            if items.count > 8 { text += "\n…等 \(items.count) 项" }
+            if items.count > 8 { text += "\n" + String(localized: "…等 \(items.count) 项") }
         }
-        list("将改回默认的目标：", changes)
-        list("将删除这些行：", removed)
+        list(String(localized: "将改回默认的目标："), changes)
+        list(String(localized: "将删除这些行："), removed)
         return text
     }
 

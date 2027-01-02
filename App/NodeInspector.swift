@@ -9,7 +9,7 @@ private extension ProxyController {
 
 /// 支持 UDP 否: shown only when it is the exception (most nodes carry UDP).
 private var noUDPRow: some View {
-    LabeledContent("支持 UDP", value: "否").help("使用此节点的 UDP 流量会被拒绝")
+    LabeledContent("支持 UDP", value: String(localized: "否")).help("使用此节点的 UDP 流量会被拒绝")
 }
 
 /// 服务器, 端口, 传输, 安全, SNI and 流控 of a node, each only when known: the same rows for a manual node and a subscription node.
@@ -82,7 +82,7 @@ struct NodeInspector: View {
                     .disabled(!controller.canEditPolicies)
                 if let message = problem?.text ?? failure {
                     // Beside the field that failed, in grey.
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                    Text(message.inAppLanguage).font(.subheadline).foregroundStyle(.secondary)
                 }
             } footer: {
                 if focused, controller.hasNameMatchedGroups { Text(renameFootnote) }
@@ -92,7 +92,9 @@ struct NodeInspector: View {
                 if controller.isCoreServing(visible: pageIsActive), nodes.supportsUDP(entry.name) == false { noUDPRow }
                 NodeConnectionRows(server: entry.server, port: entry.port, transport: entry.transport, security: entry.security, sni: entry.sni,
                                    flow: entry.flow)
-                if controller.isCoreServing(visible: pageIsActive) {
+                if case let .unsupported(options)? = entry.unsupported {
+                    LabeledContent("不支持", value: options.listed)
+                } else if controller.isCoreServing(visible: pageIsActive) {
                     LabeledContent("延迟") { DelayText(state: nodes.delay(of: entry.name), outdatedAt: nodes.delayOutdatedAt(of: entry.name)) }
                     if let measuredAt = nodes.lastMeasuredAt(for: entry.name) {
                         LabeledContent("测速时间", value: MeasuredText.format(measuredAt))
@@ -140,10 +142,10 @@ struct NodeInspector: View {
 
     private static func text(of use: NodeReferences.RuleUse) -> String {
         switch use.place {
-        case .custom(let text): return "规则 \(text)"
-        case .ruleSet(let name): return "规则 \(DefaultProfile.ruleSetTitles[name] ?? name)"
-        case .final: return "其他流量"
-        case .imported: return "导入的规则"
+        case .custom(let text): return String(localized: "规则 \(text)")
+        case .ruleSet(let name): return String(localized: "规则 \(DefaultProfile.ruleSetTitles[name] ?? name)")
+        case .final: return String(localized: "其他流量")
+        case .imported: return String(localized: "导入的规则")
         }
     }
 
@@ -227,8 +229,8 @@ struct RenameNodeSheet: View {
             Form {
                 Section {
                     TextField("名称", text: $draft).onSubmit(save)
-                    if let message = problem?.text { Text(message).font(.caption).foregroundStyle(.red) }
-                    else if let failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
+                    if let message = problem?.text { Text(message.inAppLanguage).font(.caption).foregroundStyle(.red) }
+                    else if let failure { Text(failure.inAppLanguage).font(.caption).foregroundStyle(.secondary) }
                 } header: {
                     Text("重命名").font(.headline).foregroundStyle(.primary)
                 } footer: {

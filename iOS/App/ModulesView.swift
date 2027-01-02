@@ -19,7 +19,7 @@ struct IOSModulesView: View {
                         Button { editor = item } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(parsed.name)
-                                Text(item.enabled && manager.state.outboundMode != .rule ? "规则模式下生效" : parsed.fact)
+                                Text(item.enabled && manager.state.outboundMode != .rule ? String(localized: "规则模式下生效") : parsed.fact)
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -40,7 +40,7 @@ struct IOSModulesView: View {
                     save(next)
                 }
                 Button("添加模块…") { editor = RouteModule(text: "") }
-                if let error { Text(error).foregroundStyle(.secondary) }
+                if let error { Text(error.inAppLanguage).foregroundStyle(.secondary) }
             }
             if manager.isRunning && manager.state.outboundMode == .rule && items.contains(where: { $0.enabled && $0.parsed.http?.jobs.isEmpty == false }) {
                 Section("任务") { ModulePanels(fetch: manager.modulePanels, modules: items, send: manager.moduleWeb) }
@@ -74,7 +74,7 @@ struct IOSModulesView: View {
             Button("允许并启用") { toggle(item, true) }
             Button("取消", role: .cancel) {}
         } message: { item in
-            Text((item.parsed.http?.summary ?? "") + "\n\n仅用于有权调试的服务。源码变更后需重新确认。")
+            Text((item.parsed.http?.summary ?? "") + "\n\n" + String(localized: "仅用于有权调试的服务。源码变更后需重新确认。"))
         }
         #if RABBO_REVIEW_DEMO
         .task {
@@ -146,13 +146,13 @@ private struct IOSModuleEditor: View {
                     }.disabled(address.isEmpty && draft.url == nil)
                     Button("从文件导入…") { file = true }
                     if draft.previous != nil { Button("恢复上一版") { draft.restorePrevious(); address = "" } }
-                    if let error { Text(error).foregroundStyle(.red) }
+                    if let error { Text(error.inAppLanguage).foregroundStyle(.red) }
                 }
                 Section("源码") {
                     TextEditor(text: $draft.text).font(.system(.footnote, design: .monospaced))
                         .autocorrectionDisabled().textInputAutocapitalization(.never).frame(minHeight: 180)
                     if !draft.text.isEmpty {
-                        ForEach(parsed.problems, id: \.self) { Text($0).foregroundStyle(.red) }
+                        ForEach(parsed.problems, id: \.self) { Text($0.inAppLanguage).foregroundStyle(.red) }
                     }
                 }
                 ModuleDetails(draft: $draft, parsed: parsed, saved: item, groups: ModuleProjection.groups(manager.state.profile), busy: $reviewing)

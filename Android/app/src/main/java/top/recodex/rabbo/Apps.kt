@@ -10,6 +10,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -39,11 +41,11 @@ import java.util.Locale
 
 internal data class App(val name: String, val label: String)
 
-/** Launchable apps other than Rabbo, sorted the way the phone sorts Chinese names. */
+/** Launchable apps other than Rabbo, sorted the way the phone sorts names. */
 internal fun installedApps(context: Context): List<App> {
     val pm = context.packageManager
     val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val collator = Collator.getInstance(Locale.CHINA)
+    val collator = Collator.getInstance(if (context.resources.chinese) Locale.CHINA else Locale.getDefault())
     return pm.queryIntentActivities(launcher, 0)
         .map { it.activityInfo.applicationInfo }
         .filter { it.packageName != context.packageName }
@@ -99,7 +101,7 @@ internal fun AppsPage(vm: HomeViewModel, bottom: Dp) {
         query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) || it.name.contains(query.trim(), ignoreCase = true)
     }
     val (set, rest) = shown.partition { it.name in vm.policies }
-    Screen("应用", bottom) {
+    Screen(stringResource(R.string.apps), bottom) {
         item("search") { Search(query) { query = it } }
         if (apps == null) item("loading") {
             Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
@@ -107,12 +109,12 @@ internal fun AppsPage(vm: HomeViewModel, bottom: Dp) {
             }
         }
         if (apps != null && shown.isEmpty()) item("none") {
-            Text("没有匹配的应用", Modifier.fillMaxWidth().padding(top = 48.dp),
+            Text(stringResource(R.string.no_matching_apps), Modifier.fillMaxWidth().padding(top = 48.dp),
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        card("set", "已设置", set, vm)
-        card("follow", "跟随默认", rest, vm)
+        card("set", R.string.apps_set, set, vm)
+        card("follow", R.string.follow_default, rest, vm)
     }
 }
 
@@ -120,7 +122,7 @@ internal fun AppsPage(vm: HomeViewModel, bottom: Dp) {
 private fun Search(query: String, change: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     TextField(query, change, Modifier.padding(top = CardGap).fillMaxWidth().heightIn(min = 52.dp), singleLine = true,
-        placeholder = { Text("搜索") }, shape = RoundedCornerShape(CardRadius),
+        placeholder = { Text(stringResource(R.string.search)) }, shape = RoundedCornerShape(CardRadius),
         leadingIcon = { Icon(painterResource(R.drawable.search), null, tint = colors.onSurfaceVariant) },
         colors = TextFieldDefaults.colors(
             focusedContainerColor = cardFill, unfocusedContainerColor = cardFill,
@@ -128,9 +130,9 @@ private fun Search(query: String, change: (String) -> Unit) {
             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent))
 }
 
-private fun LazyListScope.card(key: String, title: String, apps: List<App>, vm: HomeViewModel) {
+private fun LazyListScope.card(key: String, @StringRes title: Int, apps: List<App>, vm: HomeViewModel) {
     if (apps.isEmpty()) return
-    item("title-$key") { PanelSlice(first = true, last = false) { CardTitle(title) } }
+    item("title-$key") { PanelSlice(first = true, last = false) { CardTitle(stringResource(title)) } }
     itemsIndexed(apps, key = { _, app -> app.name }) { i, app ->
         // A changed row moves to the other card, visibly.
         Box(Modifier.animateItem()) { PanelSlice(first = false, last = i == apps.lastIndex) {
@@ -152,14 +154,14 @@ private fun PolicyRow(app: App, policy: Policy, choose: (Policy) -> Unit) {
             Text(app.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             // 跟随默认 is what every other row does: only an exception is written.
-            if (policy != Policy.FOLLOW) Text(policy.label, Modifier.padding(start = 12.dp),
+            if (policy != Policy.FOLLOW) Text(stringResource(policy.label), Modifier.padding(start = 12.dp),
                 style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         }
         Box(Modifier.align(Alignment.BottomEnd)) {
             DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill,
                 border = raisedBorder) {
                 for (option in Policy.entries) DropdownMenuItem(
-                    text = { Text(option.label) },
+                    text = { Text(stringResource(option.label)) },
                     onClick = { menu = false; if (option != policy) choose(option) },
                     leadingIcon = { RadioButton(option == policy, onClick = null) })
             }

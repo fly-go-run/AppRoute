@@ -13,10 +13,10 @@ struct MinuteExit: Hashable, Sendable {
     var isDirect: Bool { node == nil }
     var id: String { isDirect ? "direct" : (group ?? "") + "|" + (node ?? "") }
     /// The one name that stands for the exit in a tooltip or a filter: the node that carries the traffic, else 直连.
-    var title: String { node.map(ProxyTypeLabel.displayName) ?? "直连" }
+    var title: String { node.map(ProxyTypeLabel.displayName) ?? String(localized: "直连") }
     var groupTitle: String? { group.map(ProxyTypeLabel.displayName) }
     /// The node as tiles and the exit card write it, with its region's flag; 直连 as it is.
-    var shownTitle: String { node.map { NodeFlag.prefixed(ProxyTypeLabel.displayName($0)) } ?? "直连" }
+    var shownTitle: String { node.map { NodeFlag.prefixed(ProxyTypeLabel.displayName($0)) } ?? String(localized: "直连") }
     /// `节点选择 → 香港 VLESS`, or just the node when a rule points straight at it, or 直连.
     var shownLabel: String { groupTitle.map { "\($0) → \(shownTitle)" } ?? shownTitle }
 
@@ -61,7 +61,7 @@ struct MinuteExitGroups: Equatable, Sendable {
     static let maxApps = 5
     static let otherID = "other"
     static let overflowID = "overflow"
-    static let overflowTitle = "其他出口"
+    static let overflowTitle = String(localized: "其他出口")
 
     /// What one policy group and node carried for a row.
     struct ExitBytes: Equatable, Sendable {
@@ -88,7 +88,7 @@ struct MinuteExitGroups: Equatable, Sendable {
         /// The policy groups that led to the node with their bytes, one per line; nil when there is only the obvious one.
         var help: String?
 
-        var accessibilityLabel: String { [title, exitName, ByteText.format(bytes)].joined(separator: "，") }
+        var accessibilityLabel: String { [title, exitName, ByteText.format(bytes)].joined(separator: String(localized: "，")) }
     }
 
     struct Group: Equatable, Identifiable, Sendable {
@@ -186,7 +186,7 @@ struct MinuteExitGroups: Equatable, Sendable {
         let named = Array(order.prefix(maxApps))
         var rows = named.compactMap { key in draft.apps[key].map { row(id: key, title: $0.app.name, kind: $0.app.kind, keys: [key]) } }
         let merged = draft.apps.keys.filter { !named.contains($0) }.sorted()
-        if !merged.isEmpty { rows.append(row(id: otherID, title: "其他 \(merged.count) 个应用", kind: nil, keys: merged)) }
+        if !merged.isEmpty { rows.append(row(id: otherID, title: String(localized: "其他 \(merged.count) 个应用"), kind: nil, keys: merged)) }
         return (Group(id: draft.id, title: draft.title, bytes: draft.bytes, rows: rows), order)
     }
 }
@@ -229,5 +229,5 @@ extension FlowOutcome {
 
 extension AppFilter {
     /// The 已拦截 row: every app, only what was blocked.
-    static let blocked = AppFilter(id: "overview|blocked", name: "已拦截", allApps: true, exit: .blocked)
+    static let blocked = AppFilter(id: "overview|blocked", name: String(localized: "已拦截"), allApps: true, exit: .blocked)
 }

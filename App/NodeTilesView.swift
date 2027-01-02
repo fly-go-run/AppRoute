@@ -161,7 +161,7 @@ struct NodeTileGrid: View {
             }
             .buttonStyle(.plain)
             .focusable(false)
-            .help(holdsChoice ? "正在使用这里的节点" : accessory.help)
+            .help(holdsChoice ? String(localized: "正在使用这里的节点") : accessory.help)
             .accessibilityLabel(title)
             .accessibilityValue(isOpen ? "已展开" : "已折叠")
             .accessibilityAddTraits(canFold ? .isButton : [])
@@ -292,7 +292,7 @@ struct NodeTileView: View, Equatable {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(tile.isCurrent ? .isSelected : [])
         .contextMenu {
-            if context.isChoosable { Button("使用此节点") { actions.choose(tile.id) } }
+            if context.isChoosable, !tile.delay.isUnsupported { Button("使用此节点") { actions.choose(tile.id) } }
             if tile.kind == .node, actions.offersDetails(tile.id) { Button("显示详情") { actions.showDetails(tile.id) } }
             if tile.kind == .group, actions.offersOpen(tile.id) { Button("打开策略组") { actions.open(tile.id) } }
             // Absent, not disabled, when there is nothing to offer (a UDP-based node, no entry left).

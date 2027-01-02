@@ -22,20 +22,23 @@ enum RoutingStatus {
     }
 
     /// The second line while the core is preparing or down: apps without strict mode go direct meanwhile.
-    static let directNote = "其他应用现在是直连"
+    static let directNote = String(localized: "其他应用现在是直连")
 
     /// The status word while everything runs.
-    static let runningTitle = "运行中"
+    static let runningTitle = String(localized: "运行中")
 
     /// The status word while the switch is off.
-    static let stoppedTitle = "已停止"
+    static let stoppedTitle = String(localized: "已停止")
 
     /// Shown instead of 运行中 while the extension runs but its core does not.
-    static let coreDownTitle = "内核未运行"
+    static let coreDownTitle = String(localized: "内核未运行")
+
+    /// In its place when the core found no node to run on: what to fix, not only that it is down.
+    static let noUsableNodeTitle = String(localized: "没有可用的节点")
 
     /// A title that says Rabbo is on its way somewhere (not a state it stays in).
     static func isTransitional(_ title: String) -> Bool {
-        ["正在启动…", "正在停止…", "正在重连…", "正在准备内核…"].contains(title)
+        [String(localized: "正在启动…"), String(localized: "正在停止…"), String(localized: "正在重连…"), String(localized: "正在准备内核…")].contains(title)
     }
 
     /// The 开关 is on while Rabbo runs or is on its way.
@@ -54,8 +57,8 @@ enum RoutingStatus {
     /// yet shows as the transition it is.
     static func lines(phase: RunPhase, intent: Bool?, runtime: ExtensionRuntimeStatus? = nil) -> Lines {
         switch intent {
-        case true? where !isOn(phase: phase): return Lines(title: "正在启动…")
-        case false? where isOn(phase: phase): return Lines(title: "正在停止…")
+        case true? where !isOn(phase: phase): return Lines(title: String(localized: "正在启动…"))
+        case false? where isOn(phase: phase): return Lines(title: String(localized: "正在停止…"))
         default: return lines(phase: phase, runtime: runtime)
         }
     }
@@ -64,15 +67,16 @@ enum RoutingStatus {
     static func lines(phase: RunPhase, runtime: ExtensionRuntimeStatus? = nil) -> Lines {
         switch phase {
         case .stopped: return Lines(title: stoppedTitle)
-        case .starting: return Lines(title: "正在启动…")
-        case .reconnecting: return Lines(title: "正在重连…")
-        case .stopping: return Lines(title: "正在停止…")
+        case .starting: return Lines(title: String(localized: "正在启动…"))
+        case .reconnecting: return Lines(title: String(localized: "正在重连…"))
+        case .stopping: return Lines(title: String(localized: "正在停止…"))
         case .running:
             if runtime?.coreStarting == true {
-                return Lines(title: "正在准备内核…", note: directNote, help: runtime?.coreError)
+                return Lines(title: String(localized: "正在准备内核…"), note: directNote, help: runtime?.coreError)
             }
             if let runtime, !runtime.coreRunning {
-                return Lines(title: coreDownTitle, note: directNote, help: runtime.coreError)
+                let lacksNodes = [ExtensionRuntimeStatus.noUsableNode, ExtensionRuntimeStatus.subscriptionUnavailable].contains(runtime.coreError)
+                return Lines(title: lacksNodes ? noUsableNodeTitle : coreDownTitle, note: directNote, help: runtime.coreError)
             }
             return Lines(title: runningTitle)
         }

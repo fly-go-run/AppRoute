@@ -5,13 +5,16 @@ import SwiftUI
 /// the detail of a line is its tooltip, and 拷贝 (context menu) takes the time and the line.
 struct EventsSheet: View {
     @EnvironmentObject private var controller: ProxyController
+    @EnvironmentObject private var changes: AgentChanges
     @Environment(\.dismiss) private var dismiss
 
     @State private var category: EventCategory = .all
     @State private var search = ""
+    @State private var undoProblem: String?
 
     var body: some View {
-        let all = controller.sessionEvents.records
+        // A change that waits to be kept has no outcome yet, but it can be taken back.
+        let all = controller.sessionEvents.records + [changes.active.map(AgentChangeAnswers.pendingRecord)].compactMap { $0 }
         let shown = EventList.filtered(all, category: category, search: search)
         let sections = EventList.sections(shown)
         let now = Date()
@@ -57,7 +60,13 @@ struct EventsSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
+        .alert(undoProblem?.inAppLanguage ?? "", isPresented: Binding(get: { undoProblem != nil }, set: { if !$0 { undoProblem = nil } })) {}
         .frame(minWidth: 480, idealWidth: 520, maxWidth: .infinity, minHeight: 360, idealHeight: 520, maxHeight: .infinity)
+    }
+
+    /// The change this line can take back: only the line of the change itself, not the one that says it was taken back.
+    private func undoable(_ record: EventRecord) -> String? {
+        AgentChangeAnswers.changeID(of: record).flatMap { changes.canUndo($0) ? $0 : nil }
     }
 
     private func row(_ record: EventRecord) -> some View {
@@ -66,10 +75,14 @@ struct EventsSheet: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .frame(width: 46, alignment: .leading)
-            Text(record.text).lineLimit(2)
+            Text(record.text.inAppLanguage).lineLimit(2)
             Spacer(minLength: 8)
+            if let id = undoable(record) {
+                Button("撤销") { Task { undoProblem = await changes.undoByOwner(id) } }
+                    .controlSize(.small)
+            }
         }
-        .help(record.detail ?? "")
+        .help(record.detail?.inAppLanguage ?? "")
         .contextMenu {
             Button("拷贝") {
                 NSPasteboard.general.clearContents()

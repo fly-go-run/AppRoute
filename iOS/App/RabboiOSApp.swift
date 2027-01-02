@@ -91,7 +91,7 @@ struct RabboiOSApp: App {
                                     Text("正在解密…")
                                 }
                             } else if let importPasswordError {
-                                Text(importPasswordError)
+                                Text(importPasswordError.inAppLanguage)
                                     .foregroundStyle(.red)
                             }
                         }
@@ -158,12 +158,12 @@ struct RabboiOSApp: App {
                     case .nodes:
                         Text("确认添加此分享链接中的节点？")
                     case .subscription(_, let name):
-                        Text("确认添加订阅「\(name ?? "订阅")」？")
+                        if let name { Text("确认添加订阅「\(name)」？") } else { Text("确认添加订阅「订阅」？") }
                     }
                 }
             }
             .alert(
-                manager.importAlertMessage ?? "",
+                manager.importAlertMessage?.inAppLanguage ?? "",
                 isPresented: Binding(
                     get: { manager.importAlertMessage != nil },
                     set: { if !$0 { manager.importAlertMessage = nil } }

@@ -41,7 +41,7 @@ cp rust-tailnet/target/release/librabbo_tailnet.a "$RABBO_CORE_OUTPUT/lab.a"
 "$RABBO_CORE_OUTPUT/flow-recovery"
 xcrun --sdk macosx swiftc "${common[@]}" -I "$RABBO_CORE_OUTPUT" \
   -DRABBO_DOCUMENT_ABI -DRABBO_MAC_TEST "${fixture[@]}" App/Logic/*.swift App/Logic/Agent/Wire/AgentLaunch.swift \
-  App/{FlowStore,SampleFlows,LaunchOptions,NodeStore,LiveConnectionsStore,OverviewModel,WindowVisibility}.swift \
+  App/{FlowStore,SampleFlows,SampleNames,LaunchOptions,NodeStore,LiveConnectionsStore,OverviewModel,WindowVisibility}.swift \
   App/ModuleWebView.swift rust-core/tests/macos.swift rust-core/tests/mobile_tailnet.swift "$RABBO_CORE_OUTPUT/lab.a" -lresolv \
   -o "$RABBO_CORE_OUTPUT/mac-smoke"
 (cd rust-tailnet/tests/peer && RABBO_LAB_BINARY="$RABBO_CORE_OUTPUT/mac-smoke" go test -count=1 -v -run '^TestMacHost$' \

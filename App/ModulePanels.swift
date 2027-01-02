@@ -16,7 +16,7 @@ struct ModulePanels: View {
             if failed { Text("无法读取任务").foregroundStyle(.secondary) }
             ForEach(panels) { panel in
                 let title = results[panel.id]?.title ?? panel.title
-                let content = panel.failed ? "失败" : results[panel.id]?.content ?? panel.content
+                let content = panel.failed ? String(localized: "失败") : results[panel.id]?.content ?? panel.content
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title.isEmpty ? panel.name : title)
@@ -107,7 +107,7 @@ struct ModuleDetails: View {
                         get: { draft.bindings[target] ?? (groups.contains(target) ? target : "") },
                         set: { draft.bindings[target] = $0 })) {
                         Text("未选择").tag("")
-                        ForEach(groups, id: \.self) { Text($0).tag($0) }
+                        ForEach(groups, id: \.self) { Text(ProxyTypeLabel.displayName($0)).tag($0) }
                     }
                 }
             }
@@ -124,13 +124,13 @@ private struct ModuleScriptReview: View {
     var body: some View {
         Section("脚本") {
             ForEach(addresses, id: \.self) { address in
-                let host = URL(string: address)?.host ?? "脚本"
+                let host = URL(string: address)?.host ?? String(localized: "脚本")
                 if let code = draft.scripts?[address] {
                     DisclosureGroup(host) {
                         Text(code).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     }
                 } else {
-                    LabeledContent(host, value: "未下载")
+                    LabeledContent(host, value: String(localized: "未下载"))
                 }
             }
             Button(busy ? "正在下载…" : addresses.contains { draft.scripts?[$0] == nil } ? "下载脚本" : "更新脚本", action: download)
@@ -180,9 +180,9 @@ private struct ModuleArguments: View {
 extension RouteModule.Parsed {
     /// What a module does, in one count.
     var fact: String {
-        if !rules.isEmpty { return "\(rules.count) 条规则" }
-        if let http, !http.rules.isEmpty { return "\(http.rules.count) 条 HTTP 操作" }
-        return "\(http?.jobs.count ?? 0) 个任务"
+        if !rules.isEmpty { return String(localized: "\(rules.count) 条规则") }
+        if let http, !http.rules.isEmpty { return String(localized: "\(http.rules.count) 条 HTTP 操作") }
+        return String(localized: "\(http?.jobs.count ?? 0) 个任务")
     }
 }
 
@@ -190,8 +190,8 @@ extension RouteModule {
     /// The design review's modules (the Mac's fixture and the iPhone's demo).
     static var samples: [RouteModule] {
         [RouteModule(enabled: true, text: """
-            #!name=测试环境分流
-            #!desc=用保留域名验证模块顺序和策略组绑定
+            #!name=\(String(localized: "测试环境分流"))
+            #!desc=\(String(localized: "用保留域名验证模块顺序和策略组绑定"))
             #!version=1.0
 
             [Rule]
@@ -200,21 +200,21 @@ extension RouteModule {
             DOMAIN-SUFFIX,example.test,PROXY
             """, bindings: ["PROXY": CoreDefaults.selectGroup]),
          RouteModule(text: """
-            #!name=本机任务与面板
+            #!name=\(String(localized: "本机任务与面板"))
             #!version=1.0
-            #!arguments=label:已执行
+            #!arguments=label:\(String(localized: "已执行"))
 
             [Script]
             report = type=generic, argument="{{{label}}}", script-path=inline:show
 
             [Panel]
-            stats = script-name=report, title="本机计数", update-interval=60
+            stats = script-name=report, title="\(String(localized: "本机计数"))", update-interval=60
 
             [Script Source]
             show = $done({content:$argument})
             """),
          RouteModule(text: #"""
-            #!name=本机调试
+            #!name=\#(String(localized: "本机调试"))
 
             [Rabbo]
             http-hosts = demo.example.test

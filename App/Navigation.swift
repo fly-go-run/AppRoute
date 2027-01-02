@@ -125,7 +125,9 @@ final class NavigationModel {
     /// Why the extension did not apply the outbound mode picked on 节点与策略组 (an alert there); the control shows the mode in force.
     var outboundModeFailure: String?
     /// One of the sheets the main window presents is open.
-    var hasSheet: Bool { sourceNode != nil || nodeRename != nil || addNodes != nil || nodeForm != nil || subscriptionSheet != nil || clashImport != nil || showsEvents || pathSheet != nil }
+    /// A change made by command that waits for a yes (AG1), once no other sheet is in the way.
+    var agentQuestion: AgentConfirmation?
+    var hasSheet: Bool { agentQuestion != nil || sourceNode != nil || nodeRename != nil || addNodes != nil || nodeForm != nil || subscriptionSheet != nil || clashImport != nil || showsEvents || pathSheet != nil }
     /// Apps added with + (or dropped) that have not connected and have no policy yet; they sit under 已设置
     /// with 跟随默认 until the owner picks something, and are not stored.
     private(set) var pendingApps: [AppIdentity] = []

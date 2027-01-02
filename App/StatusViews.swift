@@ -12,9 +12,9 @@ struct StatusBadge: View {
         HStack(spacing: 4) {
             if let word { Text(word).foregroundStyle(.secondary) }
         }
-        .help(help)
+        .help(help.inAppLanguage)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(word.map { "\($0)，\(help)" } ?? help)
+        .accessibilityLabel([word, help.inAppLanguage].compactMap { $0 }.joined(separator: String(localized: "，")))
     }
 }
 
@@ -88,7 +88,7 @@ struct NodeNameCell: View {
             }
             if showsProblem, let note, note.isProblem {
                 Spacer(minLength: 4)
-                StatusBadge(word: "链路无效", help: note.text)
+                StatusBadge(word: String(localized: "链路无效"), help: note.text)
             }
         }
     }
@@ -102,9 +102,9 @@ struct NodeDelayCell: View {
 
     var body: some View {
         if case .unsupported(let options) = state {
-            StatusBadge(word: "不支持", help: "不支持的节点选项：" + options.joined(separator: "、"))
+            StatusBadge(word: String(localized: "不支持"), help: String(localized: "不支持的节点选项：\(options.listed)"))
         } else if let note, note.isProblem {
-            StatusBadge(word: "链路无效", help: note.text)
+            StatusBadge(word: String(localized: "链路无效"), help: note.text)
         } else {
             DelayText(state: state, outdatedAt: outdatedAt)
         }

@@ -199,6 +199,10 @@ struct RoutingProfile: Codable, Equatable, Sendable {
     /// `<original name> · <id>`); `name` is the file's name, display only. `groups`, `ruleSets` and `subscriptions` list what the
     /// same import created, so deleting the import takes exactly those along and nothing the owner added since.
     struct LocalSource: Codable, Equatable, Sendable, Identifiable {
+        /// The source the core makes for copies of nodes (`source_edit.rs`); its name is the core's, not the owner's.
+        static let copiesID = "manual-copies"
+        var shownName: String { id == Self.copiesID ? name.inAppLanguage : name }
+
         var id: String
         var name: String
         var groups: [String]

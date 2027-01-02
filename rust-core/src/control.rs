@@ -548,6 +548,7 @@ impl Core {
                     )
                     .ok_or("cannot preview".into());
             }
+            "previewCandidate" => self.preview_candidate(&req)?,
             _ => return Err("unknown operation".into()),
         };
         Ok(result.to_string())

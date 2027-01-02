@@ -1,11 +1,17 @@
 import SwiftUI
 
 struct ConnectionsTabView: View {
-    enum Filter: String, CaseIterable {
-        case all = "全部"
-        case proxy = "代理"
-        case direct = "直连"
-        case tailscale = "Tailscale"
+    enum Filter: CaseIterable {
+        case all, proxy, direct, tailscale
+
+        var title: String {
+            switch self {
+            case .all: return String(localized: "全部")
+            case .proxy: return String(localized: "代理")
+            case .direct: return String(localized: "直连")
+            case .tailscale: return "Tailscale"
+            }
+        }
     }
 
     @Bindable var manager: IOSProxyManager
@@ -52,7 +58,7 @@ struct ConnectionsTabView: View {
                     Section {
                         Picker("筛选", selection: $filter) {
                             ForEach(filters, id: \.self) { f in
-                                Text(f.rawValue).tag(f)
+                                Text(f.title).tag(f)
                             }
                         }
                         .pickerStyle(.segmented)
@@ -81,7 +87,7 @@ struct ConnectionsTabView: View {
                     ContentUnavailableView {
                         Text("未连接")
                     } actions: {
-                        Button("连接") {
+                        Button(String(localized: "连接|button", defaultValue: "连接")) {
                             Task { await manager.startVPN() }
                         }
                         .buttonStyle(.borderedProminent)
@@ -97,7 +103,7 @@ struct ConnectionsTabView: View {
                 }
             }
             .navigationTitle("连接")
-            .modifier(ConditionalSearchable(enabled: manager.isRunning, text: $searchText, prompt: "域名、IP 或节点"))
+            .modifier(ConditionalSearchable(enabled: manager.isRunning, text: $searchText, prompt: String(localized: "域名、IP 或节点")))
             .toolbar {
                 if manager.isRunning {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -224,7 +230,7 @@ private struct ConnectionDetailView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("规则", value: rule)
+                LabeledContent(String(localized: "规则|one", defaultValue: "规则"), value: rule)
                 ForEach(Array(via.enumerated()), id: \.offset) { _, group in
                     LabeledContent("经过", value: group)
                 }
@@ -243,7 +249,7 @@ private struct ConnectionDetailView: View {
                 Section {
                     // The title is the domain, or the address when there is none: never repeat it as a row.
                     if !host.isEmpty, !ip.isEmpty {
-                        LabeledContent("地址", value: ip)
+                        LabeledContent(String(localized: "地址|host", defaultValue: "地址"), value: ip)
                     }
                     if !connection.metadata.destinationPort.isEmpty {
                         LabeledContent("端口", value: connection.metadata.destinationPort)
@@ -257,7 +263,7 @@ private struct ConnectionDetailView: View {
                 if isDiagnosing {
                     ProgressView().controlSize(.small)
                 } else if let diagnoseError {
-                    Text(diagnoseError)
+                    Text(diagnoseError.inAppLanguage)
                 }
             }
             if let steps = diagnosis?.steps, !steps.isEmpty {
@@ -403,13 +409,13 @@ private struct RoutePreviewToolSheet: View {
                     .disabled(!canRun)
                 } footer: {
                     if let errorText {
-                        Text(errorText)
+                        Text(errorText.inAppLanguage)
                     }
                 }
 
                 if let preview {
                     Section {
-                        LabeledContent("规则", value: IOSDisplay.rule(type: preview.rule, payload: preview.payload ?? ""))
+                        LabeledContent(String(localized: "规则|one", defaultValue: "规则"), value: IOSDisplay.rule(type: preview.rule, payload: preview.payload ?? ""))
                         LabeledContent("路径", value: IOSDisplay.path(preview.candidateChain ?? []))
                         LabeledContent("结果", value: IOSDisplay.outcome(preview.outcome))
                         if let reason = IOSDisplay.outcomeReason(preview.outcome) {

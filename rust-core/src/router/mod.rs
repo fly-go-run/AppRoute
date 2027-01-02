@@ -1,11 +1,16 @@
 //! Native Linux gateway. Only the dedicated rabbod process installs the mark.
 mod agent;
+mod changes;
 mod config;
 mod ctl;
 mod deployment;
+mod edits;
+mod effect;
 pub(crate) mod gateway;
 mod heap;
+mod managed;
 mod monitor;
+mod patch;
 mod redirect;
 mod sources;
 mod tproxy;
@@ -31,6 +36,8 @@ struct Device {
     name: String,
     strict: bool,
     direct: bool,
+    /// From managed.json: beside the written entry, which has the name.
+    managed: bool,
 }
 
 #[derive(Default)]
@@ -220,13 +227,18 @@ fn ask(
     }
 }
 
-fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), String> {
-    let Loaded { cfg, policy } = loaded;
+fn serve(
+    path: &Path,
+    loaded: Loaded,
+    ledger: managed::Ledger,
+    mode_file: Option<PathBuf>,
+) -> Result<(), String> {
+    let Loaded { cfg, policy, .. } = loaded;
     let i = &cfg.inbound;
     if cfg.log_level == "debug" {
         eprintln!("rabbod: {}", cfg.summary());
     }
-    let host = gateway::Gateway::new(path.to_owned(), cfg.clone(), &policy)?;
+    let host = gateway::Gateway::new(path.to_owned(), cfg.clone(), ledger, &policy)?;
     let socks = if i.socks_listen.is_empty() {
         None
     } else {
@@ -261,9 +273,15 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
         crate::store::Store::open(cfg.home(), None)?,
         crate::selections::Legacy::Keep,
     )?;
-    // Today's traffic in the state directory, by the system zone (PL2-M2),
-    // written at most every 15 min: the directory is on flash.
-    crate::traffic::attach(&core.state, handle, &cfg.home(), TRAFFIC_WRITE_MS);
+    // Before any connection: a change nobody kept is gone (AG1).
+    gateway::of(&core.state).unwrap().settle(&core.state);
+    // Today's traffic and the days before it in the state directory, by the
+    // system zone (PL2-M2), written at most every 15 min: it is on flash.
+    crate::traffic::attach(&core.state, handle, &cfg.home(), |ledger| {
+        ledger
+            .writing_every(TRAFFIC_WRITE_MS)
+            .counting_since(crate::traffic::ROUTER_SINCE)
+    });
     core.state
         .sources
         .set(std::sync::Arc::new(sources::Driver(cfg.manager())))
@@ -337,6 +355,7 @@ fn serve(path: &Path, loaded: Loaded, mode_file: Option<PathBuf>) -> Result<(), 
             }
         }
     });
+    gateway::of(&state).unwrap().settle(&state);
     // The availability history is written every 15 min: a stop keeps the
     // rest. Today's traffic is written as the core drops.
     if !cfg.shadow {
@@ -410,13 +429,18 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         return Err("-shadow and -prepare-openwrt are standalone modes".into());
     }
     let sandbox = shadow.then(deployment::ShadowDir::create).transpose()?;
-    let mut cfg = Config::read(&path, sandbox.as_ref().map(|s| s.0.as_path()))?;
+    let dir = sandbox.as_ref().map(|s| s.0.as_path());
+    let mut cfg = Config::read(&path, dir)?;
+    let (mut ledger, managed) = managed::Ledger::open(&path, dir);
+    cfg.managed = managed;
+    ledger.recover(&mut cfg);
     if prepare {
         cfg.check_openwrt()?;
     }
     let offline = check || print_mode;
     if offline && cfg.needs_fetch()? {
-        cfg.check_static()?;
+        let (_, fault) = managed::start(cfg.clone(), |cfg| cfg.check_static())?;
+        ledger.start_without(fault);
         if print_mode {
             println!("{}", cfg.dns.mode)
         } else {
@@ -460,6 +484,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         .map_err(|_| "startup runtime failed")?;
     let loaded = rt.block_on(cfg.prepare(crate::sources::Pass::Load, offline, None))?;
     drop(rt);
+    ledger.start_without(loaded.fault.clone());
     if print_mode {
         println!("{}", loaded.cfg.dns.mode);
         return Ok(());
@@ -476,7 +501,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         println!("config ok: {} ({})", path.display(), loaded.cfg.summary());
         return Ok(());
     }
-    serve(&path, loaded, mode_file)
+    serve(&path, loaded, ledger, mode_file)
 }
 
 #[cfg(test)]

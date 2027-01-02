@@ -18,12 +18,12 @@ enum IntranetDomains {
 
         var message: String {
             switch self {
-            case .empty: "输入域名"
-            case .address: "不能是 IP 地址"
-            case .syntax: "只写域名，不带协议、端口或路径"
-            case .label: "域名格式不对"
-            case .tooLong: "域名太长"
-            case .duplicate: "已经在列表中"
+            case .empty: String(localized: "输入域名")
+            case .address: String(localized: "不能是 IP 地址")
+            case .syntax: String(localized: "只写域名，不带协议、端口或路径")
+            case .label: String(localized: "域名格式不对")
+            case .tooLong: String(localized: "域名太长")
+            case .duplicate: String(localized: "已经在列表中")
             }
         }
     }

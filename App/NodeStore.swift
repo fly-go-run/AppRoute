@@ -204,7 +204,7 @@ final class NodeStore: ObservableObject {
             do {
                 try await api.select(group: group, node: name)
             } catch {
-                failure = "切换失败：\(error.localizedDescription)"
+                failure = String(localized: "切换失败：\(error.localizedDescription)")
             }
             pendingSwitches -= 1
             if let failure { actionError = failure } else if epoch == selectionEpoch { actionError = nil }

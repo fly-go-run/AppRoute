@@ -122,7 +122,7 @@ enum AppBundles {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        panel.prompt = "添加"
+        panel.prompt = String(localized: "添加")
         return panel.runModal() == .OK ? panel.urls : []
     }
 
@@ -158,13 +158,13 @@ struct AppsList: View {
             if !sections.configured.isEmpty {
                 Section {
                     ForEach(sections.configured) { row($0) }
-                } header: { SectionHeader("已设置", style: .column) }
+                } header: { SectionHeader(String(localized: "已设置"), style: .column) }
                 .listSectionSeparator(.hidden)
             }
             if !sections.others.isEmpty {
                 Section {
                     ForEach(sections.others) { row($0) }
-                } header: { SectionHeader("其他应用", style: .column) }
+                } header: { SectionHeader(String(localized: "其他应用"), style: .column) }
                 .listSectionSeparator(.hidden)
             }
             if !sections.system.isEmpty {
@@ -280,17 +280,17 @@ struct AppsList: View {
             }
             Spacer(minLength: 8)
             if notInstalled.contains(entry.id) {
-                StatusBadge(word: "未安装", help: AppEntry.notInstalledNote)
+                StatusBadge(word: String(localized: "未安装"), help: AppEntry.notInstalledNote)
                     .lineLimit(1)
                     .fixedSize()
             } else if entry.targetMissing {
-                StatusBadge(word: "目标已失效", help: entry.missingTargetNote ?? "", blocksTraffic: entry.missingTargetBlocks)
+                StatusBadge(word: String(localized: "目标已失效"), help: entry.missingTargetNote ?? "", blocksTraffic: entry.missingTargetBlocks)
                     .lineLimit(1)
                     .fixedSize()
             } else if controller.isConnected(visible: pageIsActive),
                       let warning = entry.strictDirectWarning(directGroups: targetState.directGroups(visible: pageIsActive)) {
                 // The same badge as on the detail's 使用 row; `nodes` keeps the last answer of the core after it stops.
-                StatusBadge(word: "当前直连", help: warning, blocksTraffic: true)
+                StatusBadge(word: String(localized: "当前直连"), help: warning, blocksTraffic: true)
                     .lineLimit(1)
                     .fixedSize()
             } else if let word = entry.listWord(targetState.targets(visible: pageIsActive)) {
@@ -419,7 +419,7 @@ struct AppDetailColumn: View {
                     if let app = entry.stat {
                         if entry.showsProcesses {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("进程")
+                                Text(String(localized: "进程|many", defaultValue: "进程"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                     .padding(.leading, 4)
@@ -539,7 +539,7 @@ struct AppDetailColumn: View {
                 NeutralSegmentedControl(
                     segments: entry.choices.map { .init(value: $0, label: $0.label, help: $0 == .followRules ? controller.outboundMode.followDefaultHelp : nil) },
                     selection: Binding(get: { entry.choice }, set: { choose($0, for: entry, controller, nav) }),
-                    accessibilityLabel: "联网方式", fillsWidth: false)
+                    accessibilityLabel: String(localized: "联网方式"), fillsWidth: false)
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
@@ -549,7 +549,7 @@ struct AppDetailColumn: View {
                 HStack(spacing: 8) {
                     Text("隧道连接").font(.system(size: 13))
                     Spacer(minLength: 8)
-                    StatusBadge(word: "受保护", help: FlowOutcome.protectedClientDetail)
+                    StatusBadge(word: String(localized: "受保护"), help: FlowOutcome.protectedClientDetail)
                 }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
@@ -568,7 +568,7 @@ struct AppDetailColumn: View {
                                     blocksTraffic: entry.targetMissing ? entry.missingTargetBlocks : true)
                     } else if controller.isConnected(visible: pageIsActive),
                               let warning = entry.strictDirectWarning(directGroups: targetState.directGroups(visible: pageIsActive)) {
-                        StatusBadge(word: "当前直连", help: warning, blocksTraffic: true)
+                        StatusBadge(word: String(localized: "当前直连"), help: warning, blocksTraffic: true)
                     } else if entry.identity.isBrowser {
                         StatusBadge(word: AppIdentity.browserFixedProxyBadge, help: AppIdentity.browserFixedProxyHelp)
                     }

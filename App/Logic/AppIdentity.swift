@@ -63,7 +63,7 @@ struct AppIdentity: Equatable, Sendable {
             name = record.signingIdentifier
             bundleIdentifier = nil
             kind = .unknown
-            subtitle = "未知来源"
+            subtitle = String(localized: "未知来源")
         }
     }
 
@@ -217,8 +217,8 @@ struct AppIdentity: Equatable, Sendable {
         bundleIdentifier.map { Self.browserBundleIDs.contains($0.lowercased()) } ?? false
     }
 
-    static let browserFixedProxyBadge = "跳过域名规则"
-    static let browserFixedProxyHelp = "固定走此代理时会跳过域名与服务分流；如需按网站选节点，请将联网方式改为「跟随默认」。"
+    static let browserFixedProxyBadge = String(localized: "跳过域名规则")
+    static let browserFixedProxyHelp = String(localized: "固定走此代理时会跳过域名与服务分流；如需按网站选节点，请将联网方式改为「跟随默认」。")
 
     private static func abbreviate(_ path: String, home: String) -> String {
         guard !home.isEmpty, home != "/", path == home || path.hasPrefix(home + "/") else { return path }

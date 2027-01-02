@@ -45,5 +45,5 @@ enum DNSProxyPlan {
 
     /// The status text when the switch is on but the system did not keep our DNS proxy enabled: another product's DNS proxy
     /// took over (only one can be enabled), or the owner has not approved it. Logged, no UI.
-    static let notEnabledStatus = "DNS 代理未启用"
+    static let notEnabledStatus = String(localized: "DNS 代理未启用")
 }

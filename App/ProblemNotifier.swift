@@ -11,6 +11,10 @@ final class UserNotificationClient: NSObject, NotificationClient, UNUserNotifica
 
     /// Runs when the owner taps a notification or its button.
     var onAction: ((ProblemAction) -> Void)?
+    /// The owner tapped the notification of a change that waits for a yes (AG1).
+    var onQuestion: (() -> Void)?
+    private nonisolated static let questionPrefix = "agent."
+
     /// False while the owner is looking at Rabbo's window: the notification still lands in the centre's list, without a banner.
     var shouldPresentBanner: (() -> Bool)?
 
@@ -40,13 +44,29 @@ final class UserNotificationClient: NSObject, NotificationClient, UNUserNotifica
 
     func add(_ problem: Problem) async {
         let content = UNMutableNotificationContent()
-        content.title = problem.text
+        content.title = problem.text.inAppLanguage
         if let action = problem.action {
             content.categoryIdentifier = Self.categoryPrefix + action.kindKey
             content.userInfo = [Self.actionKey: action.key]
         }
         try? await center.add(UNNotificationRequest(identifier: problem.id, content: content, trigger: nil))
     }
+
+    /// A command waits for the owner's yes. Returns false when notifications are off.
+    func ask(_ question: AgentConfirmation) async -> Bool {
+        switch await authorization() {
+        case .allowed: break
+        case .notDetermined: guard await requestAuthorization() else { return false }
+        case .denied: return false
+        }
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "\(AgentChangeAnswers.title(question.command).inAppLanguage)，等待确认")
+        content.body = question.facts.map(\.value).prefix(3).joined(separator: " · ")
+        try? await center.add(UNNotificationRequest(identifier: Self.questionPrefix + question.id, content: content, trigger: nil))
+        return true
+    }
+
+    func withdrawQuestion(_ id: String) { remove(id: Self.questionPrefix + id) }
 
     func remove(id: String) {
         center.removeDeliveredNotifications(withIdentifiers: [id])
@@ -63,6 +83,10 @@ final class UserNotificationClient: NSObject, NotificationClient, UNUserNotifica
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.identifier.hasPrefix(Self.questionPrefix) {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier { await MainActor.run { onQuestion?() } }
+            return
+        }
         guard response.actionIdentifier == Self.actionIdentifier || response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let key = response.notification.request.content.userInfo[Self.actionKey] as? String,
               let action = ProblemAction(key: key) else { return }

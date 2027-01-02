@@ -16,6 +16,7 @@ enum IOSDemoLaunch {
     /// `preview` (试算), `groups` (节点 scrolled to 策略组), `auto-group` (the 自动选择 page, which picks by itself),
     /// `modules` / `module-editor` / `module-new` (自定义模块 with samples, its editor, an empty one; with `-demoTab settings`),
     /// `tailscale` / `tailscale-login` / `tailscale-lock` (设置's Tailscale page: running, 需要登录, a refused lock; also with `-demoTab settings`),
+    /// `strict` / `on-demand` / `rule-sets` / `rules` / `icloud` / `diagnostics` (设置's other pages, with `-demoTab settings`),
     /// `delete-subscription` (the confirmation for 极光云), `select-error` (the alert of a failed node switch).
     static var show: String? { isActive ? UserDefaults.standard.string(forKey: "demoShow") : nil }
 
@@ -87,6 +88,7 @@ enum IOSDemo {
         if IOSDemoLaunch.show?.hasPrefix("tailscale") == true {
             state.profile?.tailscale = RoutingProfile.Tailscale(enabled: true, hostname: "rabbo-iphone")
         }
+        if IOSDemoLaunch.show == "on-demand" { state.automation = IOSAutomationSettings(onDemandEnabled: true, trustedSSIDs: ["Home"]) }
         manager.state = state
         SubscriptionNodeNames.register(subscriptions, localSources: localSources)
 
@@ -100,6 +102,7 @@ enum IOSDemo {
         }
         connect(manager)
         manager.tailscaleStatus = tailscale
+        manager.runtimeSnapshot = runtime
         manager.updateDelays { $0.record(.failed, for: "家宽 VLESS") }
         if IOSDemoLaunch.show == "testing" {
             manager.isTestingNodes = true
@@ -124,6 +127,14 @@ enum IOSDemo {
         case "tailscale-lock": return TailscaleStatus(state: .stopped, problem: "tailnet-lock")
         default: return nil
         }
+    }
+
+    private static var runtime: IOSRuntimeSnapshot {
+        IOSRuntimeSnapshot(physFootprintBytes: 21_400_000, peakFootprintBytes: 28_900_000, residentBytes: 33_100_000, activeConns: 7,
+                           uploadTotal: 4_200_000, downloadTotal: 88_000_000, packetsIn: 184_220, packetsOut: 96_431, activeTCP: 24,
+                           activeUDP: 6, dnsQueries: 1_382, sampledAt: Date(),
+                           capacityDrops: ["availableBytes": 30_100_000, "tunPressure": 0, "tunTcpCurrent": 24, "tunTcpPeak": 61,
+                                           "tunUdpCurrent": 6, "tunUdpPeak": 18, "tunUdpFlowFull": 0, "tunInputDropped": 0, "tunOutputDropped": 0])
     }
 
     private static var today: TrafficToday? {
@@ -188,9 +199,9 @@ enum IOSDemo {
 
     /// Share links of documentation hosts only (example.com, RFC 5737 addresses); never real nodes.
     private static let manualLinks = [
-        "anytls://pw@node1.example.com:443#66cloud%20AnyTLS",
-        "vless://00000000-0000-4000-8000-000000000000@node2.example.com:443?security=reality#66cloud%20VLESS%20Reality",
-        "hysteria2://pw@node3.example.com:443#66cloud%20Hysteria%202",
+        "anytls://pw@node1.example.com:443#自建%20AnyTLS",
+        "vless://00000000-0000-4000-8000-000000000000@node2.example.com:443?security=reality#自建%20VLESS%20Reality",
+        "hysteria2://pw@node3.example.com:443#自建%20Hysteria%202",
         "vless://00000000-0000-4000-8000-000000000001@192.0.2.10:443#家宽%20VLESS",
     ]
 
@@ -202,9 +213,9 @@ enum IOSDemo {
     }
 
     nonisolated static let nodes: [Node] = [
-        Node(name: "66cloud AnyTLS", type: "AnyTLS", delay: 449),
-        Node(name: "66cloud VLESS Reality", type: "VLESS", delay: 683),
-        Node(name: "66cloud Hysteria 2", type: "Hysteria2", delay: 0),
+        Node(name: "自建 AnyTLS", type: "AnyTLS", delay: 449),
+        Node(name: "自建 VLESS Reality", type: "VLESS", delay: 683),
+        Node(name: "自建 Hysteria 2", type: "Hysteria2", delay: 0),
         Node(name: "家宽 VLESS", type: "VLESS", delay: nil),
         Node(name: "香港 01 · sub-a1", type: "VLESS", delay: 86),
         Node(name: "香港 02 · sub-a1", type: "VLESS", delay: 132),
@@ -233,7 +244,7 @@ enum IOSDemo {
         func group(_ name: String, _ type: String, now: String, _ members: [String]) {
             entries[name] = ProxyEntry(name: name, type: type, now: now, all: members)
         }
-        group("节点选择", "Selector", now: IOSDemoLaunch.show == "auto" ? "自动选择" : "66cloud AnyTLS", ["自动选择", "DIRECT"] + all)
+        group("节点选择", "Selector", now: IOSDemoLaunch.show == "auto" ? "自动选择" : "自建 AnyTLS", ["自动选择", "DIRECT"] + all)
         group("自动选择", "URLTest", now: "香港 01 · sub-a1", all)
         group("香港节点", "URLTest", now: "香港 01 · sub-a1", ["香港 01 · sub-a1", "香港 02 · sub-a1"])
         group("日本节点", "URLTest", now: "日本 01 · sub-a1", ["日本 01 · sub-a1", "日本 02 · sub-a1", "东京 IPLC 专线 Premium Ultra 01 · sub-b2"])
@@ -260,15 +271,15 @@ enum IOSDemo {
         }
         return [
             conn(1, host: "www.google.com", ip: "198.51.100.68", up: 88_473, down: 2_306_867,
-                 chains: ["66cloud AnyTLS", "节点选择", "谷歌服务"], payload: "geosite-google"),
+                 chains: ["自建 AnyTLS", "节点选择", "谷歌服务"], payload: "geosite-google"),
             conn(2, host: "i.ytimg.com", ip: "198.51.100.14", up: 41_200, down: 19_503_513,
-                 chains: ["66cloud AnyTLS", "节点选择", "流媒体"], payload: "geosite-youtube"),
+                 chains: ["自建 AnyTLS", "节点选择", "流媒体"], payload: "geosite-youtube"),
             conn(3, host: "api.anthropic.com", ip: "198.51.100.30", up: 120_300, down: 421_888,
                  chains: ["美国 01 · sub-a1", "美国节点", "Claude"], payload: "geosite-anthropic"),
             conn(4, host: "mmtls.weixin.qq.com", ip: "203.0.113.20", port: "80", up: 9_120, down: 36_864,
                  chains: ["DIRECT"], payload: "geosite-cn"),
             conn(5, host: "img-07.static-content.example-cdn-network.com", ip: "198.51.100.77", up: 2_048, down: 322_560,
-                 chains: ["66cloud AnyTLS", "节点选择"], payload: "geosite-global"),
+                 chains: ["自建 AnyTLS", "节点选择"], payload: "geosite-global"),
             conn(6, host: "", ip: "203.0.113.9", port: "8443", up: 1_024, down: 4_096,
                  chains: ["香港 01 · sub-a1", "节点选择"], rule: "Match", payload: ""),
             conn(8, host: "gateway.icloud.com", ip: "203.0.113.41", up: 7_000, down: 90_112,

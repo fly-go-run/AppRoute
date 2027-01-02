@@ -9,7 +9,7 @@ struct NodeLineSection: View {
     @EnvironmentObject private var nodes: NodeStore
     @Environment(\.pageIsActive) private var pageIsActive
 
-    private static let takeoverHelp = "TCP 连接被本地网关应答，路由器可能在代理此节点"
+    private static let takeoverHelp = String(localized: "TCP 连接被本地网关应答，路由器可能在代理此节点")
 
     var body: some View {
         if controller.isCoreServing(visible: pageIsActive), nodes.isListed(node) {
@@ -18,7 +18,7 @@ struct NodeLineSection: View {
             Section {
                 if let line {
                     LabeledContent("去程") {
-                        Text(line.line).help(line.line == NodeLine.takeover ? Self.takeoverHelp : "从当前网络到服务器的去程")
+                        Text(line.line.inAppLanguage).help(line.line == NodeLine.takeover ? Self.takeoverHelp : String(localized: "从当前网络到服务器的去程"))
                     }
                     if let rtt = line.rtt { LabeledContent("往返", value: "\(rtt) ms").monospacedDigit() }
                 } else {
@@ -41,7 +41,7 @@ struct NodeLineSection: View {
                         LabeledContent {
                             if let text = line.rttText(of: station) { Text(text).monospacedDigit() }
                         } label: {
-                            Text(station.name)
+                            Text(station.name.inAppLanguage)
                         }
                         .help(station.hopsHelp)
                     }

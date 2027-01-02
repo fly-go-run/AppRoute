@@ -97,8 +97,8 @@ enum ServiceRouting {
             switch member.name {
             case DefaultProfile.foreignAI: menu.specials.append(Option(id: member.name, label: followForeignAILabel))
             case CoreDefaults.selectGroup: menu.specials.append(Option(id: member.name, label: followLabel))
-            case "DIRECT": menu.specials.append(Option(id: member.name, label: "直连"))
-            case CoreDefaults.autoGroup: menu.specials.append(Option(id: member.name, label: CoreDefaults.autoGroup))
+            case "DIRECT": menu.specials.append(Option(id: member.name, label: String(localized: "直连")))
+            case CoreDefaults.autoGroup: menu.specials.append(Option(id: member.name, label: ProxyTypeLabel.displayName(CoreDefaults.autoGroup)))
             default:
                 // A group an older profile put in (a region group) is not offered; it is shown while it is the choice.
                 guard !member.isGroup, ProxyTypeLabel.builtinName(member.name) == nil else { continue }
@@ -107,7 +107,7 @@ enum ServiceRouting {
             }
         }
         menu.specials.sort { rank($0.id) < rank($1.id) }
-        menu.regions = NodeTileSections.regionOrder.compactMap { title in byRegion[title].map { Region(title: title, options: $0) } }
+        menu.regions = NodeTileSections.regionOrder.compactMap { title in byRegion[title].map { Region(title: title.inAppLanguage, options: $0) } }
         let current = group.current
         let label = current.map { member in
             Self.label(for: member, menu: menu, isGroup: group.rows.first { $0.name == member }?.isGroup == true)
@@ -116,14 +116,14 @@ enum ServiceRouting {
             guard let current, current == DefaultProfile.foreignAI || current == CoreDefaults.selectGroup || current == CoreDefaults.autoGroup
                     || group.rows.first(where: { $0.name == current })?.isGroup == true,
                   let node = group.currentNode, node != current else { return nil }
-            return "当前节点：\(NodeFlag.prefixed(ProxyTypeLabel.displayName(node)))"
+            return String(localized: "当前节点：\(NodeFlag.prefixed(ProxyTypeLabel.displayName(node)))")
         }()
         let gone = current.map { member in !group.rows.contains { $0.name == member } } ?? false
         return Row(name: group.name, current: current, label: label, resolvedHelp: resolved, targetIsGone: gone, menu: menu)
     }
 
-    static let followLabel = "跟随节点选择"
-    static let followForeignAILabel = "跟随\(DefaultProfile.foreignAI)"
+    static let followLabel = String(localized: "跟随节点选择")
+    static let followForeignAILabel = String(localized: "跟随\(ProxyTypeLabel.displayName(DefaultProfile.foreignAI))")
     /// Previous name of `DefaultProfile.foreignAI` before Claude / OpenAI / Gemini were split out.
     static let legacyForeignAI = DefaultProfile.legacyForeignAI
 

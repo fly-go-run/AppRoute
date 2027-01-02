@@ -7,7 +7,7 @@ use std::{
     fs,
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 #[derive(Clone, Default, Deserialize, PartialEq)]
@@ -106,6 +106,11 @@ pub(super) struct Config {
     /// The rule sets of the policy in effect: `profile_file` may have changed on disk since.
     #[serde(skip)]
     pub(super) set_names: Vec<String>,
+    /// What an agent added (AG1), from managed.json.
+    #[serde(skip)]
+    pub(super) managed: super::managed::Managed,
+    #[serde(skip)]
+    files: Files,
 
     snapshot_dir: PathBuf,
     pub log_level: String,
@@ -123,9 +128,40 @@ pub(super) struct Config {
     use_default_rules: Option<bool>,
 }
 
+/// `rules_file` and `profile_file` as they were when this configuration, or
+/// the one it was cloned from, first read them: an agent's change and its
+/// undo run on the configuration in effect, not on a file being edited.
+#[derive(Clone, Default)]
+struct Files {
+    rules: OnceLock<String>,
+    profile: OnceLock<Value>,
+}
+impl Files {
+    fn rules(&self, path: &Path) -> Result<&str, String> {
+        if let Some(text) = self.rules.get() {
+            return Ok(text);
+        }
+        let text = fs::read_to_string(path).map_err(|_| "cannot read rules_file")?;
+        Ok(self.rules.get_or_init(|| text))
+    }
+    fn profile(&self, path: &Path) -> Result<&Value, String> {
+        if let Some(profile) = self.profile.get() {
+            return Ok(profile);
+        }
+        let data = fs::read(path).map_err(|_| "cannot read profile_file")?;
+        let profile: Value = serde_json::from_slice(&data).map_err(|_| "invalid profile_file")?;
+        if !profile.is_object() {
+            return Err("profile_file must contain an object".into());
+        }
+        Ok(self.profile.get_or_init(|| profile))
+    }
+}
+
 pub(super) struct Loaded {
     pub cfg: Config,
     pub policy: Policy,
+    /// What a start did without.
+    pub fault: Option<super::managed::Fault>,
 }
 
 pub(super) fn address(s: &str) -> Result<SocketAddr, String> {
@@ -259,14 +295,15 @@ impl Config {
     }
 
     pub fn profile(&self) -> Result<Value, String> {
+        let mut profile = self.written_profile()?;
+        self.managed.add_groups(&mut profile)?;
+        Ok(profile)
+    }
+
+    /// The owner's own, without the groups an agent added.
+    pub(super) fn written_profile(&self) -> Result<Value, String> {
         if !self.profile_file.as_os_str().is_empty() {
-            let data = fs::read(&self.profile_file).map_err(|_| "cannot read profile_file")?;
-            let profile: Value =
-                serde_json::from_slice(&data).map_err(|_| "invalid profile_file")?;
-            if !profile.is_object() {
-                return Err("profile_file must contain an object".into());
-            }
-            return Ok(profile);
+            return Ok(self.files.profile(&self.profile_file)?.clone());
         }
         let mut subs = Vec::new();
         for sub in self.subscriptions.iter().flatten() {
@@ -315,13 +352,13 @@ impl Config {
     }
 
     /// `rules`, then the lines of `rules_file`.
-    fn custom_rules(&self) -> Result<Vec<String>, String> {
+    pub(super) fn custom_rules(&self) -> Result<Vec<String>, String> {
         let inline = self.rules.iter().flatten().map(|r| r.trim());
         let mut lines: Vec<String> = inline.filter(|r| !r.is_empty()).map(String::from).collect();
         if !self.rules_file.as_os_str().is_empty() {
-            let raw = fs::read_to_string(&self.rules_file).map_err(|_| "cannot read rules_file")?;
+            let text = self.files.rules(&self.rules_file)?;
             lines.extend(
-                raw.lines()
+                text.lines()
                     .map(str::trim)
                     .filter(|r| !r.is_empty() && !r.starts_with('#'))
                     .map(String::from),
@@ -330,9 +367,40 @@ impl Config {
         Ok(lines)
     }
 
-    fn rules(&self, mode: &str) -> Result<(Table, String), String> {
+    /// The written entry that decides for the device at `ip`: an agent's
+    /// policy never replaces it. An entry that only names devices does not.
+    pub(super) fn covering(&self, ip: IpAddr) -> Option<&Entry> {
+        self.devices.iter().find(|e| {
+            (e.strict || e.direct || !e.policy.trim().is_empty())
+                && prefix(&e.cidr).is_ok_and(|net| net.contains(&ip))
+        })
+    }
+
+    /// The rules in the order they match: devices, strict destinations, then
+    /// in 规则 mode an agent's rules, the owner's and the defaults.
+    pub(super) fn rules(&self, mode: &str) -> Result<(Table, String), String> {
         let mut table = Table::default();
         let mut lines = Vec::new();
+        // Ahead of the written ones in the table, where the first that has
+        // the address counts: an entry that only names a range may not hide
+        // that a device in it is strict.
+        let managed = self.managed.devices.iter();
+        let managed: Vec<_> = managed
+            .filter(|d| self.covering(d.address).is_none())
+            .collect();
+        for d in &managed {
+            let own = self.devices.iter().filter_map(|e| {
+                let net = prefix(&e.cidr).ok()?;
+                net.contains(&d.address).then_some(e.name.trim())
+            });
+            table.devices.push(Device {
+                cidr: d.address.into(),
+                name: own.into_iter().next().unwrap_or_default().into(),
+                strict: d.strict,
+                direct: false,
+                managed: true,
+            });
+        }
         for e in &self.devices {
             let cidr = prefix(&e.cidr)?;
             if e.strict && e.direct {
@@ -344,11 +412,16 @@ impl Config {
                 name,
                 strict: e.strict,
                 direct: e.direct,
+                managed: false,
             });
             if !e.policy.trim().is_empty() {
                 lines.push(format!("SRC-IP-CIDR,{cidr},{}", e.policy.trim()))
             }
         }
+        let device = |d: &&super::managed::Device| {
+            format!("SRC-IP-CIDR,{},{}", IpNet::from(d.address), d.policy)
+        };
+        lines.extend(super::managed::closed(managed.iter().map(device)));
         let strict = &self.strict_destinations;
         let target = if strict.target.trim().is_empty() {
             crate::defaults::SELECT
@@ -374,6 +447,8 @@ impl Config {
             "global" => lines.push(crate::defaults::MATCH_GLOBAL.into()),
             "direct" => lines.push(crate::defaults::MATCH_DIRECT.into()),
             _ => {
+                let own = self.managed.rules.iter().cloned();
+                lines.extend(super::managed::closed(own));
                 lines.extend(self.custom_rules()?);
                 if self.use_default_rules.unwrap_or(true) {
                     lines.push(crate::defaults::GATEWAY.rules.into())
@@ -399,17 +474,22 @@ impl Config {
             cfg.shadow_at(dir)?;
         }
         cfg.validate_listeners()?;
-        let mode = match fs::read_to_string(cfg.home().join("outbound-mode")).or_else(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                fs::read_to_string(cfg.home_dir.join("outbound-mode"))
-            } else {
-                Err(err)
-            }
-        }) {
-            Ok(s) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(_) => return Err("cannot read outbound-mode".into()),
-        };
+        let mode =
+            match fs::read_to_string(cfg.home().join(super::gateway::MODE_FILE)).or_else(|err| {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    fs::read_to_string(cfg.home_dir.join(super::gateway::MODE_FILE))
+                } else {
+                    Err(err)
+                }
+            }) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                // As with managed.json, no start at all would be worse.
+                Err(e) => {
+                    eprintln!("rabbod: cannot read outbound-mode ({e}), using rule mode");
+                    String::new()
+                }
+            };
         cfg.mode = match mode.trim() {
             "global" | "direct" => mode.trim(),
             _ => "rule",
@@ -491,6 +571,7 @@ impl Config {
         cfg.set_names = sets
             .filter_map(|d| d["name"].as_str().map(str::to_owned))
             .collect();
+        cfg.managed.check(&cfg.set_names)?;
         // Go inserts the intranet block after rendering the host's rule text.
         // Keep the YAML comparison fixture separate from the effective rules.
         let mut intranet = crate::defaults::INTRANET.to_vec();
@@ -609,7 +690,11 @@ impl Config {
             .map(|n| n.server.trim_end_matches('.').to_ascii_lowercase())
             .collect();
         policy.inbound = Some(Box::new(table));
-        Ok(Loaded { cfg, policy })
+        Ok(Loaded {
+            cfg,
+            policy,
+            fault: None,
+        })
     }
 
     pub fn redacted(&self) -> Value {

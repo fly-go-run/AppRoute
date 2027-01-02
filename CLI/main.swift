@@ -35,7 +35,7 @@ func launch(_ bundle: AgentBundle) -> Bool {
 }
 
 do {
-    let line = try AgentCommandLine(arguments)
+    let line = try AgentCommandLine(arguments, input: AgentInput.read)
     switch line.action {
     case .guide:
         guard let bundle, let guide = try? String(contentsOf: bundle.guideURL, encoding: .utf8) else {
@@ -47,7 +47,7 @@ do {
     case let .ask(request):
         let override = ProcessInfo.processInfo.environment["RABBO_SOCKET"].flatMap { $0.isEmpty ? nil : $0 }
         let path = override ?? AgentSocket.defaultPath()
-        let starter = AgentStarter(ask: { AgentClient.ask($0, at: path) }, isRunning: { bundle.map(isAppRunning) ?? false },
+        let starter = AgentStarter(ask: { AgentClient.ask($0, at: path, timeout: AgentClient.timeout(for: $0)) }, isRunning: { bundle.map(isAppRunning) ?? false },
                                    launch: { bundle.map(launch) ?? false })
         finish(try starter.run(request, canLaunch: override == nil && bundle != nil).get(), command: request.command, isText: line.isText)
     }

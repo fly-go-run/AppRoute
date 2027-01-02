@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -39,16 +40,17 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
     val active = state.phase == Phase.ON
     val ready = (active || state.phase == Phase.OFF) && !vm.busy
     val snapshot = vm.snapshot
-    Screen("概览", bottom, actions = { More(!vm.busy && !vm.testing, vm.hasConfig, imports) { open(Detail.SETTINGS) } }) {
+    val texts = texts()
+    Screen(stringResource(R.string.overview), bottom, actions = { More(!vm.busy && !vm.testing, vm.hasConfig, imports) { open(Detail.SETTINGS) } }) {
         if (!vm.hasConfig || vm.empty) {
             item("setup") {
                 val label = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
                 Column(Modifier.padding(top = CardGap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = imports.subscribe, enabled = !vm.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text("添加订阅…", style = label)
+                        Text(stringResource(R.string.add_subscription_more), style = label)
                     }
                     FilledTonalButton(onClick = imports.pasteLinks, enabled = !vm.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text("粘贴链接…", style = label)
+                        Text(stringResource(R.string.paste_links_more), style = label)
                     }
                 }
             }
@@ -70,13 +72,13 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
             val unit = SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.padding(top = CardGap).fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(CardGap)) {
-                if (live != null) Tile("速率", Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
+                if (live != null) Tile(stringResource(R.string.speed), Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
                     footer = { Text("↑\u00A0${rate(live.up)}", style = TileFooter.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1) }) {
                     Text(amount(rate(live.down), "↓", arrow, unit), style = TileValue.merge(Numbers), maxLines = 1)
                 }
-                Tile("今日代理", Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
+                Tile(stringResource(R.string.proxied_today), Modifier.weight(1f).fillMaxHeight(), { go(Section.CONNECTIONS) },
                     footer = if (today.direct == 0L) null else { {
-                        Text("直连 ${bytes(today.direct)}", style = TileFooter.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1)
+                        Text(stringResource(R.string.direct_amount, bytes(today.direct)), style = TileFooter.merge(Numbers), color = colors.onSurfaceVariant, maxLines = 1)
                     } }) {
                     Text(amount(bytes(today.proxy), arrowStyle = arrow, unitStyle = unit), style = TileValue.merge(Numbers), maxLines = 1)
                 }
@@ -86,8 +88,8 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
         if (subs.isNotEmpty()) item("subscriptions") {
             val now = System.currentTimeMillis()
             Panel {
-                CardTitle("订阅")
-                for (s in subs) CardRow(s.name, s.standing(now) ?: s.usage()) { open(Detail.SUBSCRIPTIONS) }
+                CardTitle(stringResource(R.string.subscriptions))
+                for (s in subs) CardRow(s.name, texts.standing(s, now) ?: s.usage()) { open(Detail.SUBSCRIPTIONS) }
             }
         }
     }
@@ -96,6 +98,7 @@ internal fun OverviewPage(vm: HomeViewModel, state: VpnState, bottom: Dp, toggle
 /** The exit: what 节点选择 resolves to, its latency below when one was measured. Not grey while off: it can still be changed. */
 @Composable
 private fun Exit(vm: HomeViewModel, snapshot: Snapshot, open: () -> Unit) {
+    val texts = texts()
     val chosen = snapshot.select.now
     val direct = vm.mode == Mode.DIRECT
     val auto = !direct && chosen == AUTO
@@ -105,13 +108,13 @@ private fun Exit(vm: HomeViewModel, snapshot: Snapshot, open: () -> Unit) {
         else -> chosen.ifEmpty { null }
     }
     val value = when {
-        direct -> Mode.DIRECT.label
-        node != null -> snapshot.label(node)
-        auto -> AUTO
+        direct -> stringResource(R.string.direct)
+        node != null -> snapshot.label(node, texts)
+        auto -> stringResource(R.string.group_auto)
         else -> "—"
     }
     val ms = node?.let { vm.delays[it] }
-    Tile(if (auto) AUTO else SELECT, Modifier.fillMaxWidth().padding(top = CardGap), open,
+    Tile(stringResource(if (auto) R.string.group_auto else R.string.group_select), Modifier.fillMaxWidth().padding(top = CardGap), open,
         footer = ms?.let { { Text(delayLabel(it), style = TileFooter.merge(Numbers), color = delayColor(it), maxLines = 1) } }) {
         Text(value, style = TileValue, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -139,10 +142,10 @@ private fun Tile(label: String, modifier: Modifier, onClick: () -> Unit, footer:
 private fun Status(state: VpnState, enabled: Boolean, toggle: () -> Unit) {
     val checked = state.phase == Phase.ON || state.phase == Phase.STARTING
     val label = when (state.phase) {
-        Phase.OFF -> "未连接"
-        Phase.STARTING -> "正在连接"
-        Phase.ON -> "已连接"
-        Phase.STOPPING -> "正在停止"
+        Phase.OFF -> stringResource(R.string.not_connected)
+        Phase.STARTING -> stringResource(R.string.connecting)
+        Phase.ON -> stringResource(R.string.connected)
+        Phase.STOPPING -> stringResource(R.string.stopping)
     }
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch) { toggle() }
         .heightIn(min = 64.dp).padding(horizontal = CardInset, vertical = 8.dp),
@@ -169,7 +172,7 @@ private fun Modes(mode: Mode, enabled: Boolean, change: (Mode) -> Unit) {
                 .background(if (on) selected.fill else tileFill)
                 .selectable(on, enabled, Role.RadioButton) { change(option) }
                 .padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Text(option.label, Modifier.alpha(if (enabled) 1f else 0.5f), maxLines = 1,
+                Text(stringResource(option.label), Modifier.alpha(if (enabled) 1f else 0.5f), maxLines = 1,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
                     color = if (on) selected.text else colors.onSurfaceVariant)
@@ -185,14 +188,14 @@ private fun More(enabled: Boolean, configured: Boolean, imports: Imports, settin
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, colors = IconButtonDefaults.iconButtonColors(containerColor = cardFill)) {
-            Icon(painterResource(R.drawable.more), "更多")
+            Icon(painterResource(R.drawable.more), stringResource(R.string.more))
         }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill,
             border = raisedBorder) {
-            DropdownMenuItem(text = { Text("从文件导入…") }, enabled = enabled, onClick = { open = false; imports.file() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.import_file_more)) }, enabled = enabled, onClick = { open = false; imports.file() })
             if (configured) {
-                DropdownMenuItem(text = { Text("导出配置…") }, enabled = enabled, onClick = { open = false; imports.export() })
-                DropdownMenuItem(text = { Text("设置") }, onClick = { open = false; settings() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.export_configuration_more)) }, enabled = enabled, onClick = { open = false; imports.export() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, onClick = { open = false; settings() })
             }
         }
     }

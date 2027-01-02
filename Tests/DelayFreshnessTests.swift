@@ -74,6 +74,36 @@ final class DelayFreshnessTests: XCTestCase {
         XCTAssertNil(response.measuredAt(of: "c", manual: manual), "not the core's time while the test runs")
     }
 
+    /// On the iPhone a whole group can be tested while one of its nodes still is: the group's result counts, whichever comes first.
+    func testTheLaterOfTwoOverlappingTestsCounts() {
+        for singleFirst in [true, false] {
+            var manual = ManualDelays()
+            let single = manual.begin("a")
+            let group = manual.begin("a")
+            if singleFirst {
+                manual.finish(single, with: .failed, for: "a", at: now)
+                XCTAssertEqual(manual.states, ["a": .testing], "the group's test still runs")
+                manual.finish(group, with: .milliseconds(80), for: "a", at: now)
+            } else {
+                manual.finish(group, with: .milliseconds(80), for: "a", at: now)
+                manual.finish(single, with: .failed, for: "a", at: now.addingTimeInterval(5))
+            }
+            XCTAssertEqual(manual.states, ["a": .milliseconds(80)], "single first: \(singleFirst)")
+            XCTAssertEqual(manual.times, ["a": now])
+        }
+    }
+
+    func testAResultOfADroppedTestIsNotRecorded() {
+        var manual = ManualDelays()
+        let request = manual.begin("a")
+        manual.remove("a")
+        manual.finish(request, with: .milliseconds(80), for: "a")
+        XCTAssertEqual(manual.states, [:])
+        manual.begin("a")
+        manual.finish(request, with: .milliseconds(80), for: "a")
+        XCTAssertEqual(manual.states, ["a": .testing], "a test begun before the delay was dropped")
+    }
+
     // MARK: The store
 
     /// A core that stores what it measures, like the real one.

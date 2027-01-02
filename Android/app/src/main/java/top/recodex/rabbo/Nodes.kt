@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -48,6 +50,7 @@ private sealed interface Slot {
 @Composable
 internal fun NodesPage(vm: HomeViewModel, state: VpnState, bottom: Dp, imports: Imports) {
     val snapshot = vm.snapshot
+    val texts = texts()
     val ready = (state.phase == Phase.ON || state.phase == Phase.OFF) && !vm.busy
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -72,7 +75,7 @@ internal fun NodesPage(vm: HomeViewModel, state: VpnState, bottom: Dp, imports: 
     val open = remember { mutableStateListOf<String>() }
     var renaming by remember { mutableStateOf<String?>(null) }
     // The node and what deleting it breaks, once the core said.
-    var deleting by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    var deleting by remember { mutableStateOf<Pair<String, NodeReferences>?>(null) }
     var removing by remember { mutableStateOf<NodeSection?>(null) }
     val manual = sources.manual.associateBy { it.name }
     var sourceAction by remember { mutableStateOf<NodeAction?>(null) }
@@ -82,20 +85,20 @@ internal fun NodesPage(vm: HomeViewModel, state: VpnState, bottom: Dp, imports: 
         val local = sources.locals.any { it.id == id }
         val remote = id in sources.subscriptions || subs.any { it.id == id }
         val actions = if (own == null && !local && !remote) emptyList() else buildList {
-            add("test" to "测速")
-            add("details" to "查看详情")
-            if (local || own?.editable == true) add("edit" to "编辑…")
-            if (local || own != null) add("rename" to "重命名…")
-            add("copy" to "复制为手动节点…")
-            if (local || own != null) add("delete" to "删除…")
+            add("test" to stringResource(R.string.test))
+            add("details" to stringResource(R.string.view_details))
+            if (local || own?.editable == true) add("edit" to stringResource(R.string.edit_more))
+            if (local || own != null) add("rename" to stringResource(R.string.rename_more))
+            add("copy" to stringResource(R.string.copy_as_manual_more))
+            if (local || own != null) add("delete" to stringResource(R.string.delete_more))
         }
-        NodeTile(snapshot?.label(name) ?: name.removeSuffix(" · $id"), current == name, enabled, vm.delays[name],
+        NodeTile(snapshot?.label(name, texts) ?: name.removeSuffix(" · $id"), current == name, enabled, vm.delays[name],
             modifier, actions, !vm.editing, choose) { key ->
             when {
                 key == "test" -> vm.measure(name)
                 own != null && key == "edit" -> imports.editNode(name)
                 own != null && key == "rename" -> renaming = name
-                own != null && key == "delete" -> scope.launch { deleting = name to vm.nodeReferences(name).sentences() }
+                own != null && key == "delete" -> scope.launch { deleting = name to vm.nodeReferences(name) }
                 else -> sourceAction = NodeAction(name, id, key, remote)
             }
         }
@@ -115,26 +118,26 @@ internal fun NodesPage(vm: HomeViewModel, state: VpnState, bottom: Dp, imports: 
     } }
     // Below the small title bar, not under it.
     val clearance = with(LocalDensity.current) { (60.dp + 8.dp).roundToPx() }
-    Screen("节点", bottom, list,
+    Screen(stringResource(R.string.nodes), bottom, list,
         actions = {
-            if (snapshot != null && members.isNotEmpty()) PillButton(if (vm.testing) "取消" else "测速", ready) {
+            if (snapshot != null && members.isNotEmpty()) PillButton(if (vm.testing) stringResource(R.string.cancel) else stringResource(R.string.test), ready) {
                 if (vm.testing) vm.cancelTests() else vm.measure()
             }
             Spacer(Modifier.width(8.dp))
             AddMenu(!vm.busy && !vm.editing && !vm.testing, imports)
         },
         overlay = {
-            if (below && target != null && selected != null) Jump(snapshot!!.label(selected),
+            if (below && target != null && selected != null) Jump(snapshot!!.label(selected, texts),
                 Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 12.dp)) {
                 scope.launch { list.animateScrollToItem(target, -clearance) }
             }
         }) {
         if (snapshot != null) item("select") {
             PanelSlice(first = true, last = true) {
-                CardTitle(SELECT)
+                CardTitle(stringResource(R.string.group_select))
                 Box(Modifier.padding(horizontal = CardInset).padding(top = 4.dp, bottom = 10.dp)) {
                     AutoTile(selected == AUTO, !vm.busy,
-                        snapshot.auto.takeIf { selected == AUTO && it.isNotBlank() }?.let(snapshot::label)) {
+                        snapshot.auto.takeIf { selected == AUTO && it.isNotBlank() }?.let { snapshot.label(it, texts) }) {
                         vm.choose(SELECT, AUTO)
                     }
                 }
@@ -150,10 +153,10 @@ internal fun NodesPage(vm: HomeViewModel, state: VpnState, bottom: Dp, imports: 
                 is Slot.Head -> PanelSlice(first = true, last = slot.last) {
                     val s = slot.section
                     val sub = subs.find { it.id == s.id }.takeIf { s.kind == NodeSection.Kind.SUBSCRIPTION }
-                    SourceHead(s.title, sub?.standing(now), when (s.kind) {
+                    SourceHead(texts.title(s), sub?.let { texts.standing(it, now) }, when (s.kind) {
                         NodeSection.Kind.MANUAL -> emptyList()
-                        NodeSection.Kind.SUBSCRIPTION -> listOfNotNull("refresh" to "更新", "edit" to "编辑…", "remove" to "删除…")
-                        NodeSection.Kind.LOCAL -> listOf("remove" to "删除…")
+                        NodeSection.Kind.SUBSCRIPTION -> listOfNotNull("refresh" to stringResource(R.string.update), "edit" to stringResource(R.string.edit_more), "remove" to stringResource(R.string.delete_more))
+                        NodeSection.Kind.LOCAL -> listOf("remove" to stringResource(R.string.delete_more))
                     }, !vm.busy && !vm.editing) {
                         when (it) {
                             "refresh" -> vm.refreshSubscription(s.id)
@@ -195,26 +198,27 @@ internal fun NodesPage(vm: HomeViewModel, state: VpnState, bottom: Dp, imports: 
     }
     sourceAction?.let { SourceNodeDialog(vm, it) { sourceAction = null } }
     renaming?.let { name -> RenameNodeDialog(vm, name, sources) { renaming = null } }
-    deleting?.let { (name, sentences) ->
-        Dialog("删除 ${snapshot?.label(name) ?: name}？", { deleting = null },
+    deleting?.let { (name, references) ->
+        val sentences = texts.sentences(references)
+        Dialog(stringResource(R.string.delete_title, snapshot?.label(name, texts) ?: name), { deleting = null },
             text = if (sentences.isEmpty()) null else { { Text(sentences.joinToString("\n")) } },
             confirm = {
                 TextButton(onClick = { deleting = null; vm.edit("removeNodes", org.json.JSONArray().put(name).toString()) { failed ->
                     if (failed != null) vm.message = nodeEditText(failed)
-                } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除") }
+                } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.delete)) }
             },
-            cancel = { TextButton(onClick = { deleting = null }) { Text("取消") } })
+            cancel = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } })
     }
     removing?.let { s ->
-        if (s.kind == NodeSection.Kind.SUBSCRIPTION) RemoveSubscriptionDialog(vm, s.id, s.title, s.members.size) { removing = null }
-        else Dialog("删除 ${s.title}？", { removing = null },
-            text = if (s.members.isEmpty()) null else { { Text("同时删除 ${s.members.size} 个节点") } },
+        if (s.kind == NodeSection.Kind.SUBSCRIPTION) RemoveSubscriptionDialog(vm, s.id, s.name, s.members.size) { removing = null }
+        else Dialog(stringResource(R.string.delete_title, texts.title(s)), { removing = null },
+            text = if (s.members.isEmpty()) null else { { Text(pluralStringResource(R.plurals.deletes_nodes, s.members.size, s.members.size)) } },
             confirm = {
                 TextButton(onClick = { removing = null; vm.edit("removeLocalSource", s.id) { failed ->
                     if (failed != null) vm.message = nodeEditText(failed)
-                } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除") }
+                } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.delete)) }
             },
-            cancel = { TextButton(onClick = { removing = null }) { Text("取消") } })
+            cancel = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } })
     }
 }
 
@@ -230,7 +234,7 @@ private fun SourceHead(title: String, standing: String?, actions: List<Pair<Stri
             color = colors.onSurfaceVariant, maxLines = 1)
         if (actions.isNotEmpty()) Box {
             IconButton(onClick = { menu = true }, enabled = enabled) {
-                Icon(painterResource(R.drawable.more), "$title 操作", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Icon(painterResource(R.drawable.more), stringResource(R.string.actions_for, title), Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
             DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill, border = raisedBorder) {
                 for ((key, label) in actions) DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; choose(key) })
@@ -246,14 +250,14 @@ internal fun AddMenu(enabled: Boolean, imports: Imports) {
     Box {
         IconButton(onClick = { open = true }, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(containerColor = cardFill,
             disabledContainerColor = cardFill)) {
-            Icon(painterResource(R.drawable.add), "添加")
+            Icon(painterResource(R.drawable.add), stringResource(R.string.add))
         }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = raisedFill, border = raisedBorder) {
-            DropdownMenuItem(text = { Text("粘贴链接…") }, onClick = { open = false; imports.pasteLinks() })
-            DropdownMenuItem(text = { Text("添加节点…") }, onClick = { open = false; imports.addNode() })
-            DropdownMenuItem(text = { Text("添加订阅…") }, onClick = { open = false; imports.subscribe() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.paste_links_more)) }, onClick = { open = false; imports.pasteLinks() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.add_node_more)) }, onClick = { open = false; imports.addNode() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.add_subscription_more)) }, onClick = { open = false; imports.subscribe() })
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("从文件导入…") }, onClick = { open = false; imports.file() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.import_file_more)) }, onClick = { open = false; imports.file() })
         }
     }
 }
@@ -285,7 +289,7 @@ private fun NodeTile(name: String, on: Boolean, enabled: Boolean, ms: Int?, modi
     var menu by remember { mutableStateOf(false) }
     val press = if (actions.isEmpty() || !actionsEnabled) Modifier.selectable(on, enabled, Role.RadioButton, onClick = choose)
     else Modifier.semantics { this.selected = on }
-        .combinedClickable(role = Role.RadioButton, onLongClickLabel = "操作", onLongClick = { menu = true },
+        .combinedClickable(role = Role.RadioButton, onLongClickLabel = stringResource(R.string.actions), onLongClick = { menu = true },
             onClick = { if (enabled) choose() })
     Box(modifier) {
         // Before a test the name sits in the middle; with a result the name tops and the latency bottoms the tile.
@@ -313,7 +317,7 @@ private fun AutoTile(on: Boolean, enabled: Boolean, member: String?, choose: () 
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(TileShape).background(if (on) selected.fill else tileFill)
         .selectable(on, enabled, Role.RadioButton, choose).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(AUTO, Modifier.weight(1f), style = TileName, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+        Text(stringResource(R.string.group_auto), Modifier.weight(1f), style = TileName, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
             color = if (on) selected.text else colors.onSurface, maxLines = 1)
         if (member != null) Text(member, Modifier.padding(start = 12.dp).widthIn(max = 200.dp), style = TileName,
             color = if (on) selected.text else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -324,15 +328,16 @@ private fun AutoTile(on: Boolean, enabled: Boolean, member: String?, choose: () 
 @Composable
 private fun GroupRow(g: Choice, snapshot: Snapshot, manual: Boolean, expanded: Boolean, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val texts = texts()
     Row(Modifier.fillMaxWidth().then(if (manual) Modifier.clickable(role = Role.Button, onClick = toggle) else Modifier)
         .heightIn(min = 48.dp).padding(start = CardInset, end = 14.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(g.name, Modifier.weight(1f), style = CardTitleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(snapshot.label(g.name, texts), Modifier.weight(1f), style = CardTitleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
         // Open, the members show the choice; the row does not say it again.
-        if (!expanded) Text(if (g.now.isEmpty()) "—" else snapshot.label(g.now), Modifier.padding(start = 12.dp).widthIn(max = 200.dp),
+        if (!expanded) Text(if (g.now.isEmpty()) "—" else snapshot.label(g.now, texts), Modifier.padding(start = 12.dp).widthIn(max = 200.dp),
             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.End,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (manual) Icon(painterResource(R.drawable.expand), if (expanded) "收起" else "展开",
+        if (manual) Icon(painterResource(R.drawable.expand), if (expanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
             Modifier.padding(start = 4.dp).size(22.dp).rotate(if (expanded) 180f else 0f), tint = colors.onSurfaceVariant)
         else Spacer(Modifier.width(4.dp))
     }

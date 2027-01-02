@@ -30,7 +30,7 @@ struct ChainEntrySheet: View {
                     ChainEntryPicker(landing: landing, via: $via)
                     LabeledContent("落地", value: nodes.chainLabels.label(landing))
                     if let error {
-                        Text(error).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(error.inAppLanguage).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 } footer: {
                     ChainEntryFooter(landing: landing, via: via)
@@ -62,7 +62,7 @@ struct ChainEntrySheet: View {
                 if let problem { error = problem } else { dismiss() }
             } catch {
                 isSaving = false
-                self.error = "无法保存：\(error.localizedDescription)"
+                self.error = String(localized: "无法保存：\(error.localizedDescription)")
             }
         }
     }

@@ -70,13 +70,13 @@ enum SampleFlows {
     }
 
     private static let chromeRoute = Route(rule: "InUser", payload: "com.google.Chrome",
-                                           chain: ["流媒体 · 可回退", "流媒体", "日本 Hysteria2"])
+                                           chain: ["流媒体 · 可回退", "流媒体", "日本 Hysteria2".sample])
     private static let cursorRoute = Route(rule: "InUser", payload: "com.todesktop.230313mzl4w4u92",
-                                           chain: ["Claude", "美国 Hysteria2"])
+                                           chain: ["Claude", "美国 Hysteria2".sample])
     /// Telegram's policy points at 家宽 VLESS, which connects through 香港 Reality (链式代理).
     private static let telegramRoute = Route(rule: "InUser", payload: "org.telegram.desktop",
-                                             chain: ["家宽 VLESS · 可回退", "家宽 VLESS"], entry: ["香港 Reality"])
-    private static let matchRoute = Route(rule: "Match", payload: "", chain: ["节点选择", "香港 Reality"])
+                                             chain: ["家宽 VLESS · 可回退".sample, "家宽 VLESS".sample], entry: ["香港 Reality".sample])
+    private static let matchRoute = Route(rule: "Match", payload: "", chain: ["节点选择", "香港 Reality".sample])
 
     /// A flow the 连接 page explains with a specific chain; `age` is seconds before `launch`.
     private struct Scenario {
@@ -119,12 +119,12 @@ enum SampleFlows {
                  route: Route(rule: "InUser", payload: "com.google.Chrome", chain: ["流媒体 · 可回退", "DIRECT"]), lasted: 8),
         // The target (流媒体) did not serve it: the fallback group sent it to 自动选择.
         Scenario(age: 66, source: chrome, host: "vimeo.com", endpoint: "151.101.64.217:443", handling: .core,
-                 route: Route(rule: "InUser", payload: "com.google.Chrome", chain: ["流媒体 · 可回退", "自动选择", "香港 Reality"]),
+                 route: Route(rule: "InUser", payload: "com.google.Chrome", chain: ["流媒体 · 可回退", "自动选择", "香港 Reality".sample]),
                  lasted: 6),
         // A chained node whose entry is gone: the hidden entry group holds REJECT only, so the dial through it failed.
         Scenario(age: 38, source: curl, host: "backup.example.com", endpoint: "198.51.100.40:443", handling: .core,
-                 route: Route(rule: "DomainSuffix", payload: "backup.example.com", chain: ["备用 家宽"],
-                              entry: ["备用 家宽 · 入口", "REJECT"]),
+                 route: Route(rule: "DomainSuffix", payload: "backup.example.com", chain: ["备用 家宽".sample],
+                              entry: ["备用 家宽 · 入口".sample, "REJECT"]),
                  lasted: 0, failure: FlowFailure.refused),
         // A node that did not answer in time.
         Scenario(age: 26, source: cursor, host: "api.example-llm.com", endpoint: "203.0.113.55:443", handling: .core,
@@ -138,7 +138,7 @@ enum SampleFlows {
                  route: Route(rule: "DomainSuffix", payload: "ads.example.com", chain: ["REJECT"]), lasted: 0),
         // A strict app whose group (公司网络) was switched to DIRECT: the core refused to dial.
         Scenario(age: 9, source: safari, host: "intranet.example.com", endpoint: "10.20.30.40:443", handling: .core,
-                 route: Route(rule: "InUser", payload: "com.apple.Safari", chain: ["公司网络", "DIRECT"]), lasted: 0,
+                 route: Route(rule: "InUser", payload: "com.apple.Safari", chain: ["公司网络".sample, "DIRECT"]), lasted: 0,
                  failure: FlowFailure.strictDirect),
         // IN1: an office name goes DIRECT by the built-in rule (non-strict apps only), to the address the system resolved.
         Scenario(age: 13, source: curl, host: "wiki.corp.example.com", endpoint: "10.20.30.41:443", handling: .core,
@@ -150,7 +150,7 @@ enum SampleFlows {
                  route: chromeRoute, lasted: 0, failure: FlowFailure.quicBlocked),
         // The matched node cannot carry UDP: the datagram is dropped, never sent direct.
         Scenario(age: 14, source: slack, host: nil, endpoint: "74.125.250.129:3478", proto: "udp", handling: .core,
-                 route: Route(rule: "InUser", payload: "com.tinyspeck.slackmacgap", chain: ["节点选择", "香港 Reality"]),
+                 route: Route(rule: "InUser", payload: "com.tinyspeck.slackmacgap", chain: ["节点选择", "香港 Reality".sample]),
                  lasted: 0, failure: FlowFailure.udpUnsupported),
         Scenario(age: 31, source: slack, host: nil, endpoint: "74.125.250.129:19302", proto: "udp", handling: .core,
                  route: matchRoute, livePort: 40129, lasted: 70),
@@ -216,12 +216,12 @@ enum SampleFlows {
     private static let showcaseScenarios: [Scenario] = {
         func policy(_ source: Source, _ chain: [String]) -> Route { Route(rule: "InUser", payload: source.bundleID ?? source.signing, chain: chain) }
         let direct = Route(rule: "GeoSite", payload: "cn", chain: ["DIRECT"])
-        let video = Route(rule: "RuleSet", payload: "geosite-youtube", chain: ["流媒体", "日本 Hysteria2"])
-        let chromeNode = policy(chrome, ["香港 Reality · 可回退", "香港 Reality"])
-        let slackNode = policy(slack, ["香港 Reality"])
-        let telegramNode = policy(telegram, ["Telegram · 可回退", "Telegram", "新加坡 Reality"])
-        let gitNode = Route(rule: "ProcessPath", payload: git.exec, chain: ["日本 Reality · 可回退", "日本 Reality"])
-        let claudeNode = Route(rule: "InUser", payload: claudeNew.signing, chain: ["Claude", "美国 Hysteria2"])
+        let video = Route(rule: "RuleSet", payload: "geosite-youtube", chain: ["流媒体", "日本 Hysteria2".sample])
+        let chromeNode = policy(chrome, ["香港 Reality · 可回退".sample, "香港 Reality".sample])
+        let slackNode = policy(slack, ["香港 Reality".sample])
+        let telegramNode = policy(telegram, ["Telegram · 可回退", "Telegram", "新加坡 Reality".sample])
+        let gitNode = Route(rule: "ProcessPath", payload: git.exec, chain: ["日本 Reality · 可回退".sample, "日本 Reality".sample])
+        let claudeNode = Route(rule: "InUser", payload: claudeNew.signing, chain: ["Claude", "美国 Hysteria2".sample])
         func open(_ age: TimeInterval, _ source: Source, _ host: String, _ endpoint: String, _ route: Route, live port: UInt16? = nil,
                   lasted: TimeInterval = 4) -> Scenario {
             Scenario(age: age, source: source, host: host, endpoint: endpoint, handling: .core, route: route, livePort: port, lasted: lasted)
@@ -452,7 +452,7 @@ enum SampleFlows {
         case telegram.bundleID: return telegramRoute
         // Slack's policy points at a group the core does not have, and Slack is not strict: its fallback group has no target
         // left and uses 自动选择 (R1).
-        case slack.bundleID: return Route(rule: "InUser", payload: slack.bundleID ?? "", chain: ["香港 专线 · 可回退", "自动选择", "香港 Reality"])
+        case slack.bundleID: return Route(rule: "InUser", payload: slack.bundleID ?? "", chain: ["香港 专线 · 可回退".sample, "自动选择", "香港 Reality".sample])
         default: return matchRoute
         }
     }

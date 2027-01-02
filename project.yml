@@ -14,8 +14,8 @@ settings:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     ENABLE_HARDENED_RUNTIME: YES
-    MARKETING_VERSION: "0.2.1"
-    CURRENT_PROJECT_VERSION: "202701021632"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "202701022100"
     # The embedded core is a darwin/arm64 c-archive only (scripts/build-core.sh); Release would otherwise also build x86_64 and fail to link.
     ARCHS: arm64
 targets:
@@ -26,6 +26,8 @@ targets:
       - App
       - Shared
       - iOS/Shared/IOSCloudSync.swift
+      # EN1: the strings of the Mac app and of the code it shares with the iPhone app.
+      - Localization
       - path: LICENSE
         buildPhase: resources
       - path: rust-tailnet/LICENSE.tailscale
@@ -41,9 +43,9 @@ targets:
       properties:
         CFBundleDisplayName: Rabbo
         RabboSyncKeyGroup: "$(AppIdentifierPrefix)$(RABBO_APP_BUNDLE_ID).sync"
-        # The interface is Chinese; without these the system menus (编辑, 视图, 窗口, 帮助) stay English.
-        CFBundleDevelopmentRegion: zh-Hans
-        CFBundleLocalizations: [zh-Hans, en]
+        # EN1: Chinese and English. The development region is what every other language falls back to.
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [zh-Hans, zh-Hant, en]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
@@ -61,13 +63,13 @@ targets:
         # MIG1: the `.rabbo` configuration file (JSON, encrypted when it carries nodes). Opening one shows the import sheet.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: "$(RABBO_APP_BUNDLE_ID).configuration"
-            UTTypeDescription: Rabbo 配置
+            UTTypeDescription: Rabbo Configuration
             UTTypeConformsTo: [public.json]
             UTTypeTagSpecification:
               public.filename-extension: [rabbo]
               public.mime-type: [application/x-rabbo-configuration]
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Rabbo 配置
+          - CFBundleTypeName: Rabbo Configuration
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: ["$(RABBO_APP_BUNDLE_ID).configuration"]
@@ -104,6 +106,15 @@ targets:
           destination: wrapper
           subpath: Contents/Helpers
     postBuildScripts:
+      # EN1: the system does not give a Traditional Chinese user the Simplified strings by itself, it would take English.
+      - name: Chinese strings for Traditional Chinese
+        script: '"${SRCROOT}/scripts/copy-zh-hant.sh"'
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(SRCROOT)/scripts/copy-zh-hant.sh
+          - $(SRCROOT)/Localization/Localizable.xcstrings
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj/Localizable.strings
       # The About panel's credits come from THIRD_PARTY.md, so a new entry there reaches the app without another edit.
       # Written into the bundle before it is signed.
       - name: Generate About credits
@@ -132,7 +143,7 @@ targets:
     platform: macOS
     # No host app: logic and the UDP transport adapter are compiled in directly so tests run unsigned.
     # TCPFlowPump supplies the shared NetworkExtension flow-close error mapping used by the adapter.
-    sources: [Tests, CLI/Logic, Shared, iOS/Shared/IOSCloudSync.swift, iOS/Shared/IOSRuntimePolicy.swift, iOS/App/IOSNodeEdits.swift, App/Logic, App/FlowStore.swift, App/SampleFlows.swift, App/LaunchOptions.swift, App/NodeStore.swift, App/LiveConnectionsStore.swift, App/OverviewModel.swift, App/WindowVisibility.swift, TransparentProxy/Logic, TransparentProxy/NEUDPFlowTransport.swift, TransparentProxy/TCPFlowPump.swift]
+    sources: [Tests, CLI/Logic, Shared, iOS/Shared/IOSCloudSync.swift, iOS/Shared/IOSRuntimePolicy.swift, iOS/App/IOSNodeEdits.swift, App/Logic, App/FlowStore.swift, App/SampleFlows.swift, App/SampleNames.swift, App/LaunchOptions.swift, App/NodeStore.swift, App/LiveConnectionsStore.swift, App/OverviewModel.swift, App/WindowVisibility.swift, TransparentProxy/Logic, TransparentProxy/NEUDPFlowTransport.swift, TransparentProxy/TCPFlowPump.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(RABBO_TESTS_BUNDLE_ID)"
@@ -150,7 +161,7 @@ targets:
         CFBundlePackageType: SYSX
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        NSSystemExtensionUsageDescription: Rabbo 通过透明代理识别每条网络连接所属的应用。
+        NSSystemExtensionUsageDescription: Rabbo uses a transparent proxy to see which app opened each network connection.
         NetworkExtension:
           NEMachServiceName: "$(TeamIdentifierPrefix)$(RABBO_EXTENSION_BUNDLE_ID)"
           NEProviderClasses:
@@ -254,12 +265,14 @@ targets:
       - path: App/SourceNodeSheet.swift
       - path: App/Logic/SubscriptionEdit.swift
       - path: App/Logic/UserRules.swift
+      # EN1: one catalog with the Mac.
+      - path: Localization
     info:
       path: iOS/App/Info.plist
       properties:
         CFBundleDisplayName: Rabbo
-        CFBundleDevelopmentRegion: zh-Hans
-        CFBundleLocalizations: [zh-Hans, en]
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [zh-Hans, zh-Hant, en]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         RabboSyncKeyGroup: "$(AppIdentifierPrefix)$(RABBO_APP_BUNDLE_ID).sync"
@@ -285,13 +298,13 @@ targets:
             CFBundleURLSchemes: [vless, hysteria2, hy2, ss, trojan, vmess, tuic, anytls]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: "$(RABBO_APP_BUNDLE_ID).configuration"
-            UTTypeDescription: Rabbo 配置
+            UTTypeDescription: Rabbo Configuration
             UTTypeConformsTo: [public.json]
             UTTypeTagSpecification:
               public.filename-extension: [rabbo]
               public.mime-type: [application/x-rabbo-configuration]
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Rabbo 配置
+          - CFBundleTypeName: Rabbo Configuration
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: ["$(RABBO_APP_BUNDLE_ID).configuration"]
@@ -308,8 +321,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(RABBO_IOS_BUNDLE_ID)"
-        MARKETING_VERSION: "0.2.1"
-        CURRENT_PROJECT_VERSION: "19"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "20"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) RABBO_DOCUMENT_ABI"
         SWIFT_OBJC_BRIDGING_HEADER: rust-core/include/rabbo_rust.h
         LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/.build/core-ios"]
@@ -325,6 +338,16 @@ targets:
     dependencies:
       - target: PacketTunneliOS
         embed: true
+    postBuildScripts:
+      # EN1, as in the Mac app.
+      - name: Chinese strings for Traditional Chinese
+        script: '"${SRCROOT}/scripts/copy-zh-hant.sh"'
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(SRCROOT)/scripts/copy-zh-hant.sh
+          - $(SRCROOT)/Localization/Localizable.xcstrings
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj/Localizable.strings
   PacketTunneliOS:
     type: app-extension
     platform: iOS
@@ -355,8 +378,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(RABBO_IOS_TUNNEL_BUNDLE_ID)"
-        MARKETING_VERSION: "0.2.1"
-        CURRENT_PROJECT_VERSION: "19"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "20"
         RABBO_CORE_OUTPUT: "$(SRCROOT)/.build/core-ios"
         PRODUCT_NAME: PacketTunneliOS
         PRODUCT_MODULE_NAME: PacketTunneliOS

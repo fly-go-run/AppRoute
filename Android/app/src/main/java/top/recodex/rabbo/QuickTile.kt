@@ -37,8 +37,7 @@ class QuickTile : TileService() {
             Phase.OFF, Phase.STOPPING -> Tile.STATE_INACTIVE
         }
         // Only the exit is ours to say; otherwise the system writes on/off in its own language.
-        tile.subtitle = state.traffic?.takeIf { state.phase == Phase.ON }
-            ?.let { if (it.mode == Mode.DIRECT) "直连" else it.exit }?.takeIf { it.isNotBlank() }
+        tile.subtitle = state.traffic?.takeIf { state.phase == Phase.ON }?.let { resources.exit(it) }
         tile.updateTile()
     }
 

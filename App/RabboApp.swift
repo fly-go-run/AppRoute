@@ -29,6 +29,7 @@ struct RabboApp: App {
                 .environment(nav)
                 .environmentObject(menuBar)
                 .environmentObject(problems)
+                .environmentObject(stores.changes)
                 .frame(minWidth: 900, minHeight: 560)
                 .task { await openMenuBarPanelForReview(controller: controller, nodes: nodes, settings: menuBar, problems: problems) }
                 // Held here, not in `ContentView`: a view that observes `NodeStore` is redrawn by every poll (PERF4).
@@ -94,6 +95,7 @@ private final class AppStores {
     let nav: NavigationModel
     let menuBar: MenuBarSettings
     let problems: ProblemCenter
+    let changes: AgentChanges
     private let agent: AgentAccess
 
     /// The problem list reads the controller, the flow store and the navigation, so it is built from the same instances.
@@ -109,7 +111,11 @@ private final class AppStores {
         self.nodes = nodes
         controller.sessionEvents.onDifferentNetwork = { [weak nodes] in nodes?.networkChanged() }
         menuBar = MenuBarSettings()
-        agent = AgentAccess(controller: controller, flows: flows, nodes: nodes, problems: problems)
+        let changes = AgentChangeBridge.changes(controller: controller, nodes: nodes)
+        self.changes = changes
+        problems.follow(changes)
+        AppDelegate.beforeQuitting(changes)
+        agent = AgentAccess(controller: controller, flows: flows, nodes: nodes, problems: problems, changes: changes)
         agent.start()
         AgentSetup.prepareAtLaunch()
     }

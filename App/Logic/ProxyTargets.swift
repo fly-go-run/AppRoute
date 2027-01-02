@@ -26,7 +26,7 @@ struct ProxyTargets: Equatable, Sendable {
         func label(of target: String) -> String {
             if let node = nodes.first(where: { $0.name == target }) { return NodeFlag.prefixed(node.label) }
             if let group = (top + services + regions).first(where: { $0.name == target }) { return group.label }
-            return SubscriptionNodeNames.displayName(target)
+            return ProxyTypeLabel.displayName(target)
         }
     }
 
@@ -40,7 +40,7 @@ struct ProxyTargets: Equatable, Sendable {
     init(_ response: ProxiesResponse) {
         groups = response.policyGroups().filter { AppList.isExpressible(target: $0.name) }.map { group in
             // `（直连）` shows a group whose current node is DIRECT, as for every other group's node.
-            Option(name: group.name, label: group.name, currentNode: group.currentNode.map(ProxyTypeLabel.displayName), kind: group.kind)
+            Option(name: group.name, label: ProxyTypeLabel.displayName(group.name), currentNode: group.currentNode.map(ProxyTypeLabel.displayName), kind: group.kind)
         }
         let order = response.proxies["GLOBAL"]?.all ?? []
         // Preserve the first occurrence if a core response repeats a name.
@@ -65,7 +65,7 @@ struct ProxyTargets: Equatable, Sendable {
     /// The picker's tooltip for a group target: the node it resolves to now; nil for a single node and an unknown target.
     func currentNodeHelp(for stored: String?) -> String? {
         guard let node = groups.first(where: { $0.name == stored })?.currentNode else { return nil }
-        return "当前节点：\(node)"
+        return String(localized: "当前节点：\(node)")
     }
 
     /// A stored target the core does not list, while its list is known (an empty list means the proxy is not running, not that
@@ -79,7 +79,7 @@ struct ProxyTargets: Equatable, Sendable {
     /// `「香港 专线」已不存在`, the red line under a picker (or rule row) whose stored target is missing; nil otherwise.
     func missingNote(for stored: String?, emptyGroups: Set<String> = []) -> String? {
         guard isMissing(stored, emptyGroups: emptyGroups), let stored else { return nil }
-        return "「\(SubscriptionNodeNames.displayName(stored))」已不存在"
+        return String(localized: "「\(ProxyTypeLabel.displayName(stored))」已不存在")
     }
 
     /// The exception line under a picker for a stored target the core cannot use: an empty group (its traffic is blocked) or a
@@ -87,8 +87,8 @@ struct ProxyTargets: Equatable, Sendable {
     func targetNote(for stored: String?, emptyGroups: Set<String>) -> String? {
         guard let stored, let issue = targetIssue(for: stored, emptyGroups: emptyGroups) else { return nil }
         switch issue {
-        case .empty: return "「\(SubscriptionNodeNames.displayName(stored))」没有节点，流量会被拦截"
-        case .missing: return missingNote(for: stored, emptyGroups: emptyGroups).map { $0 + "，流量会被拦截" }
+        case .empty: return String(localized: "「\(ProxyTypeLabel.displayName(stored))」没有节点，流量会被拦截")
+        case .missing: return String(localized: "「\(ProxyTypeLabel.displayName(stored))」已不存在，流量会被拦截")
         }
     }
 
@@ -97,7 +97,7 @@ struct ProxyTargets: Equatable, Sendable {
         case missing
         case empty
 
-        var word: String { self == .missing ? "目标已失效" : "没有节点" }
+        var word: String { self == .missing ? String(localized: "目标已失效") : String(localized: "没有节点") }
     }
 
     /// A group is empty also when the member it currently resolves to is an empty group (a selector pointing at one): its traffic
@@ -116,11 +116,11 @@ struct ProxyTargets: Equatable, Sendable {
     /// same name stay told apart (`香港 01（极光云）`); a target the core does not list reads its plain name.
     func closedLabel(for target: String) -> String {
         switch target {
-        case RoutingRules.direct: return "直连"
-        case RoutingRules.reject: return "拦截"
+        case RoutingRules.direct: return String(localized: "直连")
+        case RoutingRules.reject: return String(localized: "拦截")
         default:
             let options = options(including: target)
-            return (options.groups + options.nodes).first { $0.name == target }?.label ?? SubscriptionNodeNames.displayName(target)
+            return (options.groups + options.nodes).first { $0.name == target }?.label ?? ProxyTypeLabel.displayName(target)
         }
     }
 
@@ -132,7 +132,7 @@ struct ProxyTargets: Equatable, Sendable {
         guard let stored, !groups.contains(where: { $0.name == stored }), !nodes.contains(where: { $0.name == stored }) else {
             return (groups, nodes)
         }
-        return ([Option(name: stored, label: SubscriptionNodeNames.displayName(stored))] + groups, nodes)
+        return ([Option(name: stored, label: ProxyTypeLabel.displayName(stored))] + groups, nodes)
     }
 }
 

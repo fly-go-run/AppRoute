@@ -58,6 +58,32 @@ pub(crate) struct Query {
     user: String,
 }
 
+/// A name a rule blocks: the null address for one second, and no record of
+/// any other type. mDNSResponder keeps a refusal or a negative answer for 77 s
+/// whatever its SOA says (it takes 60 s at least, then adds a quarter and 2 s),
+/// so the name stayed dead after Rabbo was switched off; a positive answer
+/// keeps its own TTL.
+fn null_answer(q: &Packet<'_>) -> io::Result<Vec<u8>> {
+    let mut out = response(q, RCODE::NoError);
+    let question = &q.questions[0];
+    let record = if question.qtype == TYPE::A.into() {
+        Some(RData::A(std::net::Ipv4Addr::UNSPECIFIED.into()))
+    } else if question.qtype == TYPE::AAAA.into() {
+        Some(RData::AAAA(std::net::Ipv6Addr::UNSPECIFIED.into()))
+    } else {
+        None
+    };
+    if let Some(record) = record {
+        out.answers.push(ResourceRecord::new(
+            question.qname.clone(),
+            CLASS::IN,
+            1,
+            record,
+        ));
+    }
+    encode(out)
+}
+
 impl Query {
     pub(crate) fn new(f: &Flow, by_query: bool) -> io::Result<Self> {
         Ok(Self {
@@ -142,7 +168,10 @@ impl Query {
                 if let Some(t) = &trace {
                     t.fail("rejected");
                 }
-                return encode(response(&q, RCODE::Refused));
+                return match exit {
+                    Exit::Reject if self.by_query => null_answer(&q),
+                    _ => encode(response(&q, RCODE::Refused)),
+                };
             }
         };
         let mark = |path: &str| {
@@ -355,10 +384,7 @@ mod tests {
         let udp = unsafe { std::os::unix::net::UnixDatagram::from_raw_fd(fd) };
         udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let peer = wire::encode("192.168.1.1", 53);
-        for (name, rcode) in [
-            ("local.test", RCODE::NoError),
-            ("deny.test", RCODE::Refused),
-        ] {
+        for (name, ip) in [("local.test", "192.0.2.3"), ("deny.test", "0.0.0.0")] {
             let q = query(name);
             stream.write_all(&(q.len() as u16).to_be_bytes()).unwrap();
             stream.write_all(&q).unwrap();
@@ -366,7 +392,13 @@ mod tests {
             stream.read_exact(&mut n).unwrap();
             let mut answer = vec![0; u16::from_be_bytes(n) as usize];
             stream.read_exact(&mut answer).unwrap();
-            assert_eq!(parse(&answer).unwrap().rcode(), rcode);
+            let reply = parse(&answer).unwrap();
+            assert_eq!(reply.rcode(), RCODE::NoError);
+            assert_eq!((reply.answers.len(), reply.answers[0].ttl), (1, 1));
+            let RData::A(a) = &reply.answers[0].rdata else {
+                panic!("not an address")
+            };
+            assert_eq!(std::net::Ipv4Addr::from(a.address).to_string(), ip);
             udp.send(&[peer.as_slice(), q.as_slice()].concat()).unwrap();
             let mut frame = [0; 2048];
             let n = udp.recv(&mut frame).unwrap();
@@ -421,7 +453,12 @@ mod tests {
         }
         request.by_query = true;
         let blocked = request.answer(&p, &query("blocked.corp")).await.unwrap();
-        assert_eq!(parse(&blocked).unwrap().rcode(), RCODE::Refused);
+        let blocked = parse(&blocked).unwrap();
+        assert_eq!(
+            (blocked.rcode(), blocked.answers.len()),
+            (RCODE::NoError, 1)
+        );
+        request.by_query = false;
         request.strict = true;
         let guarded = request.answer(&p, &query("git.corp")).await.unwrap();
         assert_eq!(parse(&guarded).unwrap().rcode(), RCODE::ServerFailure);

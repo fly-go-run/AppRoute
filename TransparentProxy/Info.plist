@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSSystemExtensionUsageDescription</key>
-	<string>Rabbo 通过透明代理识别每条网络连接所属的应用。</string>
+	<string>Rabbo uses a transparent proxy to see which app opened each network connection.</string>
 	<key>NetworkExtension</key>
 	<dict>
 		<key>NEMachServiceName</key>

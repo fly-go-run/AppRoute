@@ -86,7 +86,7 @@ struct ClashImportSheet: View {
     // MARK: Rows
 
     private func problem(_ text: String) -> some View {
-        Text(text).foregroundStyle(.red)
+        Text(text.inAppLanguage).foregroundStyle(.red)
     }
 
     private func count(row count: ClashImportPreview.Count) -> some View {
@@ -100,7 +100,7 @@ struct ClashImportSheet: View {
                         DisclosureGroup {
                             groupDetails(group)
                         } label: {
-                            LabeledContent(group.name) { Text(group.typeLabel) }
+                            LabeledContent(ProxyTypeLabel.displayName(group.name)) { Text(group.typeLabel) }
                         }
                     }
                 } else {
@@ -134,7 +134,7 @@ struct ClashImportSheet: View {
                 if group.members.count > Self.itemLimit { Text("另有 \(group.members.count - Self.itemLimit) 个成员") }
             }
             if !group.sources.isEmpty {
-                LabeledContent("节点来源") { Text(group.sources.joined(separator: "、")) }
+                LabeledContent("节点来源") { Text(group.sources.listed) }
             }
             if let filter = group.filter {
                 LabeledContent("名称匹配") { Text(filter).font(.system(.body, design: .monospaced)) }

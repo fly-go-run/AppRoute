@@ -60,6 +60,12 @@ struct AgentNames: Sendable {
         case group(String)
     }
 
+    /// What a rule's target is: rules write the core's own names.
+    func match(coreName name: String) -> Match? {
+        guard labels[name] != nil else { return nil }
+        return groups.contains(name) ? .group(name) : .node(name)
+    }
+
     /// The node or group `query` names. Exact spellings win over the plain name, which wins over a difference in case.
     func find(_ query: String) throws(AgentFailure) -> Match {
         let tests: [(String, String) -> Bool] = [

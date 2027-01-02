@@ -17,7 +17,7 @@ struct KeychainSecretStore: SecretStore {
 
     struct Failure: LocalizedError {
         let status: OSStatus
-        var errorDescription: String? { "钥匙串错误 \(status)" }
+        var errorDescription: String? { String(localized: "钥匙串错误 \(status)") }
     }
 
     private var query: [String: Any] {

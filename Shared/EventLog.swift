@@ -4,21 +4,24 @@ import Foundation
 /// (`docs/specs/EV1-event-log.md`).
 enum EventKind: String, Codable, Sendable {
     case started, stopped, coreFailed, coreRecovered, applyFailed, network, wake, subscription, problem
+    /// A change made by command (AG1).
+    case agent
 }
 
 /// The filter menu of the full list.
 enum EventCategory: CaseIterable, Identifiable, Sendable {
-    case all, network, core, subscription, blocked
+    case all, network, core, subscription, blocked, agent
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .all: "全部"
-        case .network: "网络"
-        case .core: "内核"
-        case .subscription: "订阅"
-        case .blocked: "拦截"
+        case .all: String(localized: "全部")
+        case .network: String(localized: "网络")
+        case .core: String(localized: "内核")
+        case .subscription: String(localized: "订阅")
+        case .blocked: String(localized: "拦截|done", defaultValue: "拦截")
+        case .agent: "Agent"
         }
     }
 }
@@ -65,6 +68,7 @@ struct EventRecord: Codable, Equatable, Identifiable, Sendable {
         case .network, .wake: .network
         case .started, .stopped, .coreFailed, .coreRecovered, .applyFailed: .core
         case .subscription: .subscription
+        case .agent: .agent
         case .problem:
             // The key is `problem:` + the problem's id (`ProblemEvents`).
             if key.hasPrefix("problem:needsLogin") { .network } else if key.hasPrefix("problem:ruleSets") { .subscription } else { .blocked }

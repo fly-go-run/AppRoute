@@ -82,18 +82,18 @@ struct NodeTile: Equatable, Identifiable, Sendable {
         switch kind {
         case .group:
             resolved = groups.first { $0.name == row.name }.flatMap { $0.currentIsUnknown ? nil : $0.listText }
-            lines.append("策略组")
+            lines.append(String(localized: "策略组|one", defaultValue: "策略组"))
         case .builtin:
             break
         case .node:
             let label = protocols.label(for: row)
             if !label.isEmpty { lines.append(label) }
             if let hostPort = protocols.hostPort(for: row) { lines.append(hostPort) }
-            if let source = protocols.source(for: row) { lines.append("来源 \(source)") }
+            if let source = protocols.source(for: row) { lines.append(String(localized: "来源 \(source)")) }
             if let note = row.chainNote { lines.append(note.text) }
         }
         return NodeTile(id: row.name, title: row.displayName, kind: kind, resolved: resolved,
-                        delay: kind == .node && showsDelay && row.delay != .unknown ? row.delay : .unknown,
+                        delay: kind == .node && (showsDelay || row.delay.isUnsupported) ? row.delay : .unknown,
                         delayOutdatedAt: kind == .node && showsDelay ? row.delayOutdatedAt : nil,
                         chainNote: kind == .node ? row.chainNote : nil, line: kind == .node && showsDelay ? row.line : nil,
                         downloadSpeed: kind == .node && showsDelay ? row.downloadSpeed : nil,
@@ -135,7 +135,7 @@ enum NodeTileSections {
     /// Nodes that name no region.
     static let otherTitle = "其他"
     /// The source of a node the user stored themselves; the 全部节点 table's section of the same name.
-    static let manualSource = "手动添加"
+    static let manualSource = String(localized: "手动添加")
     /// Its id among the sources; a subscription's id never starts with a NUL.
     static let manualSourceID = "\u{0}manual"
 
@@ -186,7 +186,7 @@ enum NodeTileSections {
         if !leading.isEmpty { sections.append(Section(title: nil, tiles: leading, kind: .leading)) }
         for title in regionOrder {
             let tiles = shownNodes.filter { region(of: $0) == title }
-            if !tiles.isEmpty { sections.append(Section(title: title, tiles: markingSameNames(tiles), kind: .region)) }
+            if !tiles.isEmpty { sections.append(Section(title: title.inAppLanguage, tiles: markingSameNames(tiles), kind: .region)) }
         }
         return sections
     }

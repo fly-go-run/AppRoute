@@ -23,6 +23,11 @@ enum AgentClient {
     /// Longer than the app's slowest answer (`why`: a 20 s diagnosis, then the route alone).
     static let answerTimeout: TimeInterval = 40
 
+    /// A change may wait two minutes for the owner, then for the core to download what it adds.
+    static func timeout(for request: AgentRequest) -> TimeInterval {
+        AgentCommand.named(request.command)?.changesSomething == true ? 300 : request.command == "revert" || request.command.hasSuffix(" refresh") ? 150 : answerTimeout
+    }
+
     /// The line the app answered, or why there is none. An app that refuses at once may close before it has read the request, so a failed
     /// write still reads what it said.
     static func ask(_ request: AgentRequest, at path: String, timeout: TimeInterval = answerTimeout) -> Result<AgentReply, AgentFailure> {
@@ -84,5 +89,20 @@ struct AgentStarter {
         }
         return .failure(AgentFailure(code: .notRunning, message: wasRunning ? "Rabbo 在运行，但没有接受命令" : "Rabbo 没有在 10 秒内就绪",
                                      hint: wasRunning ? "请用户重新打开 Rabbo" : "稍后再试"))
+    }
+}
+
+/// An address or a share link on standard input.
+enum AgentInput {
+    static let limit = 32 * 1024
+
+    static func read() throws(AgentFailure) -> String {
+        // Nothing is piped in: waiting for a person to type would hang an agent.
+        guard isatty(STDIN_FILENO) == 0 else { throw AgentCommandLine.noInput }
+        let data = (try? FileHandle.standardInput.read(upToCount: limit + 1)) ?? Data()
+        guard data.count <= limit else { throw .badRequest("标准输入超过 32 KiB", hint: nil) }
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw AgentCommandLine.noInput }
+        return text
     }
 }

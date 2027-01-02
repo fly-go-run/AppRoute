@@ -1189,7 +1189,11 @@ impl Core {
         }
         plan.trace
             .native(self.state.book.native(token, source_port));
-        if matches!(plan.exit, Exit::Reject | Exit::StrictDenied) && !plan.wants_name() {
+        // An error here means the core cannot take the flow, and the host then
+        // lets an app without strict mode out directly. A rule that blocks is
+        // not that: the flow is taken and closed below like any refused dial.
+        // Strict flows are closed by the host on any error.
+        if matches!(plan.exit, Exit::StrictDenied) && !plan.wants_name() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let slot = self
@@ -1522,6 +1526,47 @@ mod sniff_tests {
         for name in ["p3.douyinpic.com", "corp.example.com", "lan.example"] {
             assert!(!dns.intranet(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_blocked_name_is_taken_and_closed_not_reported_as_unavailable() {
+        use std::io::Read;
+        let c =
+            Core::start(r#"{"version":1,"rules":"DOMAIN,ads.test,REJECT\nMATCH,DIRECT"}"#).unwrap();
+        for strict in [false, true] {
+            let mut app = c
+                .open(
+                    Flow {
+                        strict,
+                        ..flow("ads.test", 443, "native", false)
+                    },
+                    false,
+                    1,
+                    50000,
+                    Some("127.0.0.1".parse().unwrap()),
+                    false,
+                )
+                .expect("an error lets the app out directly");
+            app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            assert_eq!(app.read(&mut [0; 8]).unwrap(), 0);
+        }
+        assert_eq!(
+            c.open(
+                Flow {
+                    strict: true,
+                    ..flow("other.test", 443, "native", false)
+                },
+                false,
+                1,
+                50001,
+                None,
+                false
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::PermissionDenied,
+            "a strict flow that would go out directly is never opened"
+        );
     }
 
     #[tokio::test]

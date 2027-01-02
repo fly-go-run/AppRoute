@@ -616,6 +616,9 @@ pub struct ImportReport {
     pub local_network: bool,
 }
 
+/// Every manual link was skipped and no source has a node.
+pub(crate) const NO_USABLE_NODE: &str = "no usable node";
+
 /// `remembered`: on a first compile, the endpoints the core remembers for
 /// the names it was pointed at (PL2-M1, src/selections.rs).
 pub fn config(
@@ -639,6 +642,7 @@ pub fn config(
     };
     let mut report = ImportReport::default();
     let mut imported = Vec::new();
+    let mut all_skipped = false;
     if let Some(raw) = root.remove("shareLinks") {
         let text = raw.as_str().ok_or("invalid shareLinks")?;
         if partial && !text.trim().is_empty() && text.lines().any(|s| s.trim().contains("://")) {
@@ -657,6 +661,7 @@ pub fn config(
                 }
             }
             report.skipped += summary["skipped"].as_u64().unwrap_or(0) as usize;
+            all_skipped = nodes.is_empty();
             imported.extend(nodes);
         } else if !text.trim().is_empty() {
             imported.extend(source(text).ok_or("invalid or unsupported share links")?);
@@ -709,6 +714,10 @@ pub fn config(
         .as_array_mut()
         .ok_or("invalid nodes")?;
     nodes.extend(imported);
+    // Starting without the nodes the user stored would send everything direct.
+    if all_skipped && nodes.is_empty() {
+        return Err(NO_USABLE_NODE.into());
+    }
     if nodes.len() > 8192 {
         return Err("too many nodes".into());
     }

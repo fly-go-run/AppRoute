@@ -19,8 +19,8 @@ enum IntranetDomainList {
         /// Where it came from, for the tooltip.
         var sourceText: String {
             switch source {
-            case .splitDNS: "分域解析"
-            case .searchDomain: "搜索域"
+            case .splitDNS: String(localized: "分域解析")
+            case .searchDomain: String(localized: "搜索域")
             }
         }
     }
@@ -46,7 +46,7 @@ enum IntranetDomainList {
 
     /// The value on the 规则 row: how many suffixes the owner added, in the unit of the rows above it; 未添加 while there are none (the
     /// built-in ones are in the sheet).
-    static func countText(user: [String]) -> String { user.isEmpty ? "未添加" : "\(user.count) 条" }
+    static func countText(user: [String]) -> String { user.isEmpty ? String(localized: "未添加") : String(localized: "\(user.count) 条") }
 
     /// The profile with the owner's list replaced (a profile is created when there is none).
     static func profile(_ profile: RoutingProfile?, setting user: [String]) -> RoutingProfile {

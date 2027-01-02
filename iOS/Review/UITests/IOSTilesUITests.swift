@@ -10,7 +10,7 @@ final class IOSTilesUITests: XCTestCase {
 
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = arguments
+        app.launchArguments = arguments + ["-AppleLanguages", "(zh-Hans)"]
         app.launch()
         return app
     }
@@ -21,7 +21,7 @@ final class IOSTilesUITests: XCTestCase {
 
     func testTilesAreSelectableButtonsThatSayWhichIsSelected() {
         let app = launch(["-demo", "connected", "-demoTab", "nodes"])
-        let selected = tile(app, "66cloud AnyTLS")
+        let selected = tile(app, "自建 AnyTLS")
         let appeared = selected.waitForExistence(timeout: 15)
         XCTAssertTrue(appeared)
         // VoiceOver joins the name and the latency (with 、 in Chinese) into one element read as selected.
@@ -29,7 +29,7 @@ final class IOSTilesUITests: XCTestCase {
         let selectedLabel = selected.label
         XCTAssertTrue(selectedIsSelected)
         XCTAssertTrue(selectedLabel.hasSuffix("449 ms"))
-        let other = tile(app, "66cloud VLESS Reality")
+        let other = tile(app, "自建 VLESS Reality")
         let otherExists = other.exists
         let otherIsSelected = other.isSelected
         XCTAssertTrue(otherExists)
@@ -44,7 +44,7 @@ final class IOSTilesUITests: XCTestCase {
     /// A latency measured hours ago is grey; VoiceOver, which has no colour, says it on both pages.
     func testAnOutdatedLatencyIsReadAsOutdated() {
         let app = launch(["-demo", "connected", "-demoTab", "nodes", "-demoShow", "outdated"])
-        let selected = tile(app, "66cloud AnyTLS")
+        let selected = tile(app, "自建 AnyTLS")
         let appeared = selected.waitForExistence(timeout: 15)
         XCTAssertTrue(appeared)
         let label = selected.label
@@ -96,7 +96,7 @@ final class IOSTilesUITests: XCTestCase {
         let exitAppeared = exit.waitForExistence(timeout: 15)
         XCTAssertTrue(exitAppeared)
         exit.tap()
-        let nodesShown = tile(overview, "66cloud AnyTLS").waitForExistence(timeout: 10)
+        let nodesShown = tile(overview, "自建 AnyTLS").waitForExistence(timeout: 10)
         XCTAssertTrue(nodesShown)
     }
 

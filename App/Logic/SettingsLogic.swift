@@ -10,7 +10,7 @@ enum SettingsText {
     }
 
     /// The 内核 row's only visible value.
-    static func kernelState(running: Bool) -> String { running ? "运行中" : "未运行" }
+    static func kernelState(running: Bool) -> String { running ? String(localized: "运行中") : String(localized: "未运行") }
 }
 
 /// How the 登录时打开 switch and its footer read `SMAppService.mainApp`'s status.

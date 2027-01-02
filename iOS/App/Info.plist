@@ -2,17 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>RabboSyncKeyGroup</key>
-	<string>$(AppIdentifierPrefix)$(RABBO_APP_BUNDLE_ID).sync</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh-Hans</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Rabbo</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Rabbo 配置</string>
+			<string>Rabbo Configuration</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -32,6 +30,7 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>zh-Hans</string>
+		<string>zh-Hant</string>
 		<string>en</string>
 	</array>
 	<key>CFBundleName</key>
@@ -79,6 +78,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>RabboSyncKeyGroup</key>
+	<string>$(AppIdentifierPrefix)$(RABBO_APP_BUNDLE_ID).sync</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
@@ -102,7 +103,7 @@
 				<string>public.json</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Rabbo 配置</string>
+			<string>Rabbo Configuration</string>
 			<key>UTTypeIdentifier</key>
 			<string>$(RABBO_APP_BUNDLE_ID).configuration</string>
 			<key>UTTypeTagSpecification</key>

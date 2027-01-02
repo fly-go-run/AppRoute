@@ -16,7 +16,10 @@ struct AgentCommandLine: Equatable {
     /// Also valid when parsing fails, so the error comes out in the form that was asked for.
     static func wantsText(_ arguments: [String]) -> Bool { arguments.prefix { $0 != "--" }.contains("--text") }
 
-    init(_ arguments: [String]) throws(AgentFailure) {
+    static let noInput = AgentFailure.badRequest("地址要从标准输入读取", hint: "例如 pbpaste | rabbo sub add，或把地址写进文件后用 < 读入")
+
+    /// `input` reads standard input, for the commands that take an address; it is not asked for any other.
+    init(_ arguments: [String], input: () throws(AgentFailure) -> String = { () throws(AgentFailure) in throw Self.noInput }) throws(AgentFailure) {
         var words: [String] = []
         var flags: [(name: String, value: String?)] = []
         var index = 0
@@ -65,24 +68,36 @@ struct AgentCommandLine: Equatable {
             action = .help
             return
         }
-        guard let command = AgentCommand.named(name) else {
-            throw AgentFailure(code: .unknownCommand, message: "没有这个命令", hint: "运行 rabbo help 查看命令")
+        let pair = words.prefix(2).joined(separator: " ")
+        guard let command = AgentCommand.named(words.count > 1 ? pair : name) ?? AgentCommand.named(name) else {
+            let related = AgentCommand.all.filter { $0.name.hasPrefix(name + " ") }.map(\.name)
+            throw AgentFailure(code: .unknownCommand, message: "没有这个命令",
+                               hint: related.isEmpty ? "运行 rabbo help 查看命令" : "可用：" + related.joined(separator: "、"))
         }
-        guard words.count <= (command.argument == nil ? 1 : 2) else { throw .badRequest("参数太多，带空格的名称要加引号", hint: command.usage) }
+        words.removeFirst(command.name.contains(" ") ? 2 : 1)
+        guard words.count <= command.arguments.count else { throw .badRequest("参数太多，带空格的名称要加引号", hint: command.usage) }
+        // A number that is none stays text: the check below refuses it with the option's own words.
+        func value(_ text: String, for option: AgentCommand.Option) -> AgentJSON {
+            option.range == nil ? .string(text) : Int64(text).map { .int($0) } ?? .string(text)
+        }
         var args: [String: AgentJSON] = [:]
-        if let argument = command.argument, words.count == 2 { args[argument.name] = .string(words[1]) }
+        for (argument, word) in zip(command.arguments, words) { args[argument.name] = value(word, for: argument) }
         for flag in flags {
-            guard command.options.contains(where: { $0.name == flag.name }) else { throw .badRequest("\(name) 没有 --\(flag.name)", hint: command.usage) }
+            guard let option = command.options.first(where: { $0.name == flag.name }) else { throw .badRequest("\(command.name) 没有 --\(flag.name)", hint: command.usage) }
+            if option.isList {
+                args[flag.name] = .array((args[flag.name]?.arrayValue ?? []) + [.string(flag.value ?? "")])
+                continue
+            }
             guard args[flag.name] == nil else { throw .badRequest("--\(flag.name) 重复", hint: command.usage) }
-            // A number that is none stays text: the check below refuses it with the option's own words.
-            args[flag.name] = flag.value.map { flag.name == "limit" ? Int64($0).map { .int($0) } ?? .string($0) : .string($0) } ?? true
+            args[flag.name] = flag.value.map { value($0, for: option) } ?? true
         }
-        switch name {
+        if command.input == .always || command.input == .withURL && args[AgentSecret.field] != nil { args[AgentSecret.field] = .string(try input()) }
+        switch command.name {
         case "guide": action = .guide
         case "help": action = .help
         case "version": action = .version
         default:
-            let request = AgentRequest(command: name, args: args)
+            let request = AgentRequest(command: command.name, args: args)
             _ = try AgentQuery(request)
             action = .ask(request)
         }
@@ -90,12 +105,13 @@ struct AgentCommandLine: Equatable {
 }
 
 extension AgentFailure.Code {
-    /// 1 refused or failed, 2 wrong usage, 3 Rabbo cannot be reached. 4 (waiting for confirmation) belongs to the write commands.
+    /// 1 refused or failed, 2 wrong usage, 3 Rabbo cannot be reached, 4 waiting for the owner.
     var exitStatus: Int32 {
         switch self {
         case .badRequest, .unknownCommand: 2
         case .notRunning, .sandboxBlocked, .noResponse: 3
-        case .notFound, .ambiguous, .busy, .versionMismatch: 1
+        case .needsConfirmation: 4
+        case .notFound, .ambiguous, .busy, .versionMismatch, .invalidRule, .conflict, .declined, .verifyFailed: 1
         }
     }
 }

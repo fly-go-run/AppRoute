@@ -16,9 +16,9 @@ enum IOSDisplay {
     /// What a matched rule is about: the rule set's title or the payload, never the raw `TYPE payload` text.
     static func rule(type: String, payload: String) -> String {
         switch type.lowercased() {
-        case "match", "final": return "其他流量"
+        case "match", "final": return String(localized: "其他流量")
         case "ruleset", "rule-set", "geosite":
-            return payload.isEmpty ? "规则集" : (DefaultProfile.ruleSetTitles[payload] ?? payload)
+            return payload.isEmpty ? String(localized: "规则集|one", defaultValue: "规则集") : (DefaultProfile.ruleSetTitles[payload] ?? payload)
         default:
             return payload.isEmpty ? type : payload
         }
@@ -30,21 +30,21 @@ enum IOSDisplay {
 
     static func outcome(_ raw: String) -> String {
         switch raw.lowercased() {
-        case "proxy": return "代理"
-        case "direct": return "直连"
-        case "reject", "block", "blocked": return "已拦截"
-        case "ok", "success": return "正常"
-        case "failed", "fail", "error": return "失败"
-        case "timeout": return "超时"
-        case "by-node": return "由节点解析"
-        case "dns": return "DNS 解析失败"
-        case "handshake", "tls": return "握手失败"
-        case "refused": return "连接被拒绝"
-        case "unreachable": return "目标不可达"
-        case "http5xx": return "服务端错误"
-        case "strict-direct": return "已拦截"
-        case "quic-blocked": return "QUIC 已拦截"
-        case "udp-unsupported": return "节点不支持 UDP"
+        case "proxy": return String(localized: "代理")
+        case "direct": return String(localized: "直连")
+        case "reject", "block", "blocked": return String(localized: "已拦截")
+        case "ok", "success": return String(localized: "正常")
+        case "failed", "fail", "error": return String(localized: "失败")
+        case "timeout": return String(localized: "超时")
+        case "by-node": return String(localized: "由节点解析")
+        case "dns": return String(localized: "DNS 解析失败")
+        case "handshake", "tls": return String(localized: "握手失败")
+        case "refused": return String(localized: "连接被拒绝")
+        case "unreachable": return String(localized: "目标不可达")
+        case "http5xx": return String(localized: "服务端错误")
+        case "strict-direct": return String(localized: "已拦截")
+        case "quic-blocked": return String(localized: "QUIC 已拦截")
+        case "udp-unsupported": return String(localized: "节点不支持 UDP")
         default: return raw
         }
     }
@@ -52,23 +52,23 @@ enum IOSDisplay {
     /// Why an outcome happened when the outcome's own word does not say it (`strict-direct` reads 已拦截).
     static func outcomeReason(_ raw: String) -> String? {
         switch raw.lowercased() {
-        case "strict-direct": return "严格模式"
+        case "strict-direct": return String(localized: "严格模式")
         default: return nil
         }
     }
 
     static func diagnosisStep(_ raw: String) -> String {
         switch raw.lowercased() {
-        case "policy", "rule": return "规则"
-        case "dns", "resolve": return "域名解析"
-        case "node", "proxy": return "代理节点"
-        case "target", "dial": return "目标连接"
-        case "tls", "handshake": return "TLS 握手"
+        case "policy", "rule": return String(localized: "规则|one", defaultValue: "规则")
+        case "dns", "resolve": return String(localized: "域名解析")
+        case "node", "proxy": return String(localized: "代理节点")
+        case "target", "dial": return String(localized: "目标连接")
+        case "tls", "handshake": return String(localized: "TLS 握手")
         default: return raw
         }
     }
 
-    static func onOff(_ on: Bool) -> String { on ? "开启" : "关闭" }
+    static func onOff(_ on: Bool) -> String { on ? String(localized: "开启") : String(localized: "关闭") }
 
     /// Host for a list row: the port only when it is not the usual web port.
     static func host(_ host: String, ip: String, port: String) -> String {
@@ -99,7 +99,7 @@ struct IOSDelayLabel: View {
             Text(verbatim: "\(ms) ms")
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(isOutdated ? secondary : IOSColors.delay(ms: ms))
-                .accessibilityLabel(Text(verbatim: isOutdated ? "\(ms) ms，已过期" : "\(ms) ms"))
+                .accessibilityLabel(Text(verbatim: isOutdated ? String(localized: "\(String(ms)) ms，已过期") : "\(ms) ms"))
         case .timeout:
             Text("超时")
                 .font(.subheadline)

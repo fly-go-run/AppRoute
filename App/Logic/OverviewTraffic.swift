@@ -262,10 +262,10 @@ struct TrafficWeek: Equatable {
     /// Nil unless a day before today carried proxied traffic: today alone is already its own tile.
     static func make(history: [TrafficToday], today: TrafficToday?, on date: Date = Date(), calendar: Calendar = .current) -> TrafficWeek? {
         let known = Dictionary(history.map { ($0.day, $0) }, uniquingKeysWith: { $1 })
-        let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let names = [String(localized: "周日"), String(localized: "周一"), String(localized: "周二"), String(localized: "周三"), String(localized: "周四"), String(localized: "周五"), String(localized: "周六")]
         let days: [Day] = (0..<7).reversed().compactMap { back in
             guard let day = calendar.date(byAdding: .day, value: -back, to: date) else { return nil }
-            if back == 0 { return Day(label: "今天", traffic: today) }
+            if back == 0 { return Day(label: String(localized: "今天"), traffic: today) }
             return Day(label: names[calendar.component(.weekday, from: day) - 1], traffic: known[TrafficToday.dayName(of: day, calendar: calendar)])
         }
         guard days.dropLast().contains(where: { $0.proxy > 0 }) else { return nil }

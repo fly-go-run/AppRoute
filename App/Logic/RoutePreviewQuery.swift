@@ -79,7 +79,7 @@ struct PreviewApp: Identifiable, Equatable {
 
 enum PreviewApps {
     static let otherID = "other"
-    static let other = PreviewApp(id: otherID, name: "其他应用", identity: nil)
+    static let other = PreviewApp(id: otherID, name: String(localized: "其他应用"), identity: nil)
     /// How many recently seen apps the pop-up offers after the apps with a policy.
     static let recentLimit = 12
 

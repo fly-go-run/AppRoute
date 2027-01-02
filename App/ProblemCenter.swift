@@ -64,6 +64,22 @@ final class ProblemCenter: ObservableObject {
         refresh()
     }
 
+    /// A change that waits for a yes (AG1) is announced without taking the focus: the sheet is on the window when the owner comes to it.
+    func follow(_ changes: AgentChanges) {
+        client?.onQuestion = { [weak self] in
+            self?.openMainWindow?()
+            NSApp.activate()
+        }
+        var asked: String?
+        changes.$asking.removeDuplicates().sink { [weak self] question in
+            guard let self, let client else { return }
+            if let asked, asked != question?.id { client.withdrawQuestion(asked) }
+            asked = question?.id
+            guard let question else { return }
+            Task { if await !client.ask(question) { NSApp.requestUserAttention(.informationalRequest) } }
+        }.store(in: &cancellables)
+    }
+
     func refresh() {
         refreshNetworkConflict()
         let input = inputs(now: Date())

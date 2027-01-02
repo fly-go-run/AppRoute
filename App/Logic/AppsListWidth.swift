@@ -4,7 +4,8 @@ import CoreGraphics
 enum AppsListWidth {
     static let minimum: CGFloat = 240
     static let maximum: CGFloat = 360
-    static let standard: CGFloat = 268
+    /// English names beside each other (`Google Chrome`, `Hong Kong Reality`) need more than the Chinese ones.
+    static let standard: CGFloat = AppLanguage.isChinese ? 268 : 300
     static let detailMinimum: CGFloat = 320
     /// New key, not the old fixed width's or an `HSplitView` autosave: nothing an older build saved can come back.
     static let storageKey = "AppsPage.listWidth.v2"

@@ -154,10 +154,10 @@ enum ConfigurationFile {
 
         var errorDescription: String? {
             switch self {
-            case .unreadable: "无法读取此文件"
-            case .newer: "此文件来自更新的 Rabbo"
-            case .wrongPassword: "密码不对"
-            case .passwordRequired: "需要设置密码"
+            case .unreadable: String(localized: "无法读取此文件")
+            case .newer: String(localized: "此文件来自更新的 Rabbo")
+            case .wrongPassword: String(localized: "密码不对")
+            case .passwordRequired: String(localized: "需要设置密码")
             }
         }
     }
@@ -166,9 +166,9 @@ enum ConfigurationFile {
 
     /// Why the export panel refuses the password, or nil. The file is the only copy of the nodes' credentials, so a short one is refused.
     static func passwordProblem(_ password: String, confirmation: String) -> String? {
-        if password.isEmpty { return "需要设置密码" }
-        if password.count < minimumPasswordLength { return "密码至少 \(minimumPasswordLength) 个字符" }
-        if password != confirmation { return "两次输入的密码不一致" }
+        if password.isEmpty { return String(localized: "需要设置密码") }
+        if password.count < minimumPasswordLength { return String(localized: "密码至少 \(minimumPasswordLength) 个字符") }
+        if password != confirmation { return String(localized: "两次输入的密码不一致") }
         return nil
     }
 
@@ -302,7 +302,7 @@ enum ConfigurationFile {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return "Rabbo 配置 \(formatter.string(from: date)).\(fileExtension)"
+        return String(localized: "Rabbo 配置 \(formatter.string(from: date)).\(fileExtension)")
     }
 }
 
@@ -337,20 +337,20 @@ struct ConfigurationImportSummary: Equatable {
     /// `current`: the configuration the file would replace; the 规则集 row appears when it would leave rule sets out for want of an address.
     static func make(_ document: ConfigurationDocument, currentEnhanced: Bool, replacing current: ProxyConfiguration? = nil) -> ConfigurationImportSummary {
         var rows: [Row] = []
-        rows.append(Row(label: "应用策略", value: "\(document.appPolicies.count)"))
+        rows.append(Row(label: String(localized: "应用策略"), value: "\(document.appPolicies.count)"))
         if document.includesSecrets {
-            rows.append(Row(label: "节点", value: "\(ShareLinks.summary(of: document.shareLinks ?? "").links + (document.localSources?.count ?? 0))"))
-            rows.append(Row(label: "订阅", value: "\(document.profile?.subscriptions.count ?? 0)"))
+            rows.append(Row(label: String(localized: "节点"), value: "\(ShareLinks.summary(of: document.shareLinks ?? "").links + (document.localSources?.count ?? 0))"))
+            rows.append(Row(label: String(localized: "订阅"), value: "\(document.profile?.subscriptions.count ?? 0)"))
         } else {
-            rows.append(Row(label: "节点和订阅地址", value: "不包含", help: "保留当前的"))
+            rows.append(Row(label: String(localized: "节点和订阅地址"), value: String(localized: "不包含"), help: String(localized: "保留当前的")))
         }
-        rows.append(Row(label: "规则", value: "自定义 \(customRuleCount(document.rules)) 条"))
+        rows.append(Row(label: String(localized: "规则"), value: String(localized: "自定义 \(customRuleCount(document.rules)) 条", locale: AppLanguage.numbers)))
         if let current, case let skipped = document.ruleSetsWithoutAddress(replacing: current), !skipped.isEmpty {
-            rows.append(Row(label: "规则集", value: "\(skipped.count) 个不导入", help: "文件不含网址：" + skipped.joined(separator: "、")))
+            rows.append(Row(label: String(localized: "规则集"), value: String(localized: "\(skipped.count) 个不导入"), help: String(localized: "文件不含网址：\(skipped.listed)")))
         }
-        rows.append(Row(label: "出站模式", value: document.outboundMode.title))
+        rows.append(Row(label: String(localized: "出站模式"), value: document.outboundMode.title))
         if document.enhancedMode != currentEnhanced {
-            rows.append(Row(label: "增强模式", value: document.enhancedMode ? "开" : "关", help: "切换时会重新连接"))
+            rows.append(Row(label: String(localized: "增强模式"), value: document.enhancedMode ? String(localized: "开") : String(localized: "关"), help: String(localized: "切换时会重新连接")))
         }
         return ConfigurationImportSummary(rows: rows)
     }

@@ -72,6 +72,9 @@ pub enum Pass<'a> {
     /// A manual refresh of these subscriptions (all of them when empty):
     /// their backoff is reset and they are downloaded whatever their age.
     Refresh(&'a [String]),
+    /// What is on disk, nothing else (an agent's change on the router, AG1):
+    /// no download may hold it or its undo up.
+    Cached,
 }
 
 /// Why a subscription did not update, kept until it does.
@@ -439,6 +442,7 @@ impl Manager {
                     Pass::Load => old.is_none() && !waiting,
                     Pass::Timer => (old.is_none() || self.stale(s)) && !waiting,
                     Pass::Refresh(_) => forced(s) || (old.is_none() && !waiting),
+                    Pass::Cached => false,
                 };
             let body = if download {
                 match fetch.fetch(&s.url).await {
@@ -505,7 +509,7 @@ impl Manager {
             let (value, size) = match cached {
                 Some(cached) => cached,
                 None => {
-                    if offline {
+                    if offline || matches!(pass, Pass::Cached) {
                         return Err("rule cache missing for offline validation".into());
                     }
                     let (body, _) = fetch

@@ -62,7 +62,7 @@ enum DefaultProfile {
     } + [("\(legacyBase)/geoip/netflix.mrs", nil)]
 
     static let builtinRuleSetNames = Set(entries.map { $0.set.name })
-    static let ruleSetTitles = Dictionary(uniqueKeysWithValues: ProxyDefaults.routes.map { ($0.name, $0.title) })
+    static let ruleSetTitles = Dictionary(uniqueKeysWithValues: ProxyDefaults.routes.map { ($0.name, $0.title.inAppLanguage) })
     static let specificForeignAIRuleSets: [(set: RoutingProfile.RuleSet, target: String)] = entries
         .filter { specificForeignAIGroups.contains($0.target) }
         .map { ($0.set, $0.target) }

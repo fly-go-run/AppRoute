@@ -15,8 +15,8 @@ enum ClashImportEdit {
 
         var text: String {
             switch self {
-            case .unknown: return "找不到这个导入"
-            case .lastSource: return "至少保留一个节点或订阅"
+            case .unknown: return String(localized: "找不到这个导入")
+            case .lastSource: return String(localized: "至少保留一个节点或订阅")
             case let .referenced(text): return text
             }
         }
@@ -68,7 +68,7 @@ enum ClashImportEdit {
         let found = NodeReferences.find(where: matches, policies: configuration.policies, rulesText: result.rules, profile: result.profile)
         var sentences: [String] = []
         if !found.apps.isEmpty {
-            sentences.append("应用 \(names(found.apps.map(\.displayName))) 用着这个配置的节点或策略组，先在「应用」中改掉")
+            sentences.append(String(localized: "应用 \(names(found.apps.map(\.displayName))) 用着这个配置的节点或策略组，先在「应用」中改掉"))
         }
         var rules = found.rules.map { ruleText($0) }
         let sets = Set(source.ruleSets)
@@ -78,8 +78,8 @@ enum ClashImportEdit {
         }
         var seen = Set<String>()
         rules = rules.filter { seen.insert($0).inserted }
-        if !rules.isEmpty { sentences.append("规则 \(names(rules)) 指向这个配置，先改掉这些规则") }
-        if !found.chains.isEmpty { sentences.append("有节点通过这个配置的节点或策略组连接，先取消这些链路") }
+        if !rules.isEmpty { sentences.append(String(localized: "规则 \(names(rules)) 指向这个配置，先改掉这些规则")) }
+        if !found.chains.isEmpty { sentences.append(String(localized: "有节点通过这个配置的节点或策略组连接，先取消这些链路")) }
         return sentences
     }
 
@@ -87,8 +87,8 @@ enum ClashImportEdit {
         switch use.place {
         case .custom(let text): return text
         case .ruleSet(let name): return DefaultProfile.ruleSetTitles[name] ?? name
-        case .final: return "其他流量"
-        case .imported: return "导入的规则"
+        case .final: return String(localized: "其他流量")
+        case .imported: return String(localized: "导入的规则")
         }
     }
 
@@ -98,7 +98,7 @@ enum ClashImportEdit {
 
     /// `A、B、C、D 等 6 项`: a long list stays short.
     static func names(_ names: [String]) -> String {
-        let shown = names.prefix(4).joined(separator: "、")
-        return names.count > 4 ? shown + " 等 \(names.count) 项" : shown
+        let shown = Array(names.prefix(4)).listed
+        return names.count > 4 ? String(localized: "\(shown) 等 \(names.count) 项") : shown
     }
 }

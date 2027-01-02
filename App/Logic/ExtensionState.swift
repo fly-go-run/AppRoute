@@ -61,14 +61,14 @@ enum ExtensionState: Equatable, Sendable {
     var statusLine: String? {
         switch self {
         case .checking, .activated: return nil
-        case .notActivated: return "需要激活系统扩展"
-        case .requesting: return "正在激活…"
-        case .replacing: return "正在更新系统扩展…"
-        case .awaitingApproval: return "等待批准"
-        case .disabled: return "系统扩展已关闭"
-        case .deactivating: return "正在移除系统扩展…"
-        case .needsReboot: return "重启后生效"
-        case .failed: return "激活失败"
+        case .notActivated: return String(localized: "需要激活系统扩展")
+        case .requesting: return String(localized: "正在激活…")
+        case .replacing: return String(localized: "正在更新系统扩展…")
+        case .awaitingApproval: return String(localized: "等待批准")
+        case .disabled: return String(localized: "系统扩展已关闭")
+        case .deactivating: return String(localized: "正在移除系统扩展…")
+        case .needsReboot: return String(localized: "重启后生效")
+        case .failed: return String(localized: "激活失败")
         }
     }
 }
@@ -78,16 +78,16 @@ extension ExtensionState {
     /// pending one says what it waits for.
     var settingsLine: String {
         switch self {
-        case .activated: return "已启用"
-        case .checking: return "正在检查…"
-        case .notActivated: return "未激活"
-        case .requesting: return "正在激活…"
-        case .replacing: return "正在更新…"
-        case .awaitingApproval: return "等待批准"
-        case .disabled: return "已关闭"
-        case .deactivating: return "正在移除…"
-        case .needsReboot: return "重启后生效"
-        case .failed: return "激活失败"
+        case .activated: return String(localized: "已启用")
+        case .checking: return String(localized: "正在检查…")
+        case .notActivated: return String(localized: "未激活")
+        case .requesting: return String(localized: "正在激活…")
+        case .replacing: return String(localized: "正在更新…")
+        case .awaitingApproval: return String(localized: "等待批准")
+        case .disabled: return String(localized: "已关闭")
+        case .deactivating: return String(localized: "正在移除…")
+        case .needsReboot: return String(localized: "重启后生效")
+        case .failed: return String(localized: "激活失败")
         }
     }
 }

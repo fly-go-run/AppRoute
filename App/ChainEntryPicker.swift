@@ -13,7 +13,7 @@ struct ChainEntryPicker: View {
 
     /// What the picker shows: the entry's name, also when the core no longer lists it (until the owner picks another). Rows,
     /// tags and `via` keep the stored name; only the text is the name the rest of the app shows.
-    private func selectionLabel(_ labels: ChainRules.NodeLabels) -> String { via.isEmpty ? "不使用" : labels.label(via) }
+    private func selectionLabel(_ labels: ChainRules.NodeLabels) -> String { via.isEmpty ? String(localized: "不使用") : labels.label(via) }
 
     /// An entry the core no longer lists. One that is listed but not offered (the node became UDP-based) is not missing.
     private var entryIsMissing: Bool { !via.isEmpty && !nodes.isListed(via) && via != CoreDefaults.autoGroup }
@@ -80,7 +80,7 @@ struct ChainEntrySection: View {
             Section {
                 ChainEntryPicker(landing: landing, via: Binding(get: { current }, set: { change(to: $0) }))
                     .disabled(isSaving || !controller.canEditPolicies)
-                if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+                if let message { Text(message.inAppLanguage).font(.caption).foregroundStyle(.secondary) }
             } footer: {
                 ChainEntryFooter(landing: landing, via: current)
             }
@@ -97,7 +97,7 @@ struct ChainEntrySection: View {
                 // The profile is saved either way; a message means the running core did not take it yet.
                 message = try await controller.setChain(node: landing, via: new.isEmpty ? nil : new)
             } catch {
-                message = "无法保存：\(error.localizedDescription)"
+                message = String(localized: "无法保存：\(error.localizedDescription)")
             }
             pending = nil
             isSaving = false

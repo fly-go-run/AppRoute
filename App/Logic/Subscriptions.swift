@@ -12,7 +12,7 @@ enum SubscriptionNodeNames {
     /// The subscriptions and local YAML sources of the stored profile (id -> display name); called whenever the configuration
     /// changes. A local source names its nodes exactly like a subscription (`<original name> · <id>`).
     static func register(_ subscriptions: [RoutingProfile.Subscription], localSources: [RoutingProfile.LocalSource] = []) {
-        let names = Dictionary((subscriptions.map { ($0.id, $0.name) }) + (localSources.map { ($0.id, $0.name) }), uniquingKeysWith: { first, _ in first })
+        let names = Dictionary((subscriptions.map { ($0.id, $0.name) }) + (localSources.map { ($0.id, $0.shownName) }), uniquingKeysWith: { first, _ in first })
         known.withLock { $0 = names }
     }
 
@@ -105,7 +105,7 @@ struct SubscriptionNodeSection: Identifiable, Equatable, Sendable {
     static func sections(subscriptions: [RoutingProfile.Subscription], states: [String: SubscriptionState],
                          localSources: [RoutingProfile.LocalSource] = []) -> [SubscriptionNodeSection] {
         // A local YAML source (an imported Clash file) is listed like a subscription, after them, named after the file.
-        let sources = subscriptions.map { (id: $0.id, name: $0.name) } + localSources.map { (id: $0.id, name: $0.name) }
+        let sources = subscriptions.map { (id: $0.id, name: $0.name) } + localSources.map { (id: $0.id, name: $0.shownName) }
         return sources.compactMap { subscription in
             guard let state = states[subscription.id], !state.nodeList.isEmpty else { return nil }
             let nodes = state.nodeList.map { reported -> Node in
@@ -151,7 +151,7 @@ enum SubscriptionHelp {
     static func text(_ row: SubscriptionRow, isServing: Bool) -> String {
         var lines: [String] = []
         if let updated = row.updated { lines.append(updated) }
-        if !isServing && !row.isManual { lines.append("启动后自动更新") }
+        if !isServing && !row.isManual { lines.append(String(localized: "启动后自动更新")) }
         if !row.tooltip.isEmpty { lines.append(row.tooltip) }
         return lines.joined(separator: "\n")
     }
@@ -194,26 +194,26 @@ struct SubscriptionRow: Identifiable, Equatable {
 
     static func make(subscription: RoutingProfile.Subscription, state: SubscriptionState?, sourceHost: String? = nil, now: Date = Date(),
                      calendar: Calendar = .current) -> SubscriptionRow {
-        var row = SubscriptionRow(id: subscription.id, name: subscription.name, updated: "未更新", tooltip: "")
+        var row = SubscriptionRow(id: subscription.id, name: subscription.name, updated: String(localized: "未更新"), tooltip: "")
         row.isManual = subscription.interval == RoutingProfile.Subscription.manualInterval
         var facts: [String] = []
-        let source = sourceHost.map { "来源 \($0)" }
+        let source = sourceHost.map { String(localized: "来源 \($0)") }
         // Not a status: a subscription that is never updated by itself is not stale for being old.
-        let manual = row.isManual ? "不自动更新" : nil
+        let manual = row.isManual ? String(localized: "不自动更新|note", defaultValue: "不自动更新") : nil
         guard let state else {
             row.tooltip = [manual, source].compactMap { $0 }.joined(separator: "\n")
             return row
         }
         row.usage = usageText(state)
         let failed = state.error.map { $0 != "duplicate-name" } ?? false
-        let failure = failed ? SubscriptionFailure.text(kind: state.error, reason: state.reason) : nil
+        let failure = failed ? SubscriptionFailure.text(kind: state.error, reason: state.reason).inAppLanguage : nil
         // A failure with no node says it all (`没有节点` already explains why there is nothing to list), so it is never joined by 未更新.
         let updatedAt = state.updatedAt.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
         if failed && state.nodes == 0 {
             row.updated = nil
         } else {
-            facts.append("\(state.nodes) 个节点")
-            row.updated = updatedAt.map { updatedText($0, now: now) } ?? "未更新"
+            facts.append(String(localized: "\(state.nodes) 个节点"))
+            row.updated = updatedAt.map { updatedText($0, now: now) } ?? String(localized: "未更新")
         }
         var expiryDate: String?
         var expiresSoon: Status?
@@ -222,33 +222,33 @@ struct SubscriptionRow: Identifiable, Equatable {
             let parts = calendar.dateComponents([.year, .month, .day], from: date)
             if let y = parts.year, let m = parts.month, let d = parts.day {
                 expiryDate = String(format: "%04d-%02d-%02d", y, m, d)
-                facts.append("到期 " + (expiryDate ?? ""))
+                facts.append(String(localized: "到期 \(expiryDate ?? "")"))
             }
             let left = date.timeIntervalSince(now)
             if left > 0, left < Double(expiryWarningDays) * 86400 {
-                expiresSoon = Status(word: "\(Int((left / 86400).rounded(.up))) 天后到期", help: "订阅即将到期")
+                expiresSoon = Status(word: String(localized: "\(Int((left / 86400).rounded(.up))) 天后到期"), help: String(localized: "订阅即将到期"))
             }
         }
         let noNodes = state.nodes == 0
         switch SubscriptionStanding.of(state, now: now) {
         case .expired?:
             // Expired wins over a failed update: the server refuses an expired account, so the failure is a consequence.
-            let help = (expiryDate.map { "订阅已于 \($0) 到期" } ?? "订阅已到期") + (failure.map { "\n" + $0 } ?? "")
-            row.status = Status(word: "已到期", help: help, blocksTraffic: noNodes)
+            let help = (expiryDate.map { String(localized: "订阅已于 \($0) 到期") } ?? String(localized: "订阅已到期")) + (failure.map { "\n" + $0 } ?? "")
+            row.status = Status(word: String(localized: "已到期"), help: help, blocksTraffic: noNodes)
         case .usedUp?:
-            row.status = Status(word: "流量已用完", help: "已用 \(row.usage ?? "")", blocksTraffic: noNodes)
+            row.status = Status(word: String(localized: "流量已用完"), help: String(localized: "已用 \(row.usage ?? "")"), blocksTraffic: noNodes)
         default:
             if let failure {
                 row.status = state.nodes > 0
-                    ? Status(word: "无法更新", help: failure + "，用的是上次的数据")
-                    : Status(word: "没有节点", help: failure)
+                    ? Status(word: String(localized: "无法更新"), help: String(localized: "\(failure)，用的是上次的数据"))
+                    : Status(word: String(localized: "没有节点"), help: failure)
             } else if let expiresSoon {
                 row.status = expiresSoon
             } else if case let .nearlyUsedUp(percent)? = SubscriptionStanding.of(state, now: now) {
-                row.usageHelp = "流量将用完，已用 \(percent)%"
+                row.usageHelp = String(localized: "流量将用完，已用 \(percent)%")
             }
         }
-        if let duplicates = state.duplicates, duplicates > 0 { row.note = "略过 \(duplicates) 个重名节点" }
+        if let duplicates = state.duplicates, duplicates > 0 { row.note = String(localized: "略过 \(duplicates) 个重名节点") }
         row.tooltip = ([manual] + facts + [source]).compactMap { $0 }.joined(separator: "\n")
         return row
     }
@@ -269,7 +269,7 @@ struct SubscriptionRow: Identifiable, Equatable {
     }
 
     /// `8 小时前更新`; `刚刚更新` inside the first minute. The same age text as the rule-set rows.
-    private static func updatedText(_ date: Date, now: Date) -> String { RuleSetRow.age(of: date, now: now) + "更新" }
+    private static func updatedText(_ date: Date, now: Date) -> String { RuleSetRow.updatedText(date, now: now) }
 }
 
 /// The Mac's part of `SubscriptionEdit` (`SubscriptionEdit.swift`): node names come from the core's reported state.

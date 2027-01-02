@@ -26,6 +26,8 @@ enum AppIdentifiers {
     static var extensionBundleID: String { "\(macAppBundleID).TransparentProxy" }
     static var configurationUTTypeID: String { "\(macAppBundleID).configuration" }
     static var shareLinksKeychainService: String { "\(macAppBundleID).shareLinks" }
+    /// Credentials of the changes made by command that can still be undone (AG1), one item per change.
+    static var agentChangesKeychainService: String { "\(macAppBundleID).agentChanges" }
     static var subscriptionURLsKeychainService: String { "\(macAppBundleID).subscriptionURLs" }
 
     static var iosAppBundleID: String { "\(macAppBundleID).iOS" }

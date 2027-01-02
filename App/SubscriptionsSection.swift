@@ -120,7 +120,7 @@ struct SubscriptionActionButtons: View {
     /// The last node source cannot go: say so before asking.
     private func requestDelete() {
         if let refusal = controller.deletionRefusal(of: row.id) {
-            state.problem = .init(title: "无法删除订阅", message: refusal)
+            state.problem = .init(title: String(localized: "无法删除订阅"), message: refusal)
         } else {
             state.problem = nil
             state.deleting = row.id
@@ -129,7 +129,7 @@ struct SubscriptionActionButtons: View {
 
     private func refresh() {
         state.problem = nil
-        Task { state.problem = await controller.refreshSubscription(row.id).map { .init(title: "无法更新订阅", message: $0) } }
+        Task { state.problem = await controller.refreshSubscription(row.id).map { .init(title: String(localized: "无法更新订阅"), message: $0) } }
     }
 }
 
@@ -153,7 +153,7 @@ private struct SubscriptionActionsModifier: ViewModifier {
                    presenting: state.problem) { _ in
                 Button("好") {}
             } message: { problem in
-                Text(problem.message)
+                Text(problem.message.inAppLanguage)
             }
             .alert(deleteTitle, isPresented: Binding(get: { state.deleting != nil }, set: { if !$0 { state.deleting = nil } }),
                    presenting: state.deleting) { id in
@@ -169,20 +169,20 @@ private struct SubscriptionActionsModifier: ViewModifier {
     /// (they go empty, and what points at them is blocked). Empty when there is nothing to say.
     private func deletionMessage(_ id: String) -> String {
         let nodes = SubscriptionEdit.nodeNames(of: id, state: controller.subscriptionStates[id]).count
-        var sentences = nodes > 0 ? ["同时删除 \(nodes) 个节点"] : []
+        var sentences = nodes > 0 ? [String(localized: "同时删除 \(nodes) 个节点")] : []
         sentences += controller.references(toSubscription: id).deletionSentences(multiple: true)
         let groups = controller.groups(using: id)
-        if !groups.isEmpty { sentences.append("策略组 \(ClashImport.names(groups)) 用到它，删除后这些组为空，指向它们的流量会被拦截。") }
+        if !groups.isEmpty { sentences.append(String(localized: "策略组 \(ClashImport.names(groups)) 用到它，删除后这些组为空，指向它们的流量会被拦截。")) }
         return sentences.joined(separator: "\n")
     }
 
     private var deleteTitle: String {
-        guard let id = state.deleting, let name = controller.subscriptionNames[id] else { return "删除订阅？" }
-        return "删除 \(name)？"
+        guard let id = state.deleting, let name = controller.subscriptionNames[id] else { return String(localized: "删除订阅？") }
+        return String(localized: "删除 \(name)？")
     }
 
     private func delete(_ id: String) {
-        Task { state.problem = await controller.deleteSubscription(id).map { .init(title: "无法删除订阅", message: $0) } }
+        Task { state.problem = await controller.deleteSubscription(id).map { .init(title: String(localized: "无法删除订阅"), message: $0) } }
     }
 }
 

@@ -102,6 +102,22 @@ enum ProviderExchange {
         return results.sorted { $0.index < $1.index }
     }
 
+    /// Contains the whole candidate configuration with its credentials: never log the encoded body.
+    static func candidateRequest(_ configuration: ProxyConfiguration, selections: [String: String]) throws -> Data {
+        let runtime = configuration.runtimeCopy
+        return try JSONEncoder().encode(ProviderMessage.previewCandidate(CandidateRequest(
+            shareLinks: runtime.shareLinks, rules: runtime.rules, profile: runtime.profile.map(RoutingProfileCoding.encode) ?? "",
+            appPolicies: runtime.policies, secretURLs: runtime.transportSecrets, mode: runtime.outboundMode, selections: selections)))
+    }
+
+    /// nil when the extension did not answer or does not know the message (an older one); a failure is the reason the core
+    /// refused the configuration.
+    static func interpretCandidate(_ reply: Data?) -> Result<CandidatePreview, CandidateRefusal>? {
+        guard let reply, let decoded = try? JSONDecoder().decode(ProviderReply.self, from: reply) else { return nil }
+        if decoded.ok { return decoded.candidate.map { .success($0) } }
+        return .failure(CandidateRefusal(text: decoded.error ?? "内核不接受这项改动"))
+    }
+
     static func statusRequest() throws -> Data {
         try JSONEncoder().encode(ProviderMessage.queryStatus)
     }

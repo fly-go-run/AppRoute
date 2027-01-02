@@ -177,7 +177,7 @@ struct MenuBarPanel: View {
             Spacer(minLength: 8)
             if let statusWord {
                 Text(statusWord).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                    .help(controller.statusLines.help ?? "")
+                    .help(controller.statusLines.help?.inAppLanguage ?? "")
             }
             // The switch exists once the extension is usable; before that the problem row says what is needed.
             if controller.isExtensionReady {
@@ -220,7 +220,7 @@ struct MenuBarPanel: View {
         if list.count > Self.maxProblemRows {
             Menu {
                 ForEach(list.dropFirst(Self.maxProblemRows)) { problem in
-                    Button(problem.text) { problems.perform(problem.action ?? .openWindow) { showWindow(MainWindow.id) } }
+                    Button(problem.text.inAppLanguage) { problems.perform(problem.action ?? .openWindow) { showWindow(MainWindow.id) } }
                 }
             } label: {
                 Text("另有 \(list.count - Self.maxProblemRows) 个问题")
@@ -242,7 +242,7 @@ struct MenuBarPanel: View {
         }
         // First use: the switch above is disabled until there is a node.
         if controller.isExtensionReady, controller.needsNodes, !controller.isRoutingOn {
-            MenuBarItem("粘贴链接…") { showAddNodes() }
+            MenuBarItem(String(localized: "粘贴链接…")) { showAddNodes() }
                 .padding(.top, 4)
         }
     }
@@ -251,9 +251,9 @@ struct MenuBarPanel: View {
 
     private func problemRow(_ problem: Problem) -> some View {
         HStack(spacing: 8) {
-            Text(problem.text)
+            Text(problem.text.inAppLanguage)
                 .lineLimit(2)
-                .help(problem.help ?? "")
+                .help(problem.help?.inAppLanguage ?? "")
             Spacer(minLength: 8)
             actionButton(problem).controlSize(.small)
         }
@@ -275,15 +275,15 @@ struct MenuBarPanel: View {
             NeutralSegmentedControl(
                 segments: OutboundMode.allCases.map { .init(value: $0, label: $0.title) },
                 selection: Binding(get: { controller.outboundMode }, set: { setMode($0) }),
-                accessibilityLabel: "出站模式",
+                accessibilityLabel: String(localized: "出站模式"),
                 // The panel uses the window's sizes (13 / 12 / 11 pt), no half sizes.
                 fontSize: 12
             )
             .disabled(!controller.canSwitchMode)
             .help(OutboundMode.controlHelp)
             if let modeError {
-                Text(modeError).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true).help(modeError)
+                Text(modeError.inAppLanguage).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true).help(modeError.inAppLanguage)
                     .padding(.horizontal, 6)
             }
         }
@@ -315,7 +315,7 @@ struct MenuBarPanel: View {
             .padding(.top, 8)
         }
         if let error = nodes.actionError {
-            Text(error).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+            Text(error.inAppLanguage).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
         }
     }
 
@@ -323,7 +323,7 @@ struct MenuBarPanel: View {
     @ViewBuilder private func exitBlock(_ exit: MenuBarExit, opens group: String?) -> some View {
         let content = VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 3) {
-                Text(CoreDefaults.selectGroup)
+                Text(ProxyTypeLabel.displayName(CoreDefaults.selectGroup))
                 if group != nil {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
                 }
@@ -350,20 +350,20 @@ struct MenuBarPanel: View {
             Button { openNodePage(group) } label: { content }
                 .buttonStyle(PanelRowStyle(radius: 11))
                 .help(selectGroup?.currentText ?? "")
-                .accessibilityLabel(CoreDefaults.selectGroup)
+                .accessibilityLabel(ProxyTypeLabel.displayName(CoreDefaults.selectGroup))
                 .accessibilityValue(exitAccessibilityValue(exit))
                 .accessibilityHint("选择节点")
         } else {
             content
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(CoreDefaults.selectGroup)
+                .accessibilityLabel(ProxyTypeLabel.displayName(CoreDefaults.selectGroup))
                 .accessibilityValue(exitAccessibilityValue(exit))
         }
     }
 
     private func exitTitle(_ exit: MenuBarExit) -> String {
         switch exit {
-        case .direct: return "直连"
+        case .direct: return String(localized: "直连")
         // The same flag as the node tiles and the overview; a name that carries one is shown as it is.
         case .node(let name): return NodeFlag.prefixed(name)
         }
@@ -381,7 +381,7 @@ struct MenuBarPanel: View {
     private func exitAccessibilityValue(_ exit: MenuBarExit) -> String {
         var parts = [selectGroup.map(\.currentText) ?? exitTitle(exit)]
         if let text = exitDelay(exit)?.text { parts.append(text) }
-        return parts.joined(separator: "，")
+        return parts.joined(separator: String(localized: "，"))
     }
 
     /// A group: its name, and trailing the member it uses with `超时` when that member is down. A select group opens its node page;
@@ -390,7 +390,7 @@ struct MenuBarPanel: View {
         let member = MenuBarMemberText.of(group)
         let failure = groupSource == .live ? group.listFailure : nil
         let content = HStack(spacing: 6) {
-            Text(group.name).lineLimit(1).layoutPriority(1)
+            Text(ProxyTypeLabel.displayName(group.name)).lineLimit(1).layoutPriority(1)
             Spacer(minLength: 8)
             if let member {
                 Text(member.isNode ? NodeFlag.prefixed(member.text) : member.text)
@@ -408,17 +408,17 @@ struct MenuBarPanel: View {
         .padding(.leading, 9)
         .padding(.trailing, 8)
         .frame(minHeight: 30)
-        let value = [member?.text, failure?.text].compactMap { $0 }.joined(separator: "，")
+        let value = [member?.text, failure?.text].compactMap { $0 }.joined(separator: String(localized: "，"))
         if group.kind.isManual {
             Button { openNodePage(group.name) } label: { content }
                 .buttonStyle(PanelRowStyle(radius: 9))
-                .accessibilityLabel(group.name)
+                .accessibilityLabel(ProxyTypeLabel.displayName(group.name))
                 .accessibilityValue(value)
                 .accessibilityHint("选择节点")
         } else {
             content
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(group.name)
+                .accessibilityLabel(ProxyTypeLabel.displayName(group.name))
                 .accessibilityValue(value)
         }
     }
@@ -431,7 +431,7 @@ struct MenuBarPanel: View {
             HStack(spacing: 6) {
                 MenuBarRatesTile(api: controller.controllerAPI, isActive: isVisible)
                 if let today = controller.todayTrafficShown {
-                    MenuBarFigureTile(label: "今日代理") {
+                    MenuBarFigureTile(label: String(localized: "今日代理")) {
                         let figure = MenuBarFigure.split(ByteText.format(today.proxy))
                         MenuBarFigureText(number: figure.number, unit: figure.unit, size: 15)
                     }
@@ -454,10 +454,10 @@ struct MenuBarPanel: View {
     private var footer: some View {
         VStack(spacing: 0) {
             CardDivider(inset: 0).padding(.horizontal, 2)
-            MenuBarItem("打开 Rabbo") { showWindow(MainWindow.id) }
+            MenuBarItem(String(localized: "打开 Rabbo")) { showWindow(MainWindow.id) }
                 .padding(.top, 5)
-            MenuBarItem("设置…", shortcut: ",", action: showSettings)
-            MenuBarItem("退出 Rabbo", shortcut: "Q", action: quit)
+            MenuBarItem(String(localized: "设置…"), shortcut: ",", action: showSettings)
+            MenuBarItem(String(localized: "退出 Rabbo"), shortcut: "Q", action: quit)
         }
         .padding(.top, 8)
     }
@@ -561,7 +561,7 @@ private struct MenuBarRatesTile: View {
     var body: some View {
         let down = MenuBarFigure.split(RateText.format(liveRates?.down ?? 0))
         let up = "↑ " + RateText.format(liveRates?.up ?? 0)
-        MenuBarFigureTile(label: "速率") {
+        MenuBarFigureTile(label: String(localized: "速率")) {
             // Down large and up small on one line; a wide pair takes a smaller size, then two lines, and is never cut.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {

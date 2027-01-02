@@ -54,7 +54,7 @@ struct NodesTabView: View {
         let sections = IOSNodeSections.make(
             members: rows.filter { !$0.isGroup && ProxyTypeLabel.builtinName($0.name) == nil }.map(\.name),
             subscriptions: subscriptions.map { .init(id: $0.id, name: $0.name) },
-            localSources: localSources.map { .init(id: $0.id, name: $0.name) },
+            localSources: localSources.map { .init(id: $0.id, name: $0.shownName) },
             keepManual: !nodeList.nodes.isEmpty || !unrecognised.isEmpty
         )
         // A group shown as a tile (自动选择) opens from its tile's 查看成员, so the list does not repeat it.
@@ -93,7 +93,7 @@ struct NodesTabView: View {
                                 }
                             }
                         } header: {
-                            IOSSectionTitle("策略组")
+                            IOSSectionTitle(String(localized: "策略组"))
                         }
                         .id("groups")
                     }
@@ -185,7 +185,7 @@ struct NodesTabView: View {
             .alert("无法删除", isPresented: Binding(get: { deletionRefusal != nil }, set: { if !$0 { deletionRefusal = nil } })) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text(deletionRefusal ?? "")
+                Text(deletionRefusal?.inAppLanguage ?? "")
             }
             .alert(
                 "无法切换节点",
@@ -193,7 +193,7 @@ struct NodesTabView: View {
             ) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text(manager.selectError ?? "")
+                Text(manager.selectError?.inAppLanguage ?? "")
             }
         }
     }
@@ -273,7 +273,7 @@ struct NodesTabView: View {
                     }
                 }
             } header: {
-                IOSSectionTitle("订阅")
+                IOSSectionTitle(String(localized: "订阅"))
             }
         }
         // An imported file is not a subscription: its own section, so the title above stays true.
@@ -283,10 +283,10 @@ struct NodesTabView: View {
                 ForEach(localSources, id: \.id) { local in
                     let members = names.filter { $0.hasSuffix(" · " + local.id) }
                     HStack(spacing: 8) {
-                        Text(local.name)
+                        Text(local.shownName)
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        localSourceMenu(.init(id: local.id, name: local.name), members: members)
+                        localSourceMenu(.init(id: local.id, name: local.shownName), members: members)
                             .padding(.vertical, -4)
                     }
                     ForEach(members, id: \.self) { name in
@@ -298,7 +298,7 @@ struct NodesTabView: View {
                     }
                 }
             } header: {
-                IOSSectionTitle("导入的配置")
+                IOSSectionTitle(String(localized: "导入的配置"))
             }
         }
     }
@@ -582,7 +582,7 @@ private struct AddLinksSheet: View {
             #if RABBO_REVIEW_DEMO
             .onAppear {
                 if IOSDemoLaunch.show == "add-links-filled" {
-                    text = "anytls://pw@node1.example.com:443#新加坡%20AnyTLS\nvless://00000000-0000-4000-8000-000000000002@node4.example.com:443?security=reality#东京%20Reality\nhysteria2://pw@node3.example.com:443#66cloud%20Hysteria%202\nhttps://example.com/sub\nvless://broken"
+                    text = "anytls://pw@node1.example.com:443#新加坡%20AnyTLS\nvless://00000000-0000-4000-8000-000000000002@node4.example.com:443?security=reality#东京%20Reality\nhysteria2://pw@node3.example.com:443#自建%20Hysteria%202\nhttps://example.com/sub\nvless://broken"
                 }
             }
             #endif
@@ -597,10 +597,10 @@ private struct AddLinksSheet: View {
             if isSubscription {
                 Text("订阅地址")
             } else if let status = row.status.text {
-                Text(status)
+                Text(status.inAppLanguage)
             }
         } label: {
-            Text(row.name ?? draft.excerpt(at: row.id) ?? "第 \(row.id + 1) 行")
+            Text(row.name ?? draft.excerpt(at: row.id) ?? String(localized: "第 \(row.id + 1) 行", locale: AppLanguage.numbers))
                 .foregroundStyle(row.isAddable ? .primary : .secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
