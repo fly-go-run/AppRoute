@@ -1,0 +1,24 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Rabbo Configuration" : {
+      "comment" : "The .rabbo file in Finder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rabbo 配置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rabbo 配置"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
