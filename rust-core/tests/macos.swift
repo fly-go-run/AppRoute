@@ -235,10 +235,10 @@ struct MacCoreSmoke {
         }
         // A resolver zone alone must never override a reject rule.
         do { _ = try dial(0); preconditionFailure("split zone bypassed REJECT") }
-        catch is EmbeddedCore.Failure {}
+        catch is EmbeddedCore.OpenFailure {}
         _ = try EmbeddedCore.reload(rules: "DOMAIN,a.test,DIRECT\nMATCH,REJECT")
         do { _ = try dial(1); preconditionFailure("strict direct") }
-        catch is EmbeddedCore.Failure {}
+        catch is EmbeddedCore.OpenFailure {}
         let fd = try dial(0)
         defer { close(fd) }
         var listener = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
