@@ -7,9 +7,9 @@
 <p align="center">An open-source proxy client that routes by app, for Mac, Android, iPhone and OpenWrt.</p>
 
 <p align="center">
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.4/AppRoute-0.1.4-arm64.dmg"><b>Download for Mac</b></a>
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-0.1.5-arm64.dmg"><b>Download for Mac</b></a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk"><b>Download for Android</b></a>
+  <a href="https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk"><b>Download for Android</b></a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://approute.recodex.top/en/">Website</a>
   &nbsp;&nbsp;&nbsp;
@@ -60,9 +60,9 @@ When the node you picked for an app goes down, the app falls back to a direct co
 
 | Platform | Requirements | Get it |
 | --- | --- | --- |
-| Mac | macOS 15 or later, Apple silicon | [DMG 0.1.4](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.4/AppRoute-0.1.4-arm64.dmg) |
-| Android | Android 10 or later, ARM64 | [APK 0.3.8](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/AppRoute-Android-0.3.8-arm64.apk), [guide](https://approute.recodex.top/en/docs/android/) |
-| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.3/approuted-rs-linux-amd64), [setup guide](https://approute.recodex.top/en/docs/router/) |
+| Mac | macOS 15 or later, Apple silicon | [DMG 0.1.5](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-0.1.5-arm64.dmg) |
+| Android | Android 10 or later, ARM64 | [APK 0.3.9](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/AppRoute-Android-0.3.9-arm64.apk), [guide](https://approute.recodex.top/en/docs/android/) |
+| Linux, OpenWrt | ARM64 or AMD64 | [ARM64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/approuted-rs-linux-arm64), [AMD64](https://github.com/fly-go-run/AppRoute/releases/download/v0.1.5/approuted-rs-linux-amd64), [setup guide](https://approute.recodex.top/en/docs/router/) |
 | iPhone | iOS 18 or later | [Build and sign it yourself](https://approute.recodex.top/en/docs/ios/) |
 
 You can also install the Mac app with Homebrew:
