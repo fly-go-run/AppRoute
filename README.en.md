@@ -47,7 +47,7 @@ Select a connection to see the app that opened it, the rule it matched, the poli
 
 ### Strict mode
 
-When the node you picked for an app goes down, the app falls back to a direct connection by default. In strict mode it goes offline until the node is back. Local network addresses are an exception, see [Security](SECURITY.en.md).
+When the node you picked for an app goes down, the app moves to another working node by default, or to a direct connection if none is left. In strict mode it goes offline until its own node is back. Local network addresses are an exception, see [Security](SECURITY.en.md).
 
 ### Also included
 
