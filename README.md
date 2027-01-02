@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/icon.svg" width="88" alt="">
+  <img src="docs/images/icon.png" width="88" alt="">
 </p>
 
 <h1 align="center">AppRoute</h1>
