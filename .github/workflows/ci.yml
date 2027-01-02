@@ -46,7 +46,7 @@ jobs:
   # PL1-P0: every target the shared Rust core ships to must still build.
   rust-cross-ios:
     name: iOS Core and Unsigned App
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.91.1
@@ -106,7 +106,7 @@ jobs:
 
   macos-build-and-tests:
     name: macOS Build & Swift Unit Tests
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
