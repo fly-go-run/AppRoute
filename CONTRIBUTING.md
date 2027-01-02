@@ -1,62 +1,89 @@
-# 参与贡献（Contributing）
+# 参与贡献
 
-欢迎提交 Issue、Bug 报告与 Pull Request！在开始前，请了解本项目的几项工程约定。
+[English](CONTRIBUTING.en.md)
 
-## 开发环境准备
+Issue 和 Pull Request 都欢迎。
 
-1. 安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 与 rustup（内置 Tailscale 的 Rust 模块使用固定的 1.96.1 工具链）。Go 只在运行独立的 Tailscale 测试对端时需要：
-   ```sh
-   brew install xcodegen rustup
-   brew install go   # 可选
-   ```
-2. **切勿直接手工编辑 `AppRoute.xcodeproj`**。所有目标、文件引用、Info.plist 与 Entitlements 均由根目录的 `project.yml` 生成。
-3. 如需在本地签名测试系统扩展，请复制并配置本地签名文件（已加入 `.gitignore`）：
-   ```sh
-   cp Config/Local.xcconfig.example Config/Local.xcconfig
-   ```
-   如果仅修改逻辑、编写单元测试或调整 UI，可以直接使用无签名构建：
-   ```sh
-   APPROUTE_UNSIGNED=1 scripts/build.sh
-   ```
+## 准备
 
-## 核心约束
+```sh
+brew install xcodegen rustup
+rustup toolchain install 1.96.1 --profile minimal
+```
 
-### 1. 许可证检查
+内置 Tailscale 的模块固定使用 Rust 1.96.1。Go 只在运行 Tailscale 测试对端时需要。
 
-AppRoute 原创代码采用 [MIT](LICENSE)。新增依赖或第三方代码时，请在 [THIRD_PARTY.md](THIRD_PARTY.md) 中记录来源、版本、许可证及使用范围，保留上游声明。发布构建只引入经核对的宽松许可依赖。
+不要手工编辑 `AppRoute.xcodeproj`，它由 `project.yml` 生成。
 
-修改 Cargo 依赖或 SDK 补丁后，运行 `python3 scripts/rust-dependencies.py`，核对[内核](rust-core/DEPENDENCIES.md)和 [Tailscale](rust-tailnet/DEPENDENCIES.md) 两份清单。脚本检查构建和运行依赖声明的许可，复制的代码和数据仍需人工核对。
+## 构建
 
-### 2. 网络不变量
+改逻辑、界面或单元测试，用无签名构建就够了。
 
-修改 `TransparentProxy/`、`rust-core/` 或 `rust-tailnet/` 路由与 DNS 逻辑时，请务必保证：
-- 严格模式应用绝不因节点失败、内核重启或网络切换而回退直连；
-- 日志、错误信息与控制器响应中绝不输出密码、密钥或完整订阅 URL。
+```sh
+APPROUTE_UNSIGNED=1 scripts/build.sh
+```
 
-### 3. UI 与文案规范
+用示例数据查看界面，深色把 `light` 换成 `dark`。
 
-修改 macOS / iOS 界面或文案前，请先阅读 [docs/design/taste.md](docs/design/taste.md)：
-- 克制、原生、少而准；主界面不使用红色和警告图标（延迟分档、表单校验和删除确认按钮除外）；
-- 可使用 `--fixture sample` 模式快速核对浅色 / 深色界面效果：
-  ```sh
-  open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample --appearance light -ApplePersistenceIgnoreState YES
-  open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample --appearance dark -ApplePersistenceIgnoreState YES
-  ```
+```sh
+open -n .build/Build/Products/Debug/AppRoute.app --args --fixture sample --appearance light -ApplePersistenceIgnoreState YES
+```
+
+在本机激活系统扩展需要付费 Apple 开发者账号。复制签名模板，填入自己的 `DEVELOPMENT_TEAM` 和 `APPROUTE_BUNDLE_PREFIX`，再构建安装。
+
+```sh
+cp Config/Local.xcconfig.example Config/Local.xcconfig
+scripts/build.sh
+scripts/install.sh
+```
+
+其他目标：
+
+```sh
+APPROUTE_UNSIGNED=1 scripts/build-ios.sh  # iOS
+scripts/build-android.sh                  # Android，见 Android/README.md
+scripts/build-router.sh                   # Linux 和 OpenWrt
+scripts/build-core.sh                     # macOS 扩展使用的内核和 Tailscale 静态库
+scripts/release-dmg.sh                    # 签名、公证并打包 DMG
+```
+
+## 目录
+
+```text
+App/                macOS 客户端
+TransparentProxy/   macOS 系统扩展
+Shared/             多端共用的 Swift 代码
+iOS/                iOS 客户端
+Android/            Android 客户端
+rust-core/          代理内核和路由器程序
+rust-tailnet/       内置 Tailscale
+Tests/              Swift 单元测试
+deploy/linux/       Linux 和 OpenWrt 部署脚本
+```
+
+## 约定
+
+- 严格模式的应用不能改走直连，只有局域网地址例外。
+- 日志、错误信息和控制器响应里不能出现密码、密钥和完整的订阅地址。
+- 界面文案用标签和短词，不写说明句。同一件事在一个界面里只说一次。
+- 主界面不用红色和警告图标。延迟分档、表单校验和删除按钮除外。
+
+新增依赖或第三方代码时，在 [THIRD_PARTY.md](THIRD_PARTY.md) 记录来源、版本、许可证和使用范围，只用宽松许可。修改 Cargo 依赖或 SDK 补丁后，运行 `python3 scripts/rust-dependencies.py`，再核对[内核](rust-core/DEPENDENCIES.md)和 [Tailscale](rust-tailnet/DEPENDENCIES.md) 两份清单。
 
 ## 提交前检查
 
 ```sh
-# 1. Rust 内核：平台条件、格式、Clippy、单元与 C 接口测试，以及 macOS 扩展联调
+# Rust 内核
 scripts/check-platform-cfg.sh
 scripts/test-rust-core.sh --native
 scripts/test-rust-macos.sh
 
-# 2. Tailscale 和许可证检查
+# Tailscale 和许可证
 rust-tailnet/cargo.sh test --release --lib
 python3 scripts/rust-dependencies.py --check
 python3 -B scripts/test_credits.py
 
-# 3. macOS 无签名构建与 Swift 单元测试
+# macOS
 APPROUTE_UNSIGNED=1 scripts/build.sh
 xcodebuild -project AppRoute.xcodeproj -scheme AppRoute \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath .build-test \
